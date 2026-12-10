@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { KINDS } from './book.mjs';
 import { findClaude } from './claude.mjs';
+import { planEdit } from './edits.mjs';
 import { localDate } from './env.mjs';
 import { FILE_TOOLS, SHOP_TOOLS, checkTool } from './guard.mjs';
 import { Say } from './http.mjs';
@@ -28,7 +29,7 @@ const systemPrompt = (shop) => `너는 패션 쇼핑몰 주인을 돕는다. 주
 말하기
 - 쉬운 한국어로, 다섯 줄 안팎으로 짧게 답한다. 결론을 먼저 쓴다.
 - 표, 제목, 코드를 쓰지 않는다. 여러 개면 한 줄에 하나씩 "- "로 적는다.
-- 폴더 자리, 파일 이름, 도구 이름, 상품코드, 영어 낱말을 말하지 않는다. "12월 9일에 가져온 재고"처럼 말한다.
+- 폴더 자리, 파일 이름, 도구 이름, 상품코드나 품목코드, 영어 낱말을 말하지 않는다. "12월 9일에 가져온 재고"처럼 말한다.
 - 팔린 품목은 많이 팔린 셋만 말하고 나머지는 "그 밖에 몇 가지"로 줄인다.
 - 한 번에 하나만 묻는다. 주인이 다른 이야기를 하면 앞의 물음을 되풀이하지 않는다.
 
@@ -59,13 +60,9 @@ function doing(name, input = {}) {
   return '자료를 찾는 중';
 }
 
-/* 적어 두려는 글에 대한 물음 */
-function askWrite(rel, input) {
-  const detail = String(input.new_string ?? input.content ?? '').slice(0, 600);
-  if (rel === 'CLAUDE.md') return { q: '가게 정보를 이렇게 고칠까요?', detail };
-  const name = path.posix.basename(rel).replace(/\.[^.]+$/, '');
-  return { q: `‘${name}’에 이렇게 적을까요?`, detail };
-}
+// write_record가 받는 칸. [네]를 누른 것과 실제로 적으려는 것이 같은지 칸마다 견준다(칸의 순서는 다를 수 있다)
+const RECORD_FIELDS = ['item_code', 'kind', 'quantity', 'direction', 'memo'];
+const recordKey = (args) => JSON.stringify(RECORD_FIELDS.map((f) => args?.[f] ?? null));
 
 const LOGIN = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error']);
 const LIMIT = new Set(['rate_limit', 'billing_error']);
@@ -115,7 +112,7 @@ class Turn {
     this.wake();
   }
   /* 화면에 [네] [아니요]를 띄우고 답을 기다린다 */
-  ask(q, detail, signal) {
+  ask(what, signal) {
     const id = randomUUID();
     return new Promise((ok) => {
       const settle = (yes) => {
@@ -127,7 +124,7 @@ class Turn {
       const timer = setTimeout(() => settle(false), ASK_LIMIT);
       signal?.addEventListener('abort', () => settle(false));
       this.asks.set(id, settle);
-      this.emit({ t: 'ask', id, q, detail });
+      this.emit({ t: 'ask', id, ...what });
     });
   }
   async *read(from = 0) {
@@ -194,15 +191,14 @@ export class Chat {
         tool('compare_stock', '받아 둔 재고 두 개를 견주어 그 사이 팔린 품목, 물어볼 품목(숫자가 안 맞는 것), 리오더 볼 품목을 준다. since: last=바로 지난번, week=일주일 전쯤, month=4주 전쯤.',
           { since: z.enum(['last', 'week', 'month']).default('last') }, wrap(({ since }) => this.work.compareStock(since)), { annotations: { readOnlyHint: true } }),
         tool('write_record', '장부에 한 줄 적는다. 화면이 주인에게 확인을 받는다. quantity는 늘 양수다. 기타와 모름은 재고가 늘었는지(up) 줄었는지(down)를 direction으로 준다.', {
-          product_code: z.string().describe('상품코드. compare_stock이나 재고 파일에서 얻은 그대로'),
-          option_name: z.string().describe('품목명. compare_stock이나 재고 파일에서 얻은 그대로'),
+          item_code: z.string().describe('품목코드. compare_stock이나 재고 파일에서 얻은 그대로'),
           kind: z.enum(Object.keys(KINDS)),
           quantity: z.number().int().positive(),
           direction: z.enum(['up', 'down']).optional(),
           memo: z.string().max(200).optional(),
         }, wrap((args) => {
           // 화면에서 [네]를 누른 것만 적는다
-          const at = approved.indexOf(JSON.stringify(args));
+          const at = approved.indexOf(recordKey(args));
           if (at < 0) throw new Say('주인이 확인하지 않았다.');
           approved.splice(at, 1);
           return this.work.saveRecord(args);
@@ -232,13 +228,20 @@ export class Chat {
       if (name === WRITE_RECORD) {
         let plan;
         try { plan = this.work.planRecord(input); } catch (e) { return { behavior: 'deny', message: e instanceof Say ? e.message : '그 품목을 찾지 못했다.' }; }
-        if (!(await turn.ask(plan.q, plan.detail, signal))) return no;
-        approved.push(JSON.stringify(input));
+        if (!(await turn.ask({ q: plan.q }, signal))) return no;
+        approved.push(recordKey(input));
         return { behavior: 'allow', updatedInput: input };
       }
       if (c.write) {
-        const { q, detail } = askWrite(c.write, input);
-        return (await turn.ask(q, detail, signal)) ? { behavior: 'allow', updatedInput: c.input } : no;
+        try {
+          const plan = planEdit(this.shop, name, c.input, c.file, c.write);
+          if (!(await turn.ask(plan.ask, signal))) return no;
+          plan.keep();
+        } catch (e) {
+          if (!(e instanceof Say)) console.error('고치기 오류:', e?.stack || e);
+          return { behavior: 'deny', message: e instanceof Say ? e.message : '파일을 읽거나 복사하지 못해서 고치지 않았다.' };
+        }
+        return { behavior: 'allow', updatedInput: c.input };
       }
       return { behavior: 'allow', updatedInput: c.input };
     };
@@ -255,7 +258,8 @@ export class Chat {
           model: this.model,
           maxTurns: 30,
           systemPrompt: systemPrompt(this.shop),
-          settingSources: ['project'],
+          settingSources: [], // 매장 폴더에 든 설정 파일은 쓰지 않는다. 남이 준 폴더에 명령이 들어 있어도 돌지 않는다
+          settings: { cleanupPeriodDays: 3650 },
           strictMcpConfig: true,
           mcpServers: { shop: this.#server(turn, approved) },
           tools: FILE_TOOLS,

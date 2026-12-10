@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { csvLine } from '../lib/csv.mjs';
+import { Office } from '../lib/office.mjs';
+import { ensureShop, stockFiles } from '../lib/shop.mjs';
+import { COLUMNS } from '../lib/stockfile.mjs';
+
+function make(t, cafe24 = null) {
+  const shop = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-office-')), '매장');
+  t.after(() => fs.rmSync(path.dirname(shop), { recursive: true, force: true }));
+  ensureShop(shop);
+  const put = (id, ...items) => fs.writeFileSync(path.join(shop, '받은파일', `${id}.csv`), [COLUMNS, ...items.map(([code, stock, total]) => ['mall', code, code.slice(0, 2), '코트', code.slice(2), '사용함', '결제기준', stock, '0', total])].map(csvLine).join(''));
+  return { shop, put, office: new Office({ shop, cafe24 }) };
+}
+
+test('채팅의 답과 화면의 숫자가 같다: 같은 날 두 번 가져와도', (t) => {
+  const { put, office } = make(t);
+  put('2026-03-02_재고', ['P1M', 60, 40], ['P1L', 5, 5]);
+  put('2026-03-16_재고', ['P1M', 8, 92], ['P2S', 4, 3]);
+  put('2026-03-16_재고_1530', ['P1M', 38, 92], ['P2S', 4, 3]);
+  const st = office.state();
+  for (const since of ['last', 'week', 'month']) {
+    const r = office.compareForChat(since);
+    assert.deepEqual([r.지난재고날짜, r.이번재고날짜, r.사이일수, r.팔린수합계], ['2026-03-02', '2026-03-16', 14, 55], since);
+    assert.equal(r.팔린수합계, st.lastSold);
+    assert.deepEqual(r.팔린품목.map((x) => [x.품목코드, x.팔린수]), [['P1M', 52], ['P2S', 3]]);
+    assert.deepEqual(r.물어볼품목.map((x) => [x.품목코드, x.어떻게]), [['P1M', '30장 더 있음']]);
+    assert.equal(r.물어볼품목수, st.cards.length);
+  }
+});
+
+test('이번 주: 일주일 전에 가장 가까운 날과 견준다', (t) => {
+  const { put, office } = make(t);
+  put('2026-03-02_재고', ['P1M', 100, 0]);
+  put('2026-03-09_재고', ['P1M', 90, 10]);
+  put('2026-03-15_재고', ['P1M', 85, 15]);
+  put('2026-03-16_재고', ['P1M', 84, 16]);
+  assert.deepEqual(['last', 'week', 'month'].map((s) => { const r = office.compareForChat(s); return [r.지난재고날짜, r.팔린수합계]; }), [['2026-03-15', 1], ['2026-03-09', 6], ['2026-03-02', 16]]);
+});
+
+test('처음 쓰는 날 두 번 가져와 재고가 바뀌었으면 묻는다', (t) => {
+  const { put, office } = make(t);
+  assert.match(office.compareForChat('last'), /아직 가져온 재고가 없다/);
+  put('2026-03-16_재고', ['P1M', 8, 92]);
+  assert.match(office.compareForChat('last').알림, /시작점/);
+  put('2026-03-16_재고_1530', ['P1M', 38, 92]);
+  const r = office.compareForChat('week');
+  assert.deepEqual([r.물어볼품목수, r.물어볼품목[0].어떻게, r.팔린수합계], [1, '30장 더 있음', undefined]);
+  assert.deepEqual([office.state().cards.length, office.state().lastSold], [1, null]);
+});
+
+test('가져오기: 쇼핑몰과 품목코드를 같이 저장하고, 쓸 수 없는 것은 저장하지 않는다', async (t) => {
+  const row = { itemCode: 'P1A', code: 'P1', name: '코트', option: 'M', use: '사용함', basis: '결제기준', stock: '3', safe: '0', sold: '2' };
+  const cafe24 = { mall: 'mall', next: null, fetchStock: async () => cafe24.next };
+  const { shop, office } = make(t, cafe24);
+  for (const rows of [[], [{ ...row, use: '사용안함' }]]) { cafe24.next = { mall: 'mall', rows }; await assert.rejects(office.fetchStock()); }
+  assert.equal(stockFiles(shop).length, 0);
+  cafe24.next = { mall: 'mall', rows: [row] };
+  assert.equal(await office.fetchStock(), 1);
+  assert.match(fs.readFileSync(stockFiles(shop)[0].file, 'utf8'), /\r\nmall,P1A,P1,코트,M,사용함,결제기준,3,0,2\r\n$/);
+  assert.equal(office.lastMall(), 'mall');
+  // 다른 쇼핑몰로 바꾸면 전의 파일은 셈에서 빠지고 예시로 돌아간다
+  cafe24.mall = 'other';
+  assert.deepEqual([office.state().example, office.last()], [true, null]);
+  assert.match(office.state().settings.notice, /쇼핑몰을 바꿨어요/);
+});

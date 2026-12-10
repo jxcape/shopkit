@@ -107,7 +107,9 @@ const Chat = (() => {
       ev.target.parentNode.querySelectorAll('button').forEach((b) => { b.disabled = true; });
       try { await api('POST', '/api/chat/answer', { id: e.id, yes }); } catch (err) { toast(err.message, true); }
     };
-    return el('div', { class: 'ask chat-ask' }, el('p', { class: 'ask-q' }, e.q), e.detail ? el('div', { class: 'ask-detail' }, e.detail) : null,
+    const part = (title, text, cls) => (text ? el('div', { class: 'ask-detail' + cls }, title ? el('b', null, title) : null, el('div', { tabindex: 0 }, text)) : null);
+    return el('div', { class: 'ask chat-ask' }, el('p', { class: 'ask-q' }, e.q),
+      part('없어지는 글', e.removed, ' gone'), part(e.removed ? '새로 들어가는 글' : '', e.added, ''), e.note ? el('p', { class: 'ask-note' }, e.note) : null,
       el('div', { class: 'ask-btns' }, el('button', { type: 'button', class: 'btn primary', onclick: answer(true) }, '네'), el('button', { type: 'button', class: 'btn', onclick: answer(false) }, '아니요')));
   }
   function closeAsk(box, yes) {

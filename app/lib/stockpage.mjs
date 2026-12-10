@@ -1,8 +1,8 @@
 // 카페24 [상품 재고 관리] 화면의 표를 읽는다. 글만 읽고 아무것도 누르지 않는다.
 import { parse } from 'parse5';
-import { clean, toInt } from './compare.mjs';
+import { clean, toInt } from './stockfile.mjs';
 
-/* 화면이 우리가 아는 모양이 아닐 때 */
+/* 화면이 우리가 아는 모양이 아닐 때. 이때는 아무것도 저장하지 않는다 */
 export class PageError extends Error {}
 
 const attr = (node, name) => node.attrs?.find((a) => a.name === name)?.value;
@@ -74,17 +74,26 @@ export function readStockPage(html) {
     if (!code || !itemCode.startsWith(code)) throw new PageError('상품코드와 품목코드가 어긋남');
     const link = first(nameCell, (n) => n.tagName === 'a' && hasClass(n, 'txtLink'));
     const v = (k) => (row[at[k]] ? valueOf(row[at[k]], itemCode) : '');
-    const use = v('use');
-    rows.push({
+    const item = {
       itemCode, code,
       name: link ? textOf(link) : clean(textOf(nameCell).replace(/\([^()]*\)\s*$/, '')),
       option: optionText(row[at.option]),
-      use: use === '-' || use === '' ? '사용안함' : use,
-      basis: v('basis'), stock: v('stock'), safe: v('safe'),
-      sold: /^\s*(-?[\d,]+)/.exec(v('total'))?.[1] ?? v('total'), // 292 (280) → 앞의 것
-    });
+      use: v('use'), basis: v('basis'), stock: v('stock'), safe: v('safe'),
+      sold: /^(-?[\d,]+)(\s*\(-?[\d,]+\))?$/.exec(v('total'))?.[1] ?? v('total'), // 292 (280) → 앞의 것
+    };
+    // 재고관리를 쓰지 않는 품목은 재고 칸이 모두 '-'로 나온다
+    if (item.use === '-' && item.stock === '-' && item.safe === '-') item.use = '사용안함';
+    check(item);
+    rows.push(item);
   }
   return { total: total === undefined ? null : toInt(total), rows };
+}
+/* 카페24가 화면을 바꾸면 빈칸이나 엉뚱한 글이 읽힌다. 그런 숫자를 저장하느니 멈춘다 */
+function check({ itemCode, name, use, stock, sold }) {
+  if (!name) throw new PageError(`상품명이 빔 (${itemCode})`);
+  if (use !== '사용함' && use !== '사용안함') throw new PageError(`재고관리 칸을 알 수 없음 (${itemCode}: ${use || '빈칸'})`);
+  if (use === '사용함' && toInt(stock) === null) throw new PageError(`재고가 숫자가 아님 (${itemCode}: ${stock || '빈칸'})`);
+  if (use === '사용함' && toInt(sold) === null) throw new PageError(`판매량이 숫자가 아님 (${itemCode}: ${sold || '빈칸'})`);
 }
 const optionText = (td) => (td ? textOf(td) : '') || '-';
 
@@ -107,4 +116,5 @@ export async function readAllPages(getPage, { onPage = () => {}, maxPages = 500 
   return [...seen.values()];
 }
 
-export const toStockCells = (r) => [r.code, r.name, r.option, r.use, r.basis, r.stock, r.safe, r.sold];
+/* 받은 파일에 적을 칸 (stockfile.mjs의 COLUMNS 순서) */
+export const toStockCells = (r, mall) => [mall, r.itemCode, r.code, r.name, r.option, r.use, r.basis, r.stock, r.safe, r.sold];

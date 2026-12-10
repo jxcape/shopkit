@@ -26,7 +26,7 @@ test('매장 안은 된다', () => {
 
 test('매장 밖은 막는다', () => {
   for (const p of ['..', '../비밀.txt', '규칙/../../비밀.txt', path.join(root, '비밀.txt'), path.join(root, '매장비밀/x.txt'), '/etc/passwd',
-    '~/.ssh/id_rsa', '~', 'C:\\Windows\\win.ini', 'C:비밀.txt', '\\\\server\\share\\x', '//server/share', '\\\\?\\C:\\x', '규칙/용어.md:숨김', '규칙\\..\\..\\비밀.txt', '', null, undefined, 3, '규칙\0']) {
+    '~/.ssh/id_rsa', '~', 'C:\\Windows\\win.ini', 'C:비밀.txt', '\\\\server\\share\\x', '//server/share', '\\\\?\\C:\\x', '규칙/용어.md:숨김', '규칙\\..\\..\\비밀.txt', '장부./기록.csv', '장부 /기록.csv', '보고/이름.md.', '보고/이름.md ', '규칙\\용어.md .', '', null, undefined, 3, '규칙\0']) {
     assert.equal(shopPath(shop, p), null, String(p));
   }
 });
@@ -54,7 +54,7 @@ test('적기: 보고와 규칙만', () => {
   assert.equal(checkTool(shop, 'Write', { file_path: '보고/이번주.md', content: 'x' }).write, '보고/이번주.md');
   assert.equal(checkTool(shop, 'Edit', { file_path: '규칙/고친것.md'.normalize('NFD') }).write, '규칙/고친것.md');
   assert.equal(checkTool(shop, 'Edit', { file_path: 'CLAUDE.md' }).write, 'CLAUDE.md');
-  for (const f of ['받은파일/2026-03-02_재고.csv', '받은파일/2026-03-02_재고.csv'.normalize('NFD'), '장부/기록.csv', '장부/지난판/기록_1.csv', '.claude/settings.json', '.CLAUDE/settings.json', '.mcp.json', '보고/.claude/settings.json', '보고/열기.bat', '보고/표.html', '보고/이름']) {
+  for (const f of ['받은파일/2026-03-02_재고.csv', '받은파일/2026-03-02_재고.csv'.normalize('NFD'), '장부/기록.csv', '장부/지난판/기록_1.csv', '.claude/settings.json', '.CLAUDE/settings.json', '.mcp.json', '보고/.claude/settings.json', '보고/열기.bat', '보고/표.html', '보고/이름', '장부./기록.csv', '받은파일 /2026-03-02_재고.csv']) {
     assert.ok(checkTool(shop, 'Write', { file_path: f }).deny, f);
   }
 });

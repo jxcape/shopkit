@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { keyOf } from '../lib/compare.mjs';
-import { build, labelOf, splitOption } from '../lib/dashboard.mjs';
+import { build, labelOf, pastDays, soldSince, splitOption } from '../lib/dashboard.mjs';
 import { example } from '../lib/example.mjs';
 import '../web/ledger.js';
 
 const { Ledger } = globalThis;
-/* snap('2026-03-02', { 'P1 M': [재고, 누적], … }) */
+/* snap('2026-03-02', { 'P1 M': [재고, 누적], … }). 품목코드는 'P1:M'이고, 다섯째 칸으로 화면에 보이는 이름만 바꿀 수 있다 */
 const snap = (id, items) => ({
   id, date: id.slice(0, 10), mtime: 0, bad: new Set(),
-  rows: new Map(Object.entries(items).map(([k, [stock, total, use = '사용함', basis = '결제기준']]) => {
+  rows: new Map(Object.entries(items).map(([k, [stock, total, use = '사용함', basis = '결제기준', shown]]) => {
     const [code, option] = k.split(' ');
-    return [keyOf(code, option), { 상품코드: code, 상품명: code === 'P1' ? '코트' : code === 'P2' ? '비니' : '셔츠', 품목명: option, 재고관리사용: use, 수량체크기준: basis, 재고수량: String(stock), 안전재고: '0', 총누적판매량: String(total) }];
+    return [`${code}:${option}`, { 품목코드: `${code}:${option}`, 상품코드: code, 상품명: code === 'P1' ? '코트' : code === 'P2' ? '비니' : '셔츠', 품목명: shown ?? option, 재고관리사용: use, 수량체크기준: basis, 재고수량: String(stock), 안전재고: '0', 총누적판매량: String(total) }];
   })),
 });
-const line = (날짜, 종류, 수량, 메모 = '', 품목명 = 'M', 상품코드 = 'P1') => ({ 날짜, 상품코드, 상품명: '코트', 품목명, 종류, 수량, 메모, cells: [] });
+const line = (날짜, 종류, 수량, 메모 = '', 품목명 = 'M', 상품코드 = 'P1') => ({ 날짜, 품목코드: `${상품코드}:${품목명}`, 상품코드, 상품명: '코트', 품목명, 종류, 수량, 메모, cells: [] });
 const run = (snapshots, book, info, counts) => { const st = build({ snapshots, book, info, counts }); return st && { ...st, ...Ledger.state(st) }; };
 const A = '2026-03-02', B = '2026-03-09', C = '2026-03-16';
 
@@ -99,11 +98,52 @@ test('판매 숫자가 늦게 바뀐 것은 다음번에 저절로 지워진다'
   assert.deepEqual([s.cards, s.computed.options[0].left], [[], 9]);
 });
 
-test('새 상품의 판매는 세고, 이름만 바뀐 품목의 판매는 세지 않는다', () => {
-  const s = run([snap(A, { 'P1 블랙/M': [10, 40] }), snap(B, { 'P1 검정/M': [8, 42], 'P2 -': [25, 5] })]);
-  assert.deepEqual(s.options.map((o) => labelOf(o)), ['코트 검정 M', '비니']);
-  assert.equal(s.computed.weekly.weeks.at(-1).options[0].sales, 0);
-  assert.equal(s.computed.weekly.weeks.at(-1).options[1].sales, 5);
+test('이름을 바꿔도 같은 품목이다: 판매도 장부 기록도 남는다', () => {
+  const told = [line(B, '리오더', 25, `${A}~${B}`, '블랙/M')];
+  const s = run([snap(A, { 'P1 블랙/M': [100, 40] }), snap(B, { 'P1 블랙/M': [120, 45] }), snap(C, { 'P1 블랙/M': [60, 105, '사용함', '결제기준', '블랙/M (예약)'] })], told);
+  assert.deepEqual(s.options.map((o) => o.option), ['블랙/M (예약)']);
+  assert.equal(s.lastSold, 60);
+  assert.deepEqual(s.computed.weekly.weeks.map((w) => w.options[0].sales), [0, 5, 60]);
+  assert.deepEqual(s.records.filter((r) => r.src === 'book').map((r) => [r.type, r.qty]), [['리오더', 25]]);
+  assert.deepEqual([s.cards, s.computed.options[0].left], [[], 60]);
+});
+
+test('새로 등록한 품목의 판매는 처음부터 센다', () => {
+  const s = run([snap(A, { 'P1 M': [10, 40] }), snap(B, { 'P1 M': [8, 42], 'P1 L': [25, 5] })]);
+  assert.deepEqual(s.computed.weekly.weeks.at(-1).options.map((o) => o.sales), [2, 5]);
+  assert.equal(s.lastSold, 7);
+});
+
+test('지운 상품의 지난 판매는 사라지지 않는다', () => {
+  const told = [line(B, '씨딩', -2, `${A}~${B}`, '-', 'P2')];
+  const snaps = [snap(A, { 'P1 M': [10, 40], 'P2 -': [20, 5] }), snap(B, { 'P1 M': [8, 42], 'P2 -': [12, 11] }), snap(C, { 'P1 M': [7, 43] })];
+  const s = run(snaps, told);
+  const [coat, beanie] = s.computed.options;
+  assert.deepEqual([beanie.item, beanie.gone, beanie.left, beanie.sold, beanie.made, beanie.status, beanie.alert], ['비니 (지금은 없음)', true, 0, 11, 25, 'gone', '']);
+  assert.deepEqual([coat.gone, coat.left], [false, 7]);
+  assert.deepEqual(s.computed.weekly.weeks.map((w) => w.options[1].sales), [0, 6, 0]);
+  assert.ok(s.records.some((r) => r.src === 'book' && r.code === 'P2:-'));
+  assert.deepEqual([...soldSince(s.records, A)], [['P1:M', 3], ['P2:-', 6]]); // 4주 전과 견줄 때도 들어간다
+  assert.equal(s.lastSold, 1);
+  assert.deepEqual(s.cards, []); // 없어진 것은 묻지 않는다
+  const f = Ledger.itemFlow(s.settings, s.options, s.records, '비니 (지금은 없음)');
+  assert.deepEqual([f.cum.at(-1), f.stock.at(-1)], [11, 0]);
+  // 다시 나타나면 이어서 센다
+  const back = run([...snaps, snap('2026-03-23', { 'P1 M': [7, 43], 'P2 -': [10, 13] })], told);
+  assert.deepEqual([back.options.map((o) => o.gone), back.computed.options[1].left, back.lastSold], [[false, false], 10, 2]);
+});
+
+test('같은 날 두 번 가져오면: 지난번은 다른 날에서 고르고, 바뀐 재고는 묻는다', () => {
+  const s = run([snap(A, { 'P1 M': [60, 40] }), snap(B, { 'P1 M': [8, 92] }), snap(`${B} 1530`, { 'P1 M': [38, 92] })]);
+  assert.deepEqual([s.lastSold, s.prev.date], [52, A]);
+  assert.deepEqual(s.cards.map((c) => [c.qty, c.from, c.to]), [[30, B, `${B} 1530`]]);
+  // 처음 쓰는 날 두 번 가져온 때
+  const day1 = run([snap(B, { 'P1 M': [8, 92] }), snap(`${B} 1530`, { 'P1 M': [38, 92] })]);
+  assert.deepEqual([day1.lastSold, day1.prev, day1.cards.map((c) => c.qty)], [null, null, [30]]);
+  const told = run([snap(B, { 'P1 M': [8, 92] }), snap(`${B} 1530`, { 'P1 M': [38, 92] })], [line(B, '리오더', 30, `${B}~${B} 1530`)]);
+  assert.deepEqual([told.cards, told.computed.options[0].left], [[], 38]);
+  // 지난번 날에도 여러 번 가져왔으면 그날의 마지막 것
+  assert.deepEqual(pastDays([snap(A, {}), snap(`${A} 0900`, {}), snap(B, {}), snap(`${B} 1530`, {})]).map((x) => x.id), [`${A} 0900`]);
 });
 
 test('재고관리를 쓰지 않는 품목과 읽을 수 없는 줄은 뺀다', () => {

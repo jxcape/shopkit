@@ -179,37 +179,113 @@ test('Claude Code가 없을 때', async (t) => {
   assert.equal((await s.chat('안녕')).find((e) => e.t === 'error').kind, 'missing');
 });
 
+const H = '몰아이디,품목코드,상품코드,상품명,품목명,재고관리사용,수량체크기준,재고수량,안전재고,총누적판매량\n';
+const stock = (s, name, rows) => fs.writeFileSync(path.join(s.dir, '매장/받은파일', name), '\ufeff' + H + rows);
+const book = (s) => fs.readFileSync(path.join(s.dir, '매장/장부/기록.csv'), 'utf8');
+
 test('예시 → 시작점 → 견주기 → 카드 → 장부', async (t) => {
   const s = await start(t);
   const state = async () => (await s.get('/api/state')).json();
   assert.equal((await state()).example, true);
   assert.ok((await s.post('/api/answer', {})).json().error);
-  const H = '상품코드,상품명,품목명,재고관리사용,수량체크기준,재고수량,안전재고,총누적판매량\n';
-  const put = (name, rows) => fs.writeFileSync(path.join(s.dir, '매장/받은파일', name), '﻿' + H + rows);
-  put('2026-03-02_재고.csv', 'P1,코트,검정/M,사용함,결제기준,10,0,40\n');
+  stock(s, '2026-03-02_재고.csv', 'mall,P1A,P1,코트,검정/M,사용함,결제기준,10,0,40\n');
   const one = await state();
   assert.deepEqual([one.example, one.start, one.cards], [false, '2026-03-02', []]);
-  put('2026-03-09_재고.csv', 'P1,코트,검정/M,사용함,결제기준,38,0,42\n');
+  stock(s, '2026-03-09_재고.csv', 'mall,P1A,P1,코트,검정/M (새 이름),사용함,결제기준,38,0,42\n');
   const [card] = (await state()).cards;
-  assert.equal(card.label, '코트 검정 M');
-  assert.equal(card.qty, 30);
+  assert.deepEqual([card.code, card.label, card.qty], ['P1A', '코트 검정 M (새 이름)', 30]);
   assert.equal((await s.post('/api/answer', { ...card, kind: '폐기' })).status, 400);
   assert.equal((await s.post('/api/answer', { ...card, kind: '지인 판매' })).status, 400); // 늘었는데 줄이는 종류
   const { added } = (await s.post('/api/answer', { ...card, kind: '리오더' })).json();
-  assert.equal(added.수량, '30');
+  assert.deepEqual([added.수량, added.품목코드, added.몰아이디], ['30', 'P1A', 'mall']);
   assert.deepEqual((await state()).cards, []);
   assert.equal((await s.post('/api/answer', { ...card, kind: '리오더' })).status, 409); // 두 번 적지 않는다
   assert.equal((await s.post('/api/records/delete', { row: added })).status, 200);
   assert.equal((await state()).cards.length, 1);
-  assert.equal((await s.post('/api/records', { code: 'P1', option: '검정/M', kind: '지인 판매', qty: 1, date: '2026-03-10', memo: '' })).status, 200);
-  for (const bad of [{ qty: 0 }, { qty: -1 }, { qty: '1' }, { kind: '판매' }, { code: 'P9' }, { date: '어제' }]) assert.equal((await s.post('/api/records', { code: 'P1', option: '검정/M', kind: '씨딩', qty: 1, date: '2026-03-10', ...bad })).status, 400, JSON.stringify(bad));
-  assert.equal((await s.post('/api/count', { code: 'P1', option: '검정/M', qty: 37, date: '2026-03-10' })).status, 200);
+  assert.equal((await s.post('/api/records/restore', { row: added })).status, 200);
+  assert.deepEqual((await state()).cards, []);
+  assert.equal((await s.post('/api/records', { code: 'P1A', kind: '지인 판매', qty: 1, date: '2026-03-10', memo: '' })).status, 200);
+  for (const bad of [{ qty: 0 }, { qty: -1 }, { qty: '1' }, { kind: '판매' }, { code: 'P9' }, { date: '어제' }]) assert.equal((await s.post('/api/records', { code: 'P1A', kind: '씨딩', qty: 1, date: '2026-03-10', ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await s.post('/api/count', { code: 'P1A', qty: 37, date: '2026-03-10' })).status, 200);
   assert.equal((await state()).options[0].counted, 37);
-  // 읽을 수 없는 파일은 빼고, 있다는 것만 알린다
-  put('2026-03-16_재고.csv', '깨진 줄\n');
-  fs.writeFileSync(path.join(s.dir, '매장/받은파일/2026-03-17_재고.csv'), '다른 파일');
+  // 어느 쇼핑몰의 어떤 품목인지 모르는 파일은 빼고, 있다는 것을 알린다
+  fs.writeFileSync(path.join(s.dir, '매장/받은파일/2026-03-16_재고.csv'), '상품코드,상품명,품목명,재고관리사용,수량체크기준,재고수량,안전재고,총누적판매량\nP1,코트,검정/M,사용함,결제기준,1,0,99\n');
+  fs.writeFileSync(path.join(s.dir, '매장/받은파일/내가 받은 것.csv'), '다른 파일');
   const last = await state();
-  assert.deepEqual([last.broken, last.last.date, last.options.length], [['2026-03-16', '2026-03-17'], '2026-03-09', 1]);
+  assert.deepEqual([last.uncounted, last.last.date, last.options.length], [['2026-03-16_재고', '내가 받은 것'], '2026-03-09', 1]);
+});
+
+test('쇼핑몰을 바꾸면 그 쇼핑몰의 파일과 장부만 셈한다', async (t) => {
+  const s = await start(t);
+  stock(s, '2026-03-02_재고.csv', 'old,P1A,P1,코트,M,사용함,결제기준,10,0,40\n');
+  stock(s, '2026-03-09_재고.csv', 'old,P1A,P1,코트,M,사용함,결제기준,8,0,42\n');
+  assert.equal((await s.post('/api/records', { code: 'P1A', kind: '씨딩', qty: 1, date: '2026-03-10' })).status, 200);
+  stock(s, '2026-03-16_재고.csv', 'new,P1A,P1,원피스,FREE,사용함,결제기준,300,0,700\n');
+  // 연결한 적이 없으면 가장 최근 파일의 쇼핑몰
+  const now = (await s.get('/api/state')).json();
+  assert.deepEqual([now.options.map((o) => o.item), now.cards, now.lastSold, now.start], [['원피스'], [], null, '2026-03-16']);
+  assert.deepEqual(now.records.filter((r) => r.src === 'book'), []);
+});
+
+/* 채팅에서 Claude가 도구를 쓰려 할 때. 화면에 뜬 물음에 yes로 답하고, 물음과 도구의 결과를 돌려준다 */
+async function useTool(s, yes, tool) {
+  s.put('mode', 'tool');
+  s.put('tool.json', JSON.stringify(tool));
+  const { turn } = (await s.post('/api/chat', { text: '해 줘' })).json();
+  const events = [];
+  await new Promise((ok, fail) => http.get({ host: '127.0.0.1', port: s.info.port, path: `/api/chat/turn?id=${turn}`, headers: { Cookie: s.cookie } }, (res) => {
+    let buf = '';
+    res.setEncoding('utf8').on('data', (c) => {
+      const lines = (buf + c).split('\n');
+      buf = lines.pop();
+      for (const l of lines) { const e = JSON.parse(l); events.push(e); if (e.t === 'ask') s.post('/api/chat/answer', { id: e.id, yes }).catch(fail); }
+    }).on('end', ok);
+  }).on('error', fail));
+  return { ask: events.find((e) => e.t === 'ask'), out: events.filter((e) => e.t === 'text').map((e) => e.s).join('') };
+}
+
+test('채팅: 장부에 적기. 칸의 순서가 달라도 [네]를 누른 대로 적힌다', async (t) => {
+  const s = await start(t);
+  stock(s, '2026-03-02_재고.csv', 'mall,P1A,P1,코트,검정/M,사용함,결제기준,10,0,40\n');
+  const input = { item_code: 'P1A', kind: '리오더', quantity: 30 };
+  const name = 'mcp__shop__write_record';
+  const yes = await useTool(s, true, { name, input, call: { quantity: 30, kind: '리오더', item_code: 'P1A' } });
+  assert.equal(yes.ask.q, '코트 검정 M 30장, 리오더로 적을까요?');
+  assert.match(yes.out, /리오더로 적었다/);
+  assert.match(book(s), /P1,코트,검정\/M,리오더,30,,P1A,mall/);
+  // 물어본 것과 다른 것을 적으려 하면 막는다
+  const sly = await useTool(s, true, { name, input, call: { ...input, quantity: 300 } });
+  assert.match(sly.out, /확인하지 않았다/);
+  assert.match((await useTool(s, false, { name, input })).out, /아니요/);
+  assert.match((await useTool(s, true, { name, input: { ...input, item_code: 'P9' } })).out, /재고에 없어요/);
+  assert.equal(book(s).trim().split('\r\n').length, 2);
+});
+
+test('채팅: 있던 글을 바꾸려 하면 없어지는 글을 보여 주고, [네]를 눌러야 복사본을 두고 고친다', async (t) => {
+  const s = await start(t);
+  const file = path.join(s.dir, '매장/거래처.csv'), old = path.join(s.dir, '매장/장부/지난판');
+  fs.writeFileSync(file, '가나,1\n다라,2\n');
+  const tool = { name: 'Write', input: { file_path: file, content: '새 글\n' } };
+  const no = await useTool(s, false, tool);
+  assert.deepEqual([no.ask.q, no.ask.removed, no.ask.added], ['‘거래처’에 있던 글을 바꿀까요?', '가나,1\n다라,2', '새 글']);
+  assert.match(no.out, /"behavior":"deny"/);
+  assert.deepEqual(fs.readdirSync(old), []);
+  const yes = await useTool(s, true, tool);
+  assert.match(yes.out, /"behavior":"allow"/);
+  assert.equal(fs.readFileSync(path.join(old, fs.readdirSync(old)[0]), 'utf8'), '가나,1\n다라,2\n');
+  // 막힌 자리는 묻지도 않는다
+  for (const f of ['장부./기록.csv', '장부/기록.csv', '../밖.md']) { const r = await useTool(s, true, { name: 'Write', input: { file_path: f, content: 'x' } }); assert.equal(r.ask, undefined, f); assert.match(r.out, /"deny"/, f); }
+});
+
+test('채팅: 매장 폴더에 든 설정 파일을 쓰지 않는다', async (t) => {
+  const s = await start(t);
+  await s.chat('안녕');
+  const { args } = fs.readFileSync(path.join(s.dir, 'calls.txt'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((c) => c.args[0] !== 'auth');
+  const value = (flag) => { const i = args.findIndex((a) => a === flag || a.startsWith(flag + '=')); return i < 0 ? undefined : args[i].includes('=') ? args[i].slice(flag.length + 1) : args[i + 1]; };
+  assert.equal(value('--setting-sources'), '');
+  assert.equal(JSON.parse(value('--settings')).cleanupPeriodDays, 3650);
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.ok(!fs.existsSync(path.join(s.dir, '매장/.claude')));
 });
 
 test('아이콘을 두 번 눌러 거의 같이 켜져도 하나만 남는다', async (t) => {

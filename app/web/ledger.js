@@ -91,13 +91,15 @@
       }
       const diff = counted != null ? counted - leftAtCount : null;
       let alert, alertKind;
-      if (left < 0) { alert = '재고가 0보다 적어요'; alertKind = 'negative'; }
+      if (o.gone) { alert = ''; alertKind = ''; } // 카페24에서 없어진 품목
+      else if (left < 0) { alert = '재고가 0보다 적어요'; alertKind = 'negative'; }
       else if (counted != null && counted !== leftAtCount) { alert = '센 수와 ' + Math.abs(counted - leftAtCount) + '장 달라요'; alertKind = 'count'; }
       else if (reorderWeeks != null && rate4 > 0 && left <= rate4 * reorderWeeks) { alert = '리오더 검토'; alertKind = 'reorder'; }
       else { alert = ''; alertKind = ''; }
       // 상태: 소진 예상 기준
       let status;
-      if (left <= 0 && made > 0) status = 'soldout';
+      if (o.gone) status = 'gone';
+      else if (left <= 0 && made > 0) status = 'soldout';
       else if (!known) status = 'unknown';
       else if (rate4 === 0 || weeksLeft > seasonWeeks) status = 'stale';
       else if (reorderWeeks == null) status = 'unknown'; // 리오더가 며칠 걸리는지 모르면 넉넉한지 말할 수 없다
@@ -115,8 +117,8 @@
         alert, alert_kind: alertKind, status,
         revenue: netSales * price,
         margin: netSales * (price - cost),
-        code: o.code, option: o.option, category: o.category || '', image: o.image || '', known,
-        soldout: made > 0 && left <= 0,
+        code: o.code, option: o.option, gone: !!o.gone, category: o.category || '', image: o.image || '', known,
+        soldout: !o.gone && made > 0 && left <= 0,
       });
     }
 
@@ -204,7 +206,7 @@
       sold_ratio: totalMade > 0 ? totalSold / totalMade : null,
       reorder_alerts: outOptions.filter((x) => x.alert_kind === 'reorder').length,
       check_alerts: outOptions.filter((x) => x.alert_kind === 'negative' || x.alert_kind === 'count').length,
-      status_counts: { soldout: 0, urgent: 0, thin: 0, ok: 0, stale: 0, unknown: 0 },
+      status_counts: { soldout: 0, urgent: 0, thin: 0, ok: 0, stale: 0, unknown: 0, gone: 0 },
     };
     for (const x of outOptions) summary.status_counts[x.status] += 1;
 

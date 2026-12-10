@@ -1,6 +1,6 @@
 // 받은 재고 파일들과 장부를 화면이 쓰는 모양(상품·품목·기록·물어볼 것)으로 바꾼다. 계산은 web/ledger.js가 한다.
-import { isOrderBased, isUnused, keyOf, readNumbers, splitKey } from './compare.mjs';
 import { KINDS } from './book.mjs';
+import { isOrderBased, isUnused, readNumbers } from './stockfile.mjs';
 
 const DAY = 86400000;
 const ms = (d) => Date.parse(d + 'T00:00:00Z');
@@ -21,7 +21,9 @@ export const TYPES = [
   { name: '불량', sign: -1, desc: '보관하다 오염되거나 망가진 수량' },
   { name: '기타', sign: 0, source: 'other', desc: '' },
   { name: '모름', sign: 0, source: 'other', desc: '' },
+  { name: '빠짐', sign: 0, source: 'other', desc: '카페24 목록에서 없어진 품목의 남은 재고' },
 ];
+const SIGN = Object.fromEntries(TYPES.map((t) => [t.name, t.sign]));
 
 const SIZE = /^(x{0,4}[sl]|m|free|f|one ?size|os|\d{2,3}|\d(호|xl)?)$/i;
 /* 품목명을 색상과 사이즈로 나눈다: '블랙/M' → ['블랙', 'M'] */
@@ -72,108 +74,128 @@ function settle(periods, rows, startDate) {
   return counted;
 }
 
+/* 견줄 지난 재고: 마지막 재고와 다른 날 가운데, 그날의 마지막 것들. 오래된 것부터 */
+export function pastDays(snapshots) {
+  const days = new Map();
+  for (const s of snapshots) if (s.date < snapshots.at(-1).date) days.set(s.date, s);
+  return [...days.values()];
+}
+/* 그 재고를 가져온 뒤에 팔린 것: Map(품목코드 → 수). 화면의 숫자와 채팅의 답이 모두 이것을 쓴다 */
+export function soldSince(records, id) {
+  const out = new Map();
+  for (const r of records) {
+    if (r.src !== 'cafe24' || r.at <= id || (r.type !== '판매' && r.type !== '환불')) continue;
+    out.set(r.code, (out.get(r.code) ?? 0) + (r.type === '판매' ? r.qty : -r.qty));
+  }
+  return out;
+}
+
 /* snapshots: shop.readSnapshots()의 것, book: 장부 줄, counts: 실재고 줄, info: {name, reorderDays} */
 export function build({ snapshots, book = [], counts = [], info = {} }) {
   if (!snapshots.length) return null;
   const first = snapshots[0], last = snapshots.at(-1);
-  const chains = new Map(), seenKeys = new Set(), seenCodes = new Set();
-  const records = [];
-  const push = (key, date, type, qty, src, extra) => { if (qty) records.push({ key, date, type, qty, src, memo: '', ...extra }); };
+  const chains = new Map(), seen = new Set();
+  const records = [], stockOf = new Map();
+  const push = (code, date, type, qty, src, extra = {}) => {
+    if (!qty) return;
+    records.push({ code, date, type, qty, src, memo: '', ...extra });
+    stockOf.set(code, (stockOf.get(code) ?? 0) + (extra.sign ?? SIGN[type]) * qty);
+  };
 
   snapshots.forEach((snap, i) => {
-    const keys = [];
-    for (const [key, row] of snap.rows) {
-      const [code] = splitKey(key);
-      keys.push([key, code]);
-      if (snap.bad.has(key) || isUnused(row)) continue;
-      const [stock, total, wrong] = readNumbers('', key, row);
-      if (wrong.length) continue;
-      const c = chains.get(key);
+    for (const [code, row] of snap.rows) {
+      if (snap.bad.has(code) || isUnused(row)) continue;
+      const [stock, total] = readNumbers(row);
+      if (stock === null || total === null) continue;
+      const c = chains.get(code);
+      const now = { row, stock, total, at: i, id: snap.id, date: snap.date };
       if (!c) {
-        // 새로 등록한 상품이면 팔린 것이 모두 지난번 뒤의 일이다. 그 밖에는 언제 팔렸는지 모르니 시작점으로 삼는다
-        const src = i > 0 && !seenCodes.has(code) ? 'cafe24' : 'base';
-        push(key, snap.date, '초도', stock + total, src);
-        push(key, snap.date, total > 0 ? '판매' : '환불', Math.abs(total), src);
-        chains.set(key, { stock, total, id: snap.id, date: snap.date, start: snap.date, periods: [] });
+        // 새로 등록한 품목이면 팔린 것이 모두 지난번 뒤의 일이다. 그 밖에는 언제 팔렸는지 모르니 시작점으로 삼는다
+        const src = i > 0 && !seen.has(code) ? 'cafe24' : 'base';
+        push(code, snap.date, '초도', stock + total, src, { at: snap.id });
+        push(code, snap.date, total > 0 ? '판매' : '환불', Math.abs(total), src, { at: snap.id });
+        chains.set(code, { ...now, start: snap.date, periods: [] });
         continue;
       }
       const sold = total - c.total;
-      push(key, snap.date, sold > 0 ? '판매' : '환불', Math.abs(sold), 'cafe24');
-      c.periods.push({ from: c.id, to: snap.id, fromDate: c.date, toDate: snap.date, explained: stock - c.stock + sold, sold, orderBased: isOrderBased(row) });
-      Object.assign(c, { stock, total, id: snap.id, date: snap.date });
+      push(code, snap.date, sold > 0 ? '판매' : '환불', Math.abs(sold), 'cafe24', { at: snap.id });
+      c.periods.push({ from: c.id, to: snap.id, fromDate: c.date, toDate: snap.date, explained: stock - c.stock + sold, orderBased: isOrderBased(row) });
+      Object.assign(c, now);
     }
-    for (const [key, code] of keys) { seenKeys.add(key); seenCodes.add(code); }
+    for (const code of snap.rows.keys()) seen.add(code);
   });
 
-  const nameCodes = new Map();
-  for (const [key, row] of last.rows) {
-    if (!nameCodes.has(row.상품명)) nameCodes.set(row.상품명, new Set());
-    nameCodes.get(row.상품명).add(splitKey(key)[0]);
-  }
+  // 지금 있는 품목을 카페24에 나온 순서대로, 그 뒤에 없어진 품목(지웠거나 재고관리를 끈 것). 없어진 품목도 지난 판매는 남는다
+  const here = [...last.rows.keys()].filter((code) => chains.get(code)?.id === last.id);
+  const gone = new Set([...chains.keys()].filter((code) => chains.get(code).id !== last.id));
+  const products = new Map();   // 상품명 → 상품코드들
+  const alive = new Set(here.map((code) => chains.get(code).row.상품코드));
+  for (const code of here) { const { row } = chains.get(code); products.set(row.상품명, (products.get(row.상품명) ?? new Set()).add(row.상품코드)); }
+
   const bookBy = new Map();
   for (const r of [...book].sort((a, b) => (a.날짜 < b.날짜 ? -1 : a.날짜 > b.날짜 ? 1 : 0))) {
-    const key = keyOf(r.상품코드, r.품목명);
-    if (!bookBy.has(key)) bookBy.set(key, []);
-    bookBy.get(key).push(r);
+    if (!bookBy.has(r.품목코드)) bookBy.set(r.품목코드, []);
+    bookBy.get(r.품목코드).push(r);
   }
-  const countBy = new Map(counts.map((r) => [keyOf(r.상품코드, r.품목명), r]));
+  const countBy = new Map(counts.map((r) => [r.품목코드, r]));
 
   const cutoff = ms(last.date) - 28 * DAY;
-  const options = [], used = new Set(), cards = [], shown = new Set();
-  for (const [key, row] of last.rows) {
-    const c = chains.get(key);
-    if (!c || c.id !== last.id) continue;
-    const [code, option] = splitKey(key);
-    const name = row.상품명 || code;
-    let [color, size] = splitOption(option);
-    let item = nameCodes.get(row.상품명)?.size > 1 ? `${name} (${code})` : name;
-    if (used.has([item, color, size].join('\u0001'))) [color, size] = [option, 'FREE'];
-    while (used.has([item, color, size].join('\u0001'))) size += "'";
+  const options = [], used = new Set(), cards = [];
+  for (const code of [...here, ...gone]) {
+    const c = chains.get(code), { row } = c, isGone = gone.has(code);
+    const name = row.상품명 || row.상품코드;
+    const item = name + (!isGone && products.get(row.상품명).size > 1 ? ` (${row.상품코드})` : '') + (alive.has(row.상품코드) ? '' : ' (지금은 없음)');
+    let [color, size] = splitOption(row.품목명);
+    const taken = () => used.has([item, color, size].join('\u0001'));
+    if (taken()) [color, size] = [row.품목명, 'FREE'];
+    while (taken()) size += "'";
     used.add([item, color, size].join('\u0001'));
-    shown.add(key);
 
     // 최근 4주에 걸친 견준 기간이 실제로 며칠인지. 자료가 짧으면 그만큼으로만 나눈다
     const recent = c.periods.filter((p) => ms(p.toDate) > cutoff);
     const rateDays = recent.length ? (ms(last.date) - ms(recent[0].fromDate)) / DAY : 0;
-    const count = countBy.get(key);
+    const count = isGone ? null : countBy.get(code);
     const o = {
-      item, color, size, code, option, name, price: null, cost: null, category: '', image: '',
+      code, item, color, size, product: row.상품코드, name, option: row.품목명, gone: isGone, price: null, cost: null, category: '', image: '',
       counted: count ? count.수량 : null, counted_date: count ? count.날짜 : null,
-      rate_days: rateDays >= MIN_DAYS ? rateDays : null,
+      rate_days: !isGone && rateDays >= MIN_DAYS ? rateDays : null,
     };
     options.push(o);
 
-    for (const r of settle(c.periods, bookBy.get(key) ?? [], c.start)) {
+    for (const r of settle(c.periods, bookBy.get(code) ?? [], c.start)) {
       const { cells, ...row } = r;
-      push(key, r.날짜, r.종류 in KINDS ? r.종류 : '기타', Math.abs(r.수량), 'book', { sign: Math.sign(r.수량), memo: r.메모, row });
+      push(code, r.날짜, r.종류 in KINDS ? r.종류 : '기타', Math.abs(r.수량), 'book', { sign: Math.sign(r.수량), memo: r.메모, row });
     }
     for (const p of c.periods) {
       if (!p.left) continue;
-      push(key, p.toDate, '모름', Math.abs(p.left), 'open', { sign: Math.sign(p.left) });
-      cards.push({ code, option, label: labelOf(o), qty: p.left, from: p.from, to: p.to, orderBased: p.orderBased, justRead: p.to === last.id && p.left < 0 && p.left >= -2 });
+      push(code, p.toDate, '모름', Math.abs(p.left), 'open', { sign: Math.sign(p.left) });
+      if (!isGone) cards.push({ code, label: labelOf(o), qty: p.left, from: p.from, to: p.to, orderBased: p.orderBased, justRead: p.to === last.id && p.left < 0 && p.left >= -2 });
     }
+    // 없어진 품목의 재고는 없어진 날 0으로 만든다
+    const rest = stockOf.get(code) ?? 0;
+    if (isGone) push(code, snapshots[c.at + 1].date, '빠짐', Math.abs(rest), 'gone', { sign: -Math.sign(rest) });
   }
   cards.sort((a, b) => (a.to === b.to ? Math.abs(b.qty) - Math.abs(a.qty) : a.to < b.to ? 1 : -1));
 
-  const byKey = new Map(options.map((o) => [keyOf(o.code, o.option), o]));
-  let id = 0;
-  const out = records.filter((r) => shown.has(r.key)).map(({ key, ...r }) => { const o = byKey.get(key); return { id: ++id, ...r, item: o.item, color: o.color, size: o.size }; });
+  const byCode = new Map(options.map((o) => [o.code, o]));
+  records.forEach((r, i) => { const { item, color, size } = byCode.get(r.code); Object.assign(r, { id: i + 1, item, color, size }); });
 
   // 판매 흐름 그래프: 시작점이 든 주부터, 길어도 최근 12주
   const end = ms(last.date);
   const start = Math.max(monday(ms(first.date)), monday(end) - (SEASON_WEEKS - 1) * 7 * DAY);
-  const prev = snapshots.at(-2);
-  const lastSold = !prev ? null : [...shown].reduce((a, key) => a + (chains.get(key).periods.at(-1)?.sold ?? 0), 0);
+  const prev = pastDays(snapshots).at(-1) ?? null;
   return {
     example: false,
     settings: {
       title: info.name || '매장', as_of: last.date, season_start: iso(start),
       chart_weeks: Math.round((monday(end) - start) / (7 * DAY)) + 1, weeks: SEASON_WEEKS,
       reorder_weeks: info.reorderDays ? info.reorderDays / 7 : null,
-      form_default_date: 'today', types: TYPES, categories: [], notice: '',
+      types: TYPES, categories: [], notice: '',
     },
-    options, records: out, cards,
-    start: first.date, last: { id: last.id, date: last.date, at: last.mtime }, prev: prev ? { id: prev.id, date: prev.date } : null,
-    lastSold, unused: [...last.rows.values()].filter(isUnused).length, unread: [...last.rows.keys()].filter((k) => !shown.has(k) && !isUnused(last.rows.get(k))).length,
+    options, records, cards,
+    start: first.date, last: { id: last.id, date: last.date, at: last.mtime }, prev: prev && { id: prev.id, date: prev.date },
+    lastSold: prev && [...soldSince(records, prev.id).values()].reduce((a, b) => a + b, 0),
+    unused: [...last.rows.values()].filter(isUnused).length,
+    unread: [...last.rows].filter(([code, row]) => chains.get(code)?.id !== last.id && !isUnused(row)).length,
   };
 }

@@ -8,6 +8,7 @@ on:
       - app/**
       - windows/**
       - tests/windows/**
+      - plugins/fashion-shop/skills/stock-check/scripts/**
       - install.ps1
       - .github/workflows/windows.yml
   workflow_dispatch:
@@ -54,6 +55,24 @@ jobs:
         shell: pwsh
         run: ./tests/windows/as-owner.ps1 -Zip shopkit-win-x64.zip -Url $env:INSTALL_URL -Shell ${{ matrix.shell }}
 
+  app:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Test the app on the Node that ships with it
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Expand-Archive shopkit-win-x64.zip package
+          Copy-Item package/app/node_modules app/node_modules -Recurse
+          Set-Location app
+          ../package/node/node.exe --test "test/*.test.mjs"
+
   claude-app:
     needs: package
     runs-on: windows-latest
@@ -69,7 +88,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [test, claude-app]
+    needs: [test, app, claude-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write

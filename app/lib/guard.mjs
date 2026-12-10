@@ -32,7 +32,8 @@ export function shopPath(shop, p) {
   if (typeof p !== 'string' || !p || p.includes('\0') || /^~/.test(p)) return null;
   // 윈도우: 다른 컴퓨터(\\서버), 장치 이름, 숨은 흐름(파일:이름)
   if (/^[\\/]{2}/.test(p) || (process.platform === 'win32' ? p.replace(/^[A-Za-z]:(?=[\\/])/, '') : p).includes(':')) return null;
-  if (p.split(/[\\/]/).some((part) => part === '..')) return null;
+  // 윈도우는 이름 끝의 점과 빈칸을 무시한다. '장부./기록.csv'가 '장부/기록.csv'로 새지 않게 막는다
+  if (p.split(/[\\/]/).some((part) => part !== '.' && /[. ]$/.test(part))) return null;
   try {
     const base = fs.realpathSync.native(shop);
     const abs = path.isAbsolute(p) && inside(path.resolve(shop), path.resolve(p))
@@ -67,5 +68,5 @@ export function checkTool(shop, tool, input = {}) {
   if (low.startsWith('받은파일/')) return { deny: '받은 파일은 고치지 않는다.' };
   if (low.startsWith('장부/')) return { deny: '장부는 write_record 도구로만 적는다.' };
   if (!/\.(md|txt|csv)$/.test(low)) return { deny: '글 파일(md, txt, csv)만 적을 수 있다.' };
-  return { input: next, write: rel };
+  return { input: next, write: rel, file: real };
 }

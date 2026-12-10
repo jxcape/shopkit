@@ -177,8 +177,17 @@ Check 'a press starts the older one' (Open-Icon) 'no answer'
 Check 'the shop folder is untouched' (Test-Shop) $shop
 
 Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [8])"
-& "$base\node\node.exe" "$PSScriptRoot\edge.mjs" "$base\data\edge-ci"
-Check 'Edge answers over the debugging port' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+$said = "$env:USERPROFILE\edge.txt"
+$edge = Start-Process "$base\node\node.exe" "`"$PSScriptRoot\edge.mjs`" `"$base\data\edge-ci`"" -WorkingDirectory $env:USERPROFILE -NoNewWindow -PassThru `
+    -RedirectStandardOutput $said -RedirectStandardError "$said.err"
+for ($i = 0; $i -lt 120 -and -not $edge.HasExited; $i++) {
+    if ((Get-Content $said -ErrorAction SilentlyContinue) -contains 'ready') { break }
+    Start-Sleep -Milliseconds 500
+}
+$seen = @(Get-Content $said -ErrorAction SilentlyContinue)
+$seen | Where-Object { $_ -ne 'ready' } | ForEach-Object { Write-Output $_ }
+Check 'Edge answers' ($seen -contains 'ready') "$(Get-Content "$said.err" -ErrorAction SilentlyContinue)"
+Check 'Edge opens no debugging port' ("$seen".Contains('debugging port: none')) "$seen"
 
 Write-Output "`n[8] removes"
 $run = Invoke-Line "& '$base\windows\uninstall.ps1'" ''
