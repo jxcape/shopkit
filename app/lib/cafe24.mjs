@@ -5,6 +5,7 @@ import path from 'node:path';
 import { PageError, readAllPages } from './stockpage.mjs';
 import { readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
+import { openPlain } from './plain.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NOT_MALL = new Set(['www', 'eclogin', 'login', 'user', 'auth', 'account', 'accounts', 'support', 'ecsupport', 'store', 'hosting', 'echosting', 'img', 'partners', 'developers', 'm']);
@@ -32,6 +33,7 @@ export function findBrowser(env = process.env) {
 }
 
 const LOST = '열린 창이 닫혀서 그만뒀어요. 다시 눌러 주세요.';
+const NOT_YET = '아직 로그인이 안 됐어요. 다시 눌러서, 카페24에 로그인을 끝까지 한 뒤 창을 닫아 주세요.';
 /* 대답이 늦으면(확인 창이 떠 있거나 다른 쪽으로 넘어가는 중) null */
 function quick(promise, ms = 3000) {
   let timer;
@@ -85,10 +87,15 @@ export async function openWindow({ exe, profile, headless = false, onDialog = ()
 class MallChanged extends Error {}
 
 export class Cafe24 {
-  /* job: null 또는 { phase: 'open'|'login'|'dialog'|'mall'|'read', page, from, to }
-     lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것 */
-  constructor({ profile, linkFile, site = SITE, browser = findBrowser, headless = false, onDialog, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000 }) {
-    Object.assign(this, { profile, linkFile, site, browser, headless, onDialog, lastMall, onChange, loginTimeout, job: null });
+  #win = null; // 지금 붙어 있는 창
+
+  /* job: null 또는 { phase, page, from, to }. phase는
+       open 창을 여는 중, login 로그인 기다림, dialog 창에 물음이 떠 있음, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄,
+       plain 보통 창에서 로그인하고 닫기를 기다림, check 로그인이 됐는지 보는 중
+     lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
+     hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다 */
+  constructor({ profile, linkFile, site = SITE, browser = findBrowser, headless = false, onDialog, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
+    Object.assign(this, { profile, linkFile, site, browser, headless, onDialog, plain, lastMall, onChange, loginTimeout, hiddenMs, job: null });
     this.link = readJson(linkFile, {}) ?? {};
   }
   get mall() { return typeof this.link.mall === 'string' && /^[a-z0-9-]+$/.test(this.link.mall) ? this.link.mall : null; }
@@ -107,26 +114,37 @@ export class Cafe24 {
     this.job.answer = yes === true;
   }
 
-  connect() { return this.#work((b) => this.#waitLogin(b, this.site.login)); }
+  /* "구글 로그인이 막히나요? [다른 창으로 로그인]" */
+  useOtherWindow() {
+    if (!['login', 'dialog'].includes(this.job?.phase)) throw new Say('지금은 로그인을 기다리는 중이 아니에요.', 409);
+    this.job.other = true;
+  }
+  /* 보통 창을 닫았는데 알아채지 못했을 때 사람이 알려 준다 */
+  otherWindowClosed() {
+    if (this.job?.phase !== 'plain') throw new Say('이미 지나간 물음이에요.', 409);
+    this.job.closed = true;
+  }
+
+  connect() { return this.#work(() => this.#waitLogin(this.site.login)); }
 
   /* 재고 화면을 끝까지 읽는다. { mall, rows }. 로그인이 풀려 있으면 사람이 로그인하기를 기다린다 */
   fetchStock() {
-    return this.#work(async (b) => {
-      if (!this.mall) await this.#waitLogin(b, this.site.login);
+    return this.#work(async () => {
+      if (!this.mall) await this.#waitLogin(this.site.login);
       for (;;) {
         const mall = this.mall;
         const getPage = async (n) => {
           for (let tries = 0; tries < 3; tries++) {
             this.#phase('read', { page: n });
-            const html = await this.#stockHtml(b, mall, n);
+            const html = await this.#stockHtml(mall, n);
             if (html) return html;
-            await this.#waitLogin(b, null);
+            await this.#waitLogin(null);
             if (this.mall !== mall) throw new MallChanged();
           }
           throw new Say('재고 화면을 열지 못했어요. 카페24에 로그인한 사람이 재고를 볼 수 있는지 확인해 주세요.', 502);
         };
         try {
-          const rows = await readAllPages(getPage, { onPage: () => this.#check(b) });
+          const rows = await readAllPages(getPage, { onPage: () => this.#check() });
           this.#save({ out: false });
           return { mall, rows };
         } catch (e) {
@@ -139,93 +157,161 @@ export class Cafe24 {
     });
   }
 
-  #check(b) {
+  #check() {
     if (this.job?.cancelled) throw new Say('그만뒀어요.', 409);
-    if (b.lost()) throw new Say(LOST, 409);
+    if (this.#win?.lost()) throw new Say(LOST, 409);
   }
 
   async #work(fn) {
     if (this.job) throw new Say('지금 카페24를 보는 중이에요. 잠시만 기다려 주세요.', 409);
     this.job = { phase: 'open', page: null, cancelled: false };
     this.onChange();
-    let b = null;
-    try {
-      b = await this.#open();
-      this.#check(b);
-      return await fn(b);
-    } catch (e) {
+    try { return await fn(); } catch (e) {
       if (e instanceof Say) throw e;
       if (this.job.cancelled) throw new Say('그만뒀어요.', 409);
-      if (b?.lost()) throw new Say(LOST, 409);
+      if (this.#win?.lost()) throw new Say(LOST, 409);
       console.error('카페24 오류:', String(e?.message ?? e).split('\n')[0]);
       throw new Say(/net::ERR_/.test(e?.message) ? '인터넷이 끊긴 것 같아요. 연결을 확인하고 다시 해 주세요.' : '카페24 화면을 열지 못했어요. 다시 눌러 주세요.', 502);
     } finally {
-      await b?.close();
+      await this.#close();
       this.job = null;
       this.onChange();
     }
   }
 
-  async #open() {
+  async #close() { const w = this.#win; this.#win = null; await w?.close(); }
+  /* 붙어 있는 창. 없으면 띄운다 */
+  async #window() {
+    if (!this.#win) { this.#win = await this.#open(); this.#check(); }
+    return this.#win;
+  }
+  async #open(again = false) {
     const exe = this.browser();
     if (!exe) throw new Say(process.platform === 'win32' ? '엣지를 찾지 못했어요.' : '크롬을 찾지 못했어요.', 500);
     fs.mkdirSync(this.profile, { recursive: true });
     try { return await openWindow({ exe, profile: this.profile, headless: this.headless, onDialog: this.onDialog }); } catch (e) {
+      // 방금 닫힌 보통 창이 아직 정리되는 중일 수 있다
+      if (this.job?.tried && !again) { await sleep(3000); return this.#open(true); }
       console.error('브라우저 열기:', String(e?.message ?? e).split('\n').slice(0, 3).join(' / '));
       throw new Say(/ProcessSingleton|existing browser session|user data directory is already in use/i.test(e?.message) ? '카페24 창이 이미 열려 있어요. 그 창을 닫고 다시 눌러 주세요.' : '브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
     }
   }
 
-  async #go(b, url) {
-    const page = await b.page();
+  async #go(url) {
+    const page = await (await this.#window()).page();
     let bad = null;
     await quick(page.goto(url, { waitUntil: 'commit', timeout: 60000 }).catch((e) => { if (/net::ERR_(?!ABORTED)/.test(e.message)) bad = e; }), 30000);
     if (bad) throw bad;
     return page;
   }
+  /* 열린 탭 가운데 관리자 화면의 쇼핑몰 */
+  #adminMall() { return this.#win.urls().map((u) => this.site.mallOf(u)).find(Boolean) ?? null; }
 
   /* 창에서 관리자 화면이 뜰 때까지 기다린다 */
-  async #waitLogin(b, url) {
-    this.#phase('login');
+  async #waitLogin(url) {
     if (this.mall && !this.link.out) this.#save({ out: true });
+    if (this.link.plain) return this.#plainLogin(); // 전에 보통 창으로 로그인한 PC
+    this.#phase('login');
     const until = Date.now() + this.loginTimeout;
-    if (url) await quick((await this.#go(b, url)).bringToFront());
+    if (url) await quick((await this.#go(url)).bringToFront());
     // 방금 재고 화면에서 튕겨 나왔으면 주소가 아직 그대로일 수 있다. 조금 기다렸다가 보기 시작한다
     await sleep(1500);
     while (Date.now() < until) {
-      this.#check(b);
-      this.#phase(await b.asking() ? 'dialog' : 'login');
-      const mall = b.urls().map((u) => this.site.mallOf(u)).find(Boolean);
-      if (mall) { await this.#useMall(b, mall); return; }
+      this.#check();
+      if (this.job.other) return this.#plainLogin();
+      this.#phase(await this.#win.asking() ? 'dialog' : 'login');
+      const mall = this.#adminMall();
+      if (mall) return this.#useMall(mall);
       await sleep(600);
     }
     throw new Say('로그인을 기다리다 그만뒀어요. 다시 눌러 주세요.', 408);
   }
 
+  /* 구글은 프로그램이 붙어 있는 창의 로그인을 막기도 한다. 붙어 있던 창을 닫고 같은 자리로 보통 창을 띄워 사람이 로그인하고 닫게 한 뒤,
+     다시 붙어서 로그인이 됐는지 본다 */
+  async #plainLogin() {
+    if (this.job.tried) throw new Say(NOT_YET, 409);
+    this.job.tried = true;
+    const exe = this.browser();
+    if (!exe) throw new Say(process.platform === 'win32' ? '엣지를 찾지 못했어요.' : '크롬을 찾지 못했어요.', 500);
+    await this.#close();
+    fs.mkdirSync(this.profile, { recursive: true });
+    this.#phase('plain');
+    const other = this.plain({ exe, profile: path.resolve(this.profile), url: this.site.login });
+    try { await this.#untilClosed(other); this.#phase('check'); } finally { await other.end(); }
+    this.#check();
+    const mall = await this.#signedIn();
+    if (!mall) throw new Say(NOT_YET, 409);
+    this.#save({ plain: true });
+    return this.#useMall(mall);
+  }
+  async #untilClosed(other) {
+    const born = Date.now();
+    let seen = false, hidden = 0;
+    while (Date.now() - born < this.loginTimeout) {
+      this.#check();
+      const s = other.state();
+      if (this.job.closed) return;
+      if (s === 'open') { seen = true; hidden = 0; this.#phase('plain'); }
+      if (s === 'none' && (seen || Date.now() - born > 15000)) return; // 엣지는 켜지자마자 스스로 다시 켜지며 잠깐 사라지기도 한다
+      if (s === 'start' && Date.now() - born > 30000) throw new Say('브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
+      // 창은 닫혔는데 브라우저가 뒤에서 계속 도는 설정이다
+      if (s === 'hidden' && seen) {
+        hidden ||= Date.now();
+        if (Date.now() - hidden > 3000) this.#phase('check');
+        if (Date.now() - hidden > this.hiddenMs) return;
+      }
+      await sleep(300);
+    }
+    throw new Say('로그인을 기다리다 그만뒀어요. 다시 눌러 주세요.', 408);
+  }
+  /* 다시 붙은 창이 로그인돼 있으면 그 쇼핑몰, 아니면 null */
+  async #signedIn() {
+    const b = await this.#window();
+    const look = async (ms) => {
+      let last = null, since = 0;
+      for (let until = Date.now() + ms; Date.now() < until; await sleep(300)) {
+        this.#check();
+        if (await b.asking()) { this.#phase('dialog'); until += 1300; continue; }
+        const mall = this.#adminMall();
+        if (mall && mall === last && Date.now() - since > 2500) return mall; // 잠깐 떴다가 로그인 화면으로 튕기는 것은 아니다
+        if (mall !== last) { last = mall; since = Date.now(); }
+      }
+      return null;
+    };
+    // 닫은 창에 떠 있던 관리자 화면이 되살아난다
+    const found = await look(8000);
+    if (found) return found;
+    const known = this.mall ?? this.lastMall();
+    if (known && await this.#stockHtml(known, 1, 'check')) return known;
+    await this.#go(this.site.login);
+    return look(10000);
+  }
+
   /* 로그인한 쇼핑몰을 쓴다. 지난번과 다르면 먼저 묻는다 */
-  async #useMall(b, mall) {
+  async #useMall(mall) {
     const before = this.mall ?? this.lastMall();
     if (before && before !== mall) {
       this.job.answer = null;
       this.#phase('mall', { from: before, to: mall });
-      await b.window('minimized'); // 물음은 대시보드에 뜬다
+      await this.#win.window('minimized'); // 물음은 대시보드에 뜬다
       const until = Date.now() + this.loginTimeout;
-      while (this.job.answer === null && Date.now() < until) { this.#check(b); await sleep(200); }
+      while (this.job.answer === null && Date.now() < until) { this.#check(); await sleep(200); }
       if (this.job.answer !== true) throw new Say('그만뒀어요. 쇼핑몰은 바꾸지 않았어요.', 409);
-      await b.window('normal');
+      await this.#win.window('normal');
     }
     this.#save({ mall, out: false });
   }
 
   /* 재고 화면의 글. 로그인 화면으로 넘어가면 null */
-  async #stockHtml(b, mall, n) {
+  async #stockHtml(mall, n, phase = 'read') {
     const url = this.site.stock(mall, n), want = new URL(url);
-    const page = await this.#go(b, url);
+    const page = await this.#go(url);
     const until = Date.now() + this.loginTimeout;
     for (let i = 0; i < 40 && Date.now() < until; i++) {
-      this.#check(b);
-      if (await b.asking()) { this.#phase('dialog'); i--; await sleep(300); continue; }
-      this.#phase('read', { page: n });
+      this.#check();
+      if (await this.#win.asking()) { this.#phase('dialog'); i--; await sleep(300); continue; }
+      this.#phase(phase, { page: n });
       let here = null;
       try { here = new URL(page.url()); } catch { /* 넘어가는 중 */ }
       if (here && here.host === want.host && here.pathname === want.pathname) {

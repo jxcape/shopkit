@@ -1,6 +1,6 @@
 {
   "name": "shopkit-app",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "쇼핑몰 주인의 PC에서 도는 재고 대시보드",
   "type": "module",
