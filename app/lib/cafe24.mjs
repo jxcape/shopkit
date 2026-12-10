@@ -279,13 +279,11 @@ export class Cafe24 {
       }
       return null;
     };
-    // 닫은 창에 떠 있던 관리자 화면이 되살아난다
-    const found = await look(8000);
-    if (found) return found;
-    const known = this.mall ?? this.lastMall();
-    if (known && await this.#stockHtml(known, 1, 'check')) return known;
+    // 닫은 창에 떠 있던 관리자 화면이 되살아난다. 저장해 둔 글이 보이는 것일 수 있어 재고 화면이 열리는지까지 본다
+    for (const mall of new Set([await look(8000), this.mall ?? this.lastMall()])) if (mall && await this.#stockHtml(mall, 1, 'check')) return mall;
     await this.#go(this.site.login);
-    return look(10000);
+    const late = await look(10000);
+    return late && await this.#stockHtml(late, 1, 'check') ? late : null;
   }
 
   /* 로그인한 쇼핑몰을 쓴다. 지난번과 다르면 먼저 묻는다 */
