@@ -73,6 +73,41 @@ jobs:
           Set-Location app
           ../package/node/node.exe --test "test/*.test.mjs"
 
+  whale:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Try the app with Whale (temporary)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://installer-whale.pstatic.net/downloads/installers/WhaleSetupX64.exe -OutFile WhaleSetupX64.exe
+          Start-Process .\WhaleSetupX64.exe '/silent', '/install' -Wait:$false
+          $whale = $null
+          for ($i = 0; $i -lt 60 -and -not $whale; $i++) {
+            Start-Sleep 3
+            $whale = @("$env:ProgramFiles\Naver\Naver Whale\Application\whale.exe", "${env:ProgramFiles(x86)}\Naver\Naver Whale\Application\whale.exe", "$env:LOCALAPPDATA\Naver\Naver Whale\Application\whale.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          "whale: $whale"
+          Start-Sleep 20
+          Get-Process whale* -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path
+          reg query HKCR /f Whale /k | Select-String -Pattern 'HKEY' | Select-Object -First 10
+          reg query "HKCR\WhaleHTM\shell\open\command" /ve
+          reg query "HKLM\SOFTWARE\RegisteredApplications"
+          reg query "HKCU\SOFTWARE\RegisteredApplications"
+          if (-not $whale) { throw 'Whale did not install' }
+          (Get-Item $whale).VersionInfo.ProductVersion
+          Expand-Archive shopkit-win-x64.zip package
+          Copy-Item package/app/node_modules app/node_modules -Recurse
+          Set-Location app
+          $env:SHOPKIT_TEST_BROWSER = $whale
+          ../package/node/node.exe --test "test/cafe24.test.mjs"
+
   claude-app:
     needs: package
     runs-on: windows-latest
