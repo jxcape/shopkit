@@ -71,6 +71,7 @@ jobs:
           Expand-Archive shopkit-win-x64.zip package
           Copy-Item package/app/node_modules app/node_modules -Recurse
           Set-Location app
+          ../package/node/node.exe ../tests/windows/signin-diag.mjs
           ../package/node/node.exe --test "test/*.test.mjs"
 
   claude-app:
