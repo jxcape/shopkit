@@ -81,6 +81,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" ||
-            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME"
-          gh release upload "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --clobber
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY"; then
+            gh release upload "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes ''
+          fi

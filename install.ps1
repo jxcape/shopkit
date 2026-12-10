@@ -181,7 +181,7 @@ $shopkit = {
             $parts + 'data', '.new', '.old', '.trash', '.download.zip' | ForEach-Object { Remove-Tree "$base\$_" }
         }
         # Only when empty, so a wrong SHOPKIT_HOME cannot take other files along.
-        if (-not (Get-ChildItem -LiteralPath $base -Force)) { Retry { Remove-Item -LiteralPath $base -Force } }
+        if ((Test-Path -LiteralPath $base) -and -not (Get-ChildItem -LiteralPath $base -Force)) { Retry { Remove-Item -LiteralPath $base -Force } }
     }
 
     $encoding = $null
