@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { askRegistry, browserAt, listBrowsers, rank } from '../lib/browser.mjs';
+import { askRegistry, browserAt, listBrowsers, rank, runnable } from '../lib/browser.mjs';
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -53,6 +56,20 @@ test('브라우저마다 전용 자리가 다르고, 이름으로 알아본다',
   assert.equal(browserAt(EDGE).folder, 'browser'); // 엣지만 쓰던 때의 자리를 그대로 쓴다
   assert.equal(browserAt(CHROME.replace('chrome.exe', 'CHROME.EXE')).kind, 'chrome');
   for (const no of [FIREFOX, 'C:\\x\\opera.exe', 'chrome', '', null, undefined]) assert.equal(browserAt(no), null, String(no));
+});
+
+test('웨일은 판 번호 폴더에 든 진짜를 켠다', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-whale-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (...parts) => { const p = path.join(dir, ...parts); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, ''); return p; };
+  const outer = put('whale.exe');
+  assert.equal(runnable({ kind: 'whale', exe: outer }), outer);
+  put('5.9.1.2', 'whale.exe');
+  const newest = put('5.41.429.8', 'whale.exe');
+  fs.mkdirSync(path.join(dir, '6.0.0.1')); // 깔다 만 판
+  assert.equal(runnable({ kind: 'whale', exe: outer }), newest);
+  assert.equal(runnable({ kind: 'chrome', exe: outer }), outer);
+  assert.equal(runnable({ kind: 'whale', exe: path.join(dir, '없음', 'whale.exe') }), path.join(dir, '없음', 'whale.exe'));
 });
 
 test('진짜 윈도우의 레지스트리', { skip: process.platform !== 'win32' && '윈도우에서만' }, async (t) => {

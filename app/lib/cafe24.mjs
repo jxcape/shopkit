@@ -2,7 +2,7 @@
 // 여는 화면은 로그인 화면과 재고 관리 화면뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserAt, listBrowsers } from './browser.mjs';
+import { browserAt, listBrowsers, runnable } from './browser.mjs';
 import { PageError, readAllPages } from './stockpage.mjs';
 import { readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
@@ -207,7 +207,7 @@ export class Cafe24 {
     const b = [last, ...list].find((x) => x && !this.job.failed.has(x.kind));
     if (!b) throw new Say(this.job.failed.size ? '브라우저를 열지 못했어요. 다시 눌러 주세요.' : '크롬이나 엣지를 찾지 못했어요.', 500);
     if (this.job.browser !== b.label) { this.job.browser = b.label; this.onChange(); }
-    return { ...b, profile: path.resolve(this.dir, b.folder) };
+    return { ...b, run: runnable(b), profile: path.resolve(this.dir, b.folder) };
   }
   /* 붙어 있는 창. 없으면 띄운다 */
   async #window() {
@@ -217,7 +217,7 @@ export class Cafe24 {
       if (this.#win) return this.#win;
       fs.mkdirSync(b.profile, { recursive: true });
       try {
-        this.#win = { ...await openWindow({ exe: b.exe, profile: b.profile, headless: this.headless, onDialog: this.onDialog }), browser: b };
+        this.#win = { ...await openWindow({ exe: b.run, profile: b.profile, headless: this.headless, onDialog: this.onDialog }), browser: b };
         this.#check();
         return this.#win;
       } catch (e) {
@@ -278,7 +278,7 @@ export class Cafe24 {
     }
     await this.#close();
     this.#phase('plain');
-    const other = this.plain({ exe: b.exe, profile: b.profile, url: this.site.login });
+    const other = this.plain({ exe: b.run, profile: b.profile, url: this.site.login });
     try { await this.#untilClosed(other); this.#phase('check'); } finally { await other.end(); }
     this.#check();
     const mall = await this.#signedIn();

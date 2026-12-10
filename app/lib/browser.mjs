@@ -20,6 +20,16 @@ export function browserAt(exe) {
   return hit ? { kind: hit[0], label: hit[1].label, folder: hit[1].folder, exe } : null;
 }
 
+/* 실제로 켤 파일. 웨일의 whale.exe는 옆의 판 번호 폴더에 든 진짜 whale.exe를 켜 주고 바로 꺼진다. 그러면 앱과의 통로가 끊기므로 진짜를 바로 켠다 */
+export function runnable({ kind, exe }) {
+  if (kind !== 'whale') return exe;
+  const dir = path.dirname(exe), name = path.basename(exe);
+  let versions = [];
+  try { versions = fs.readdirSync(dir).filter((n) => /^\d+(\.\d+)+$/.test(n)); } catch { /* 폴더를 못 보면 그대로 켠다 */ }
+  const newest = versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true })).map((v) => path.join(dir, v, name)).find(isFile);
+  return newest ?? exe;
+}
+
 export const POWERSHELL = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 /* 레지스트리에 묻는다. ids: https를 여는 프로그램의 이름. 최근 윈도우 11은 UserChoiceLatest에 적고 UserChoice를 무시하기도 하므로 앞에 둔다.
