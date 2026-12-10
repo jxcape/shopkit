@@ -1,0 +1,38 @@
+# 로컬 대시보드
+
+쇼핑몰 주인이 윈도우 PC에서 쓰는 대시보드다. 바탕화면 아이콘을 누르면 브라우저에 열리고, 옆 채팅 칸에서 Claude에게 말로 시킨다. 주인은 Claude Code 화면을 보지 않는다.
+
+## 쓰는 순서
+
+1. Claude 앱 Code 탭에 저장소 주소와 "설치해줘"를 넣는다.
+2. 설치가 끝나면 대시보드가 열리고 바탕화면에 "매장 대시보드" 아이콘이 생긴다.
+3. 처음 한 번 [Claude 연결]과 [카페24 연결]을 누르고 각각 로그인한다.
+4. [재고 가져오기]를 누르면 카페24 재고 화면을 읽어 대시보드가 채워진다. Claude 사용량이 들지 않는다.
+5. 채팅 칸에 "이번 주 뭐 팔렸어?"라고 쓴다.
+
+## 폴더
+
+| 자리 | 무엇 |
+|---|---|
+| `%LOCALAPPDATA%\shopkit` | 프로그램. 지우고 다시 깔아도 된다 |
+| `%LOCALAPPDATA%\shopkit\node\node.exe` | 같이 넣어 둔 Node. PC에 따로 설치하지 않는다 |
+| `%LOCALAPPDATA%\shopkit\app` | 서버와 화면 |
+| `%LOCALAPPDATA%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리 |
+| `%USERPROFILE%\매장` | 가게 자료. 프로그램이 지우거나 덮어쓰지 않는다 |
+
+개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다.
+
+## 앱과 설치 쪽의 약속
+
+- 켜기: `node app/server.mjs --open`. 이미 켜져 있으면 새로 켜지 않고 브라우저만 연다.
+- `data/server.json`에 `{port, token, pid, version}`을 쓴다. 주소는 `http://127.0.0.1:<port>/`이고 첫 열기에 token을 넘긴다.
+- `GET /api/health`는 token 없이 `{ok:true, version}`을 준다.
+- Claude Code는 공식 설치본을 고치지 않고 쓴다. 자리는 `%USERPROFILE%\.local\bin\claude.exe`, 없으면 PATH, 시험할 때는 `SHOPKIT_CLAUDE`.
+- 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`와 `app/`(node_modules 포함)이 들어 있다. Claude Code 실행 파일은 넣지 않는다.
+
+## 안전
+
+- 서버는 127.0.0.1에만 연다. token과 Host, Origin을 모두 확인한다.
+- Claude는 `매장` 폴더 안의 파일만 고치고, 명령 실행 도구는 쓰지 않는다.
+- 카페24에서는 재고 화면을 읽기만 한다.
+- Claude 로그인과 카페24 로그인은 주인이 직접 한다. 비밀번호와 로그인 열쇠를 저장하거나 옮기지 않는다.
