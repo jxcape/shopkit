@@ -47,7 +47,6 @@ export function openPlain({ exe, profile, url, args = [] }) {
     if (now !== 'none' || ids.length) state = now;
     ids = rest.map(Number);
   });
-  // '이어서 열기'로 켜지 않으면 창을 닫을 때 로그인이 지워진다
   const child = spawn(exe, [`--user-data-dir=${profile}`, '--restore-last-session', '--no-first-run', '--no-default-browser-check', ...args, url], { stdio: 'ignore' });
   child.on('error', () => { state = 'none'; });
   return {

@@ -74,6 +74,17 @@ export async function openWindow({ exe, profile, headless = false, onDialog = ()
         await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: state } });
       })());
     },
+    /* 이 자리의 브라우저 설정에서 [시작할 때] '이전 세션의 탭 열기'를 켠다. 꺼져 있으면 사람이 마지막 창을 닫을 때 브라우저가 로그인을 지운다.
+       실행할 때 주는 '이어서 열기'로는 막지 못하는 것을 윈도우 엣지에서 봤다 */
+    async keepSignIn() {
+      const p = await ctx.newPage();
+      const done = await quick((async () => {
+        await p.goto('chrome://settings/'); // 엣지에서는 edge://settings로 바뀐다
+        return p.evaluate(() => new Promise((ok) => { chrome.settingsPrivate.setPref('session.restore_on_startup', 1, '', ok); }));
+      })(), 8000);
+      await quick(p.close());
+      return done === true;
+    },
     async close() {
       if (!open) return;
       // 다음에 이어서 열 때 관리자 화면이 저절로 뜨지 않게 빈 쪽 하나만 남긴다
@@ -234,6 +245,8 @@ export class Cafe24 {
     this.job.tried = true;
     const exe = this.browser();
     if (!exe) throw new Say(process.platform === 'win32' ? '엣지를 찾지 못했어요.' : '크롬을 찾지 못했어요.', 500);
+    // 전에 이 길로 로그인한 PC는 이미 켜 두었다
+    if (!this.link.plain && !await (await this.#window()).keepSignIn()) console.error('브라우저 설정을 바꾸지 못함: 창을 닫으면 로그인이 지워질 수 있음');
     await this.#close();
     fs.mkdirSync(this.profile, { recursive: true });
     this.#phase('plain');
