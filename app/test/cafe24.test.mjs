@@ -25,6 +25,7 @@ test('주소에서 몰 아이디 알아내기', () => {
   assert.equal(SITE.mallOf('https://testmall.cafe24.com/disp/admin/shop1/main/dashboard'), 'testmall');
   assert.equal(SITE.mallOf('https://testmall.cafe24.com/admin/php/main.php'), 'testmall');
   for (const u of ['https://eclogin.cafe24.com/Shop/', 'https://testmall.cafe24.com/product/list.html', 'http://testmall.cafe24.com/admin/php/', 'https://cafe24.com.evil.example/admin/', 'https://testmall.cafe24.com.evil.example/disp/admin/x', 'https://a.b.cafe24.com/admin/x', 'https://testmall.cafe24.com/admin/login.php', 'about:blank', '']) assert.equal(SITE.mallOf(u), null, u);
+  assert.deepEqual(SITE.mallsIn(['.cafe24.com', 'eclogin.cafe24.com', 'testmall.cafe24.com', '.testmall.cafe24.com', 'www.google.com', 'a.b.cafe24.com', 'xcafe24.com']), ['testmall']);
 });
 
 const row = (i) => `<tr><td>${i}</td><td><p><a class="txtLink">상품${i}</a></p><p class="txtCode">(P0000${i})</p></td><td>1</td><td></td><td><input type="checkbox" class="rowChk" value="P0000${i}000A"></td><td>검정/M</td><td><select name="use_stock[P0000${i}000A]"><option selected>사용함</option></select></td><td></td><td><select name="stock_checking_type[P0000${i}000A]"><option selected>결제기준</option></select></td><td><input name="stock_number[P0000${i}000A]" value="${i}"></td><td><input name="stock_warn_value[P0000${i}000A]" value="0"></td><td></td><td></td><td></td><td>${i} (1)</td></tr>`;
@@ -34,11 +35,10 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
 
 /* 가짜 쇼핑몰. 로그인 화면을 열면 잠시 뒤 m.as로 로그인된다. 로그인은 브라우저를 닫으면 사라지는 쿠키다 */
 async function mall(t, { total = 3, loginMs = 500, as = 'testmall', link = null, confirm = false, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], dialogs: [], trail: [] };
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], dialogs: [] };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     m.asked.push(u.pathname);
-    m.trail.push(`${u.pathname} ${req.headers.cookie ?? '-'}`);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (u.pathname === '/login') {
       m.logins++;
@@ -63,7 +63,7 @@ async function mall(t, { total = 3, loginMs = 500, as = 'testmall', link = null,
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.c = new Cafe24({
     profile: m.profile, linkFile: m.linkFile, browser: () => exe, headless: true, loginTimeout: 30000,
-    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null) },
+    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => m.phases.push(m.c.job?.phase ?? null),
     // 사람이 조금 있다가 [확인]을 누른다
     onDialog: (d) => { m.dialogs.push(d.message()); setTimeout(() => d.accept().catch(() => {}), 1500); },
@@ -149,7 +149,6 @@ function person(m, { login = true, after = 'none' } = {}) {
       if (login) await p.waitForURL(/admin\/main/);
       else await p.waitForTimeout(500);
       m.loginMs = 60000; // 앱이 붙은 창에서는 로그인이 막힌다
-      m.trail.push(`person tabs=${ctx.pages().map((x) => new URL(x.url()).pathname)} cookies=${(await ctx.cookies()).map((c) => `${c.name}:${c.expires}`)}`);
       await ctx.close();
       w.state = after;
     })();
@@ -158,7 +157,6 @@ function person(m, { login = true, after = 'none' } = {}) {
 }
 async function blocked(t, how, more) {
   const m = await mall(t, { loginMs: 60000, ...more });
-  t.after(() => { t.diagnostic(`${m.phases.join(' ')} / ${m.trail.filter((x) => !x.startsWith('/favicon')).join(', ')} / ${m.dialogs.join()}`); });
   m.c.plain = person(m, how);
   return m;
 }

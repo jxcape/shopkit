@@ -10,6 +10,12 @@ import { openPlain } from './plain.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NOT_MALL = new Set(['www', 'eclogin', 'login', 'user', 'auth', 'account', 'accounts', 'support', 'ecsupport', 'store', 'hosting', 'echosting', 'img', 'partners', 'developers', 'm']);
 
+/* abc.cafe24.com이면 abc. 쇼핑몰이 아닌 카페24 주소면 null */
+function mallHost(host) {
+  const m = /^([a-z0-9][a-z0-9-]*)\.cafe24\.com$/.exec(host);
+  return m && !NOT_MALL.has(m[1]) ? m[1] : null;
+}
+
 /* 카페24의 주소들. 시험에서는 가짜 쇼핑몰로 바꾼다 */
 export const SITE = {
   login: 'https://eclogin.cafe24.com/Shop/',
@@ -18,10 +24,11 @@ export const SITE = {
   mallOf(url) {
     let u;
     try { u = new URL(url); } catch { return null; }
-    const m = /^([a-z0-9][a-z0-9-]*)\.cafe24\.com$/.exec(u.hostname);
-    if (u.protocol !== 'https:' || !m || NOT_MALL.has(m[1])) return null;
-    return /^\/(disp\/)?admin\//.test(u.pathname) && !/login/i.test(u.pathname) ? m[1] : null;
+    if (u.protocol !== 'https:') return null;
+    return /^\/(disp\/)?admin\//.test(u.pathname) && !/login/i.test(u.pathname) ? mallHost(u.hostname) : null;
   },
+  /* 이 브라우저가 들른 곳의 이름들 가운데 쇼핑몰 */
+  mallsIn: (domains) => [...new Set(domains.map((d) => mallHost(d.replace(/^\./, ''))).filter(Boolean))],
 };
 
 export function findBrowser(env = process.env) {
@@ -59,6 +66,8 @@ export async function openWindow({ exe, profile, headless = false, onDialog = ()
     page,
     urls: () => ctx.pages().map((p) => p.url()),
     lost: () => !open || ctx.pages().length === 0,
+    /* 쿠키가 있는 곳의 이름. 쿠키의 내용은 보지도 남기지도 않는다 */
+    domains: async () => [...new Set((await quick(ctx.cookies()) ?? []).map((c) => c.domain))],
     /* 사람이 눌러야 할 확인 창이 떠 있나 */
     async asking() {
       if (!dialog) return false;
@@ -293,10 +302,15 @@ export class Cafe24 {
       return null;
     };
     // 닫은 창에 떠 있던 관리자 화면이 되살아난다. 저장해 둔 글이 보이는 것일 수 있어 재고 화면이 열리는지까지 본다
-    for (const mall of new Set([await look(8000), this.mall ?? this.lastMall()])) if (mall && await this.#stockHtml(mall, 1, 'check')) return mall;
+    const tried = new Set([null]);
+    const inside = async (mall) => !tried.has(mall) && tried.add(mall) && await this.#stockHtml(mall, 1, 'check');
+    for (const mall of [await look(8000), this.mall ?? this.lastMall()]) if (await inside(mall)) return mall;
+    // 처음 연결하는데 관리자 화면이 되살아나지 않았으면, 들른 쇼핑몰에서 찾는다
+    for (const mall of this.site.mallsIn(await b.domains()).slice(0, 5)) if (await inside(mall)) return mall;
     await this.#go(this.site.login);
     const late = await look(10000);
-    return late && await this.#stockHtml(late, 1, 'check') ? late : null;
+    tried.delete(late); // 이번에는 로그인 화면에서 저절로 넘어왔다
+    return late && await inside(late) ? late : null;
   }
 
   /* 로그인한 쇼핑몰을 쓴다. 지난번과 다르면 먼저 묻는다 */
