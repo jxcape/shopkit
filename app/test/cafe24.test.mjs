@@ -34,10 +34,11 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
 
 /* 가짜 쇼핑몰. 로그인 화면을 열면 잠시 뒤 m.as로 로그인된다. 로그인은 브라우저를 닫으면 사라지는 쿠키다 */
 async function mall(t, { total = 3, loginMs = 500, as = 'testmall', link = null, confirm = false, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], dialogs: [] };
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], dialogs: [], trail: [] };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     m.asked.push(u.pathname);
+    m.trail.push(`${u.pathname} ${req.headers.cookie ?? '-'}`);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (u.pathname === '/login') {
       m.logins++;
@@ -148,6 +149,7 @@ function person(m, { login = true, after = 'none' } = {}) {
       if (login) await p.waitForURL(/admin\/main/);
       else await p.waitForTimeout(500);
       m.loginMs = 60000; // 앱이 붙은 창에서는 로그인이 막힌다
+      m.trail.push(`person tabs=${ctx.pages().map((x) => new URL(x.url()).pathname)} cookies=${(await ctx.cookies()).map((c) => `${c.name}:${c.expires}`)}`);
       await ctx.close();
       w.state = after;
     })();
@@ -156,6 +158,7 @@ function person(m, { login = true, after = 'none' } = {}) {
 }
 async function blocked(t, how, more) {
   const m = await mall(t, { loginMs: 60000, ...more });
+  t.after(() => { t.diagnostic(`${m.phases.join(' ')} / ${m.trail.filter((x) => !x.startsWith('/favicon')).join(', ')} / ${m.dialogs.join()}`); });
   m.c.plain = person(m, how);
   return m;
 }
@@ -241,26 +244,33 @@ test('진짜 엣지: 보통 창을 띄우고, 사람이 닫은 것을 알아채�
   let last = null;
   const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
   t.after(() => clearInterval(watching));
-  const p = m.c.fetchStock();
-  p.catch(() => {});
-  await other(m);
-  await until(() => m.c.job?.phase === 'plain');
-  m.loginMs = 1500;
-  await until(() => m.asked.includes('/testmall/admin/main'));
-  m.loginMs = 60000;
-  log('로그인됨. 창을 닫는다');
-  // 사람이 X를 누르는 것과 같다(WM_CLOSE)
-  const script = '$ids = Get-CimInstance Win32_Process -Filter "Name=\'msedge.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains(\'--type=\') } | ForEach-Object { $_.ProcessId }; Get-Process -Id $ids | ForEach-Object { "$($_.Id) $($_.MainWindowHandle) $($_.CloseMainWindow())" }';
-  for (let i = 0; i < 20; i++) {
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: m.profile }, encoding: 'utf8' }).trim();
-    log(`닫기: ${out}`);
-    if (/True/.test(out)) break;
-    await new Promise((r) => setTimeout(r, 500));
+  // 사람이 로그인하고 X를 누르는 것과 같다(WM_CLOSE)
+  const script = '$ids = Get-CimInstance Win32_Process -Filter "Name=\'msedge.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains(\'--type=\') } | ForEach-Object { $_.ProcessId }; Get-Process -Id $ids | ForEach-Object { "$($_.Id) $($_.CloseMainWindow())" }';
+  const signIn = async () => {
+    await until(() => m.c.job?.phase === 'plain');
+    m.asked.length = 0;
+    m.loginMs = 800;
+    await until(() => m.asked.includes('/testmall/admin/main'));
+    m.loginMs = 60000;
+    log('로그인됨. 창을 닫는다');
+    for (let i = 0; i < 20; i++) {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: m.profile }, encoding: 'utf8' }).trim();
+      log(`닫기: ${out}`);
+      if (/True/.test(out)) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  };
+  for (let round = 1; round <= 3; round++) {
+    const p = m.c.fetchStock();
+    p.catch(() => {});
+    if (round === 1) await other(m); // 둘째부터는 처음부터 보통 창이 뜬다
+    await signIn();
+    assert.equal((await p).rows.length, 3);
+    log(`${round}번째 다 읽음`);
+    assert.equal(m.saved().plain, true);
+    m.valid++; // 로그인이 풀린다
   }
-  const { rows } = await p;
-  log('다 읽음');
-  assert.equal(rows.length, 3);
-  assert.equal(m.saved().plain, true);
+  assert.equal(m.phases.filter((x, i) => x === 'login' && m.phases[i - 1] !== 'login').length, 1);
 });
 
 test('읽은 수가 다르면 저장할 것을 주지 않는다', opts, async (t) => {
