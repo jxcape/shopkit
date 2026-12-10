@@ -37,8 +37,6 @@ $shopkit = {
     $from = if ($env:SHOPKIT_ZIP) { $env:SHOPKIT_ZIP } else { 'https://github.com/jxcape/shopkit/releases/latest/download/shopkit-win-x64.zip' }
     $data, $new, $old, $zip = "$base\data", "$base\.new", "$base\.old", "$base\.download.zip"
     $parts = 'node', 'app', 'windows'
-    $wscript = "$env:SystemRoot\System32\wscript.exe"
-    $start = "//nologo //E:JScript `"$base\windows\start.js`""
     $icon = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) "$($say.name).lnk"
 
     function Clear-Path([string[]]$paths) {
@@ -91,8 +89,8 @@ $shopkit = {
         [IO.File]::WriteAllBytes($icon, (New-Object byte[] 0))
         $folder = (New-Object -ComObject Shell.Application).NameSpace([string](Split-Path $icon))
         $link = $folder.ParseName([string](Split-Path $icon -Leaf)).GetLink
-        $link.Path = $wscript
-        $link.Arguments = $start
+        $link.Path = "$env:SystemRoot\System32\wscript.exe"
+        $link.Arguments = "//nologo //E:JScript `"$base\windows\start.js`""
         $link.WorkingDirectory = $base
         $link.SetIconLocation("$base\windows\shopkit.ico", 0)
         $link.Save($icon)
@@ -159,10 +157,12 @@ $shopkit = {
         $end = $say.done
         Start-Process explorer.exe "`"$icon`""
         if (-not (Test-App 30)) {
-            # Explorer did not. Check that the dashboard does start, and leave opening it to the owner.
+            # Explorer did not. Check that the dashboard can start, and leave opening it to the owner.
             $end = $say.press
-            Start-Process $wscript $start
-            if (-not (Test-App 60)) { throw "The dashboard did not answer. See $data\logs" }
+            $env:SHOPKIT_HOME = $base
+            Start-Process "$base\node\node.exe" 'app\server.mjs' -WorkingDirectory $base -NoNewWindow `
+                -RedirectStandardOutput "$data\logs\check.log" -RedirectStandardError "$data\logs\check-error.log"
+            if (-not (Test-App 30)) { throw "The dashboard did not answer. See $data\logs" }
             Stop-App
         }
 

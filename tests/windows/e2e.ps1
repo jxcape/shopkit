@@ -12,7 +12,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $base = Join-Path $env:USERPROFILE 'shopkit'
 $shop = Join-Path $env:USERPROFILE '매장'
-$done = "설치 끝. 바탕화면의 '매장 대시보드'를 누르면 열립니다."
+# This user has no Explorer of its own to open the icon with, so the installer takes its second way.
+# claude-app.ps1 covers the first.
+$press = "설치 끝. 바탕화면의 '매장 대시보드'를 눌러 주세요."
 $failures = 0
 
 function Check([string]$what, $ok, $seen) {
@@ -50,6 +52,11 @@ function Get-Health([int]$seconds = 30) {
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $until)
 }
+function Open-Icon {
+    Start-Process -FilePath $icon
+    Start-Sleep -Seconds 3
+    Get-Health
+}
 function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
 function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
 
@@ -73,7 +80,6 @@ function New-Variant([string]$marker, [switch]$Broken) {
 
 Write-Output "PowerShell $($PSVersionTable.PSVersion), line runs in $Shell"
 Write-Output "profile $env:USERPROFILE"
-Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "explorer $($_.Id) session $($_.SessionId)" }
 Write-Output "ANSI code page $([Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage), session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
 Check 'runs without administrator rights' (-not $admin) 'this user is an administrator'
@@ -106,14 +112,21 @@ foreach ($case in $cases) {
     Check "$($case.What): nothing is left installed" (-not (Test-Path "$base\app")) "$base\app exists"
 }
 
+[void](New-Item -ItemType Directory -Force $base)
+Remove-Item "$base\data" -Recurse
+[IO.File]::WriteAllText("$base\남의 파일.txt", '')
+$run = Install $first
+Check 'the folder holds something else: exit code is not 0' ($run.Code -ne 0) $run.Code
+Check 'the folder holds something else: last line says so' ($run.Last.Contains('다른 것이 들어 있습니다')) $run.Last
+Check 'the folder holds something else: it stays as it was' ((Get-ChildItem $base -Force).Count -eq 1) "$(Get-ChildItem $base -Force -Name)"
+Remove-Item $base -Recurse
+
 Write-Output "`n[2] installs"
 $run = Install $first
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
-Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
+Check 'last line asks for a press on the icon' ($run.Last -eq $press) $run.Last
 Check 'the first package is in place' ((Get-Marker) -eq 'one') (Get-Marker)
-$state = Get-Health
-Check 'the dashboard answers' $state 'no answer from /api/health'
-Check 'it runs on the Node that came with it' ((Get-Node).Id -contains $state.pid) "server.json pid $($state.pid), node $((Get-Node).Id)"
+Check 'nothing is left running' (-not (Get-Node)) "node $((Get-Node).Id)"
 $claude = "$env:USERPROFILE\.local\bin\claude.exe"
 $version = if (Test-Path $claude) { & $claude --version }
 Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
@@ -131,14 +144,12 @@ $image = ''
 Check 'its picture exists' ($image -and (Test-Path -LiteralPath $image)) $image
 
 Write-Output "`n[4] the icon opens the dashboard"
-Start-Process -FilePath $icon
-Start-Sleep -Seconds 8
-Check 'a second press keeps the one running' ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "node $((Get-Node).Id)"
-Get-Node | Stop-Process -Force
-Remove-Item "$base\data\server.json"
-Start-Process -FilePath $icon
-$again = Get-Health
-Check 'a press starts it when it is off' ($again -and $again.pid -ne $state.pid) "pid $($again.pid)"
+$state = Open-Icon
+Check 'a press starts it' $state 'no answer from /api/health'
+Check 'it runs on the Node that came with it' ((Get-Node).Id -contains $state.pid) "server.json pid $($state.pid), node $((Get-Node).Id)"
+Check 'what it prints is kept' (Test-Path "$base\data\logs\start-*.log") "$base\data\logs"
+$again = Open-Icon
+Check 'a second press keeps the one running' ($again.pid -eq $state.pid -and (Get-Node).Count -eq 1) "node $((Get-Node).Id)"
 $window = @(Get-Process node, cmd, wscript -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
 Check 'no window shows besides the browser' (-not $window) "$($window.Name)"
 
@@ -146,23 +157,23 @@ Write-Output "`n[5] installs again over a running one"
 [IO.File]::WriteAllText("$base\data\keep.txt", 'keep')
 $run = Install $second
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
-Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
+Check 'last line asks for a press on the icon' ($run.Last -eq $press) $run.Last
 Check 'Claude Code is not installed twice' (-not $run.Text.Contains('Claude Code')) ''
 Check 'the new package is in place' ((Get-Marker) -eq 'two') (Get-Marker)
-$state = Get-Health
-Check 'a new dashboard answers' ($state -and $state.pid -ne $again.pid -and (Get-Node).Count -eq 1) "pid $($state.pid), node $((Get-Node).Id)"
-Check 'the stopped one left no message open' (@(Get-Process wscript -ErrorAction SilentlyContinue).Count -eq 1) "wscript $((Get-Process wscript -ErrorAction SilentlyContinue).Id)"
+Check 'the stopped one left no message open' (-not (Get-Process wscript -ErrorAction SilentlyContinue)) 'wscript is running'
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'data is untouched' (Test-Path "$base\data\keep.txt") "$base\data"
 Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
+$again = Open-Icon
+Check 'a press starts the new one' ($again -and $again.pid -ne $state.pid -and (Get-Node).Count -eq 1) "pid $($again.pid), node $((Get-Node).Id)"
 
 Write-Output "`n[6] goes back when the new one does not start"
 $run = Install $broken
 Check 'exit code is not 0' ($run.Code -ne 0) $run.Code
 Check 'last line says so' ($run.Last.Contains('대시보드가 켜지지 않습니다') -and $run.Last.Contains('쓰던 것은 그대로')) $run.Last
+Check 'what went wrong is in the log' (Select-String -Path "$base\data\logs\*.log" -Pattern 'broken on purpose' -Quiet) "$base\data\logs"
 Check 'the older package is back' ((Get-Marker) -eq 'two') (Get-Marker)
-Check 'the older dashboard answers' (Get-Health) 'no answer'
-Check 'what went wrong is in the log' (Select-String -Path "$base\data\logs\start-*.log" -Pattern 'broken on purpose' -Quiet) "$base\data\logs"
+Check 'a press starts the older one' (Open-Icon) 'no answer'
 Check 'the shop folder is untouched' (Test-Shop) $shop
 
 Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [8])"

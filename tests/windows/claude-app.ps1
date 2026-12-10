@@ -40,7 +40,6 @@ $archive.Dispose()
 Invoke-WebRequest -UseBasicParsing 'https://claude.ai/api/desktop/win32/x64/msix/latest/redirect' -OutFile "$work\claude.msix"
 Add-AppxPackage "$work\claude.msix"
 $package = Get-AppxPackage Claude
-Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "explorer $($_.Id) session $($_.SessionId) $($_.UserName)" }
 Write-Output "$($package.PackageFullName) on Windows $([Environment]::OSVersion.Version)"
 
 function Invoke-InClaude([string]$line) {
