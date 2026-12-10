@@ -152,6 +152,8 @@ async function main() {
     'POST /api/cafe24/connect': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect(), () => '카페24에 연결했어요.'); },
     'POST /api/stock/fetch': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); },
+    'POST /api/cafe24/other': () => { cafe24.useOtherWindow(); },
+    'POST /api/cafe24/closed': () => { cafe24.otherWindowClosed(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },
 
     'POST /api/answer': ({ body }) => changed(office.answer(body)),

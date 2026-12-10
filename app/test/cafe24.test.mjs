@@ -1,10 +1,12 @@
 // 가짜 쇼핑몰과 화면 없는 브라우저로 로그인 기다리기와 재고 읽기를 해 본다. 진짜 카페24에는 가지 않는다.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { chromium } from 'playwright-core';
 import { Cafe24, SITE, findBrowser } from '../lib/cafe24.mjs';
 
 /* 시험에 쓸 브라우저. 로그인이 남는지 보려면 크롬이나 엣지 그대로여야 한다(headless shell은 안 된다) */
@@ -23,6 +25,7 @@ test('주소에서 몰 아이디 알아내기', () => {
   assert.equal(SITE.mallOf('https://testmall.cafe24.com/disp/admin/shop1/main/dashboard'), 'testmall');
   assert.equal(SITE.mallOf('https://testmall.cafe24.com/admin/php/main.php'), 'testmall');
   for (const u of ['https://eclogin.cafe24.com/Shop/', 'https://testmall.cafe24.com/product/list.html', 'http://testmall.cafe24.com/admin/php/', 'https://cafe24.com.evil.example/admin/', 'https://testmall.cafe24.com.evil.example/disp/admin/x', 'https://a.b.cafe24.com/admin/x', 'https://testmall.cafe24.com/admin/login.php', 'about:blank', '']) assert.equal(SITE.mallOf(u), null, u);
+  assert.deepEqual(SITE.mallsIn(['.cafe24.com', 'eclogin.cafe24.com', 'testmall.cafe24.com', '.testmall.cafe24.com', 'www.google.com', 'a.b.cafe24.com', 'xcafe24.com']), ['testmall']);
 });
 
 const row = (i) => `<tr><td>${i}</td><td><p><a class="txtLink">상품${i}</a></p><p class="txtCode">(P0000${i})</p></td><td>1</td><td></td><td><input type="checkbox" class="rowChk" value="P0000${i}000A"></td><td>검정/M</td><td><select name="use_stock[P0000${i}000A]"><option selected>사용함</option></select></td><td></td><td><select name="stock_checking_type[P0000${i}000A]"><option selected>결제기준</option></select></td><td><input name="stock_number[P0000${i}000A]" value="${i}"></td><td><input name="stock_warn_value[P0000${i}000A]" value="0"></td><td></td><td></td><td></td><td>${i} (1)</td></tr>`;
@@ -32,14 +35,14 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
 
 /* 가짜 쇼핑몰. 로그인 화면을 열면 잠시 뒤 m.as로 로그인된다. 로그인은 브라우저를 닫으면 사라지는 쿠키다 */
 async function mall(t, { total = 3, loginMs = 500, as = 'testmall', link = null, confirm = false, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, phases: [], dialogs: [] };
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], dialogs: [] };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     m.asked.push(u.pathname);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (u.pathname === '/login') {
       m.logins++;
-      return res.end(`<!doctype html><p>로그인</p><script>setTimeout(() => { ${confirm ? "if (!confirm('다른 곳에서 접속 중입니다. 계속할까요?')) return;" : ''} document.cookie = 'sid=${m.as}.${m.valid}; path=/'; location = '/${m.as}/admin/main'; }, ${loginMs})</script>`);
+      return res.end(`<!doctype html><p>로그인</p><script>setTimeout(() => { ${confirm ? "if (!confirm('다른 곳에서 접속 중입니다. 계속할까요?')) return;" : ''} document.cookie = 'sid=${m.as}.${m.valid}; path=/'; location = '/${m.as}/admin/main'; }, ${m.loginMs})</script>`);
     }
     const [, id, , what] = u.pathname.split('/');
     if (what === 'main') return res.end('<p>관리자</p>');
@@ -60,7 +63,7 @@ async function mall(t, { total = 3, loginMs = 500, as = 'testmall', link = null,
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.c = new Cafe24({
     profile: m.profile, linkFile: m.linkFile, browser: () => exe, headless: true, loginTimeout: 30000,
-    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null) },
+    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => m.phases.push(m.c.job?.phase ?? null),
     // 사람이 조금 있다가 [확인]을 누른다
     onDialog: (d) => { m.dialogs.push(d.message()); setTimeout(() => d.accept().catch(() => {}), 1500); },
@@ -129,6 +132,143 @@ test('같은 쇼핑몰이면 묻지 않는다', opts, async (t) => {
   const m = await mall(t, { lastMall: () => 'testmall' });
   await m.c.connect();
   assert.ok(!m.phases.includes('mall'));
+});
+
+/* 보통 창을 쓰는 사람 흉내. login이면 로그인하고, 창을 닫은 뒤 after 상태가 된다(hidden이면 브라우저가 뒤에 남는다) */
+function person(m, { login = true, after = 'none' } = {}) {
+  m.plain = [];
+  return ({ exe, profile, url }) => {
+    const w = { state: 'start', ended: false };
+    m.plain.push(w);
+    const browsing = (async () => {
+      const ctx = await chromium.launchPersistentContext(profile, { executablePath: exe, headless: true, viewport: null, chromiumSandbox: true });
+      w.state = 'open';
+      m.loginMs = login ? 300 : 60000;
+      const p = ctx.pages()[0];
+      await p.goto(url);
+      if (login) await p.waitForURL(/admin\/main/);
+      else await p.waitForTimeout(500);
+      m.loginMs = 60000; // 앱이 붙은 창에서는 로그인이 막힌다
+      await ctx.close();
+      w.state = after;
+    })();
+    return { state: () => w.state, end: async () => { w.ended = true; await browsing; w.state = 'none'; } };
+  };
+}
+async function blocked(t, how, more) {
+  const m = await mall(t, { loginMs: 60000, ...more });
+  m.c.plain = person(m, how);
+  return m;
+}
+const other = async (m) => { await until(() => m.c.job?.phase === 'login'); m.c.useOtherWindow(); };
+
+test('구글 로그인이 막히면 보통 창에서 로그인하고, 다음부터는 처음부터 그 길로 간다', opts, async (t) => {
+  const m = await blocked(t);
+  assert.throws(() => m.c.useOtherWindow(), /기다리는 중이 아니에요/);
+  const p = m.c.fetchStock();
+  await other(m);
+  assert.equal((await p).rows.length, 3);
+  assert.deepEqual(m.saved(), { mall: 'testmall', out: false, plain: true });
+  assert.deepEqual([m.plain.length, m.plain[0].ended], [1, true]);
+  assert.ok(m.phases.indexOf('login') < m.phases.indexOf('plain') && m.phases.indexOf('plain') < m.phases.indexOf('check'));
+  // 로그인이 살아 있으면 창을 또 띄우지 않는다
+  assert.equal((await m.c.fetchStock()).rows.length, 3);
+  assert.equal(m.plain.length, 1);
+  // 로그인이 풀리면 붙은 창에서 기다리지 않고 바로 보통 창을 띄운다
+  m.valid++;
+  m.phases.length = 0;
+  assert.equal((await m.c.fetchStock()).rows.length, 3);
+  assert.deepEqual([m.plain.length, m.phases.includes('login')], [2, false]);
+  // 연결 단추도 마찬가지다
+  m.valid++;
+  m.phases.length = 0;
+  await m.c.connect();
+  assert.deepEqual([m.plain.length, m.phases.includes('login'), m.c.state], [3, false, 'in']);
+});
+
+test('보통 창에서 다른 쇼핑몰로 로그인해도 묻는다', opts, async (t) => {
+  const m = await blocked(t, {}, { link: { mall: 'oldmall', plain: true }, as: 'newmall' });
+  const p = m.c.connect();
+  p.catch(() => {});
+  await until(() => m.c.job?.phase === 'mall');
+  m.c.answerMall(false);
+  await assert.rejects(p, /바꾸지 않았어요/);
+  assert.equal(m.saved().mall, 'oldmall');
+});
+
+test('로그인하지 않고 창을 닫으면 쉬운 말로 알린다', opts, async (t) => {
+  const m = await blocked(t, { login: false });
+  const p = m.c.connect();
+  p.catch(() => {});
+  await other(m);
+  await assert.rejects(p, /아직 로그인이 안 됐어요/);
+  assert.deepEqual([m.c.state, m.c.job, m.plain.length], ['none', null, 1]);
+  assert.ok(!fs.existsSync(m.linkFile) || !m.saved().plain);
+});
+
+test('창을 닫아도 브라우저가 뒤에서 계속 돌면 끝내고 이어 간다', opts, async (t) => {
+  const m = await blocked(t, { after: 'hidden' }, { hiddenMs: 4000 });
+  const p = m.c.connect();
+  await other(m);
+  await p;
+  assert.deepEqual([m.c.state, m.plain[0].ended], ['in', true]);
+});
+
+test('창을 닫은 것을 알아채지 못하면 사람이 [닫았어요]를 누른다', opts, async (t) => {
+  const m = await blocked(t, { after: 'open' });
+  const p = m.c.connect();
+  await other(m);
+  await until(() => m.c.job?.phase === 'plain' && m.asked.includes('/testmall/admin/main'));
+  m.c.otherWindowClosed();
+  await p;
+  assert.equal(m.c.state, 'in');
+  assert.throws(() => m.c.otherWindowClosed(), /지나간/);
+});
+
+test('보통 창을 기다리다 그만두기', opts, async (t) => {
+  const m = await blocked(t, { login: false, after: 'open' });
+  const p = m.c.connect();
+  p.catch(() => {});
+  await other(m);
+  await until(() => m.c.job?.phase === 'plain');
+  m.c.cancel();
+  await assert.rejects(p, /그만뒀어요/);
+  assert.equal(m.plain[0].ended, true);
+});
+
+test('진짜 엣지: 보통 창을 띄우고, 사람이 닫은 것을 알아채고, 로그인을 이어받는다', { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 180000 }, async (t) => {
+  const m = await mall(t, { loginMs: 60000, loginTimeout: 120000 });
+  const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
+  let last = null;
+  const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
+  t.after(() => clearInterval(watching));
+  // 사람이 로그인하고 X를 누르는 것과 같다(WM_CLOSE)
+  const script = '$ids = Get-CimInstance Win32_Process -Filter "Name=\'msedge.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains(\'--type=\') } | ForEach-Object { $_.ProcessId }; Get-Process -Id $ids | ForEach-Object { "$($_.Id) $($_.CloseMainWindow())" }';
+  const signIn = async () => {
+    await until(() => m.c.job?.phase === 'plain');
+    m.asked.length = 0;
+    m.loginMs = 800;
+    await until(() => m.asked.includes('/testmall/admin/main'));
+    m.loginMs = 60000;
+    log('로그인됨. 창을 닫는다');
+    for (let i = 0; i < 20; i++) {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: m.profile }, encoding: 'utf8' }).trim();
+      log(`닫기: ${out}`);
+      if (/True/.test(out)) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  };
+  for (let round = 1; round <= 3; round++) {
+    const p = m.c.fetchStock();
+    p.catch(() => {});
+    if (round === 1) await other(m); // 둘째부터는 처음부터 보통 창이 뜬다
+    await signIn();
+    assert.equal((await p).rows.length, 3);
+    log(`${round}번째 다 읽음`);
+    assert.equal(m.saved().plain, true);
+    m.valid++; // 로그인이 풀린다
+  }
+  assert.equal(m.phases.filter((x, i) => x === 'login' && m.phases[i - 1] !== 'login').length, 1);
 });
 
 test('읽은 수가 다르면 저장할 것을 주지 않는다', opts, async (t) => {

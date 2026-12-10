@@ -73,7 +73,9 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .ask-detail.gone > b { color: var(--alert); }
 .ask-detail.gone > div { background: var(--alert-bg); }
 .ask-note { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
-.job .btns { display: flex; gap: 8px; flex: 0 0 auto; }
+.job { flex-wrap: wrap; }
+.job .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.job .hint { margin: 0; color: inherit; font-weight: 500; }
 .chat-error { background: var(--alert-bg); border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
 .chat-error .btn { margin-top: 8px; }
 .chat-foot { border-top: 1px solid var(--line); padding: 10px 12px 12px; }

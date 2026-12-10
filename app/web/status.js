@@ -31,22 +31,26 @@ function setStatus(st) {
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
   const job = $('#job');
-  let text = null, stop = null, yes = null;
+  let text = null, stop = null, more = null, hint = null;
   if (st.job && st.job.phase === 'mall') {
     text = `지난번과 다른 쇼핑몰이에요(지난번 ${st.job.from}, 지금 ${st.job.to}). 이 쇼핑몰로 바꿀까요?`;
-    yes = () => answerMall(true);
+    more = stBtn('바꾸기', () => answerMall(true), 'on');
     stop = () => answerMall(false);
   } else if (st.job) {
     text = st.job.phase === 'login' ? '열린 창에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.'
+      : st.job.phase === 'plain' ? '새로 열린 창에서 카페24에 로그인해 주세요. 로그인한 뒤 그 창을 닫아 주세요.'
+      : st.job.phase === 'check' ? '로그인이 됐는지 보는 중이에요. 조금 걸릴 수 있어요.'
       : st.job.phase === 'dialog' ? '열린 창에 뜬 물음에 답해 주세요. 그러면 알아서 이어져요.'
       : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.` : '창을 여는 중이에요.';
     stop = () => act('/api/cafe24/cancel');
+    if (st.job.phase === 'login') { hint = '구글 로그인이 막히나요?'; more = stBtn('다른 창으로 로그인', () => act('/api/cafe24/other')); }
+    if (st.job.phase === 'plain') { hint = '닫았는데 그대로인가요?'; more = stBtn('닫았어요', () => act('/api/cafe24/closed')); }
   } else if (c === 'signing') {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
     stop = () => act('/api/claude/cancel');
   }
   job.hidden = !text;
-  if (text) job.replaceChildren(el('span', null, text), el('span', { class: 'btns' }, yes ? stBtn('바꾸기', yes, 'on') : null, stBtn('그만두기', stop)));
+  if (text) job.replaceChildren(el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop)));
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   Chat.onStatus(st);

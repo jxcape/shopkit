@@ -1,0 +1,67 @@
+// 아무것도 붙이지 않은 보통 브라우저 창. 사람이 로그인하고 닫는다. 앱은 창이 닫혔는지만 본다.
+import { execFile, spawn } from 'node:child_process';
+import path from 'node:path';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* 우리 자리(profile)로 켜진 브라우저의 본체 프로세스를 1초마다 찾아 "open 1234"처럼 알린다.
+   open 창이 있다, hidden 창은 없는데 뒤에서 돈다, none 꺼졌다. 이 앱이 꺼지면 같이 끝난다.
+   엣지는 켜지면서 스스로 다시 켜지기도 해서, 처음 띄운 프로세스만 보아서는 알 수 없다 */
+const WATCH = `
+$ErrorActionPreference = 'SilentlyContinue'
+$last = ''
+while (Get-Process -Id $env:SHOPKIT_WATCHER) {
+  $ids = @(Get-CimInstance Win32_Process -Filter "Name='$($env:SHOPKIT_EXE)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SHOPKIT_PROFILE) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { $_.ProcessId })
+  $now = if (-not $ids) { 'none' } elseif (@(Get-Process -Id $ids | Where-Object { $_.MainWindowHandle -ne 0 })) { 'open' } else { 'hidden' }
+  $now = ("$now " + ($ids -join ' ')).Trim()
+  if ($now -ne $last) { [Console]::Out.WriteLine($now); $last = $now }
+  Start-Sleep -Milliseconds 1000
+}`;
+
+function watch(exe, profile, tell) {
+  if (process.platform === 'win32') {
+    const p = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WATCH, 'utf16le').toString('base64')],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, SHOPKIT_WATCHER: String(process.pid), SHOPKIT_EXE: path.basename(exe), SHOPKIT_PROFILE: profile } });
+    let buf = '';
+    p.stdout.setEncoding('utf8').on('data', (c) => { const lines = (buf + c).split(/\r?\n/); buf = lines.pop(); for (const l of lines) if (l.trim()) tell(l.trim()); });
+    p.on('error', () => {});
+    return () => p.kill();
+  }
+  // 만드는 사람의 PC(맥): 꺼졌는지만 안다
+  const look = () => execFile('ps', ['-axo', 'pid=,command='], { maxBuffer: 1 << 24 }, (e, out) => {
+    if (e) return;
+    const ids = out.split('\n').filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type=')).map((l) => parseInt(l, 10));
+    tell(ids.length ? `open ${ids.join(' ')}` : 'none');
+  });
+  const timer = setInterval(look, 1000);
+  return () => clearInterval(timer);
+}
+
+/* 창을 띄운다. { state(): 'start'|'open'|'hidden'|'none', end(): 남은 것을 끝낸다 } */
+export function openPlain({ exe, profile, url, args = [] }) {
+  let state = 'start', ids = [];
+  const stop = watch(exe, profile, (line) => {
+    const [now, ...rest] = line.split(' ');
+    // 켜지기 전의 'none'은 아직 안 켜진 것이다
+    if (now !== 'none' || ids.length) state = now;
+    ids = rest.map(Number);
+  });
+  const child = spawn(exe, [`--user-data-dir=${profile}`, '--restore-last-session', '--no-first-run', '--no-default-browser-check', ...args, url], { stdio: 'ignore' });
+  child.on('error', () => { state = 'none'; });
+  return {
+    state: () => state,
+    async end() {
+      // 먼저 창을 닫아 달라고 하고(그래야 로그인이 저장된다), 그래도 남아 있으면 끝낸다
+      for (const force of [false, true]) {
+        if (!ids.length) break;
+        for (const id of ids) {
+          if (process.platform === 'win32') execFile('taskkill', force ? ['/F', '/PID', String(id)] : ['/PID', String(id)], { windowsHide: true }, () => {});
+          else try { process.kill(id, force ? 'SIGKILL' : 'SIGTERM'); } catch { /* 이미 꺼졌다 */ }
+        }
+        for (let i = 0; i < 50 && ids.length; i++) await sleep(100);
+      }
+      stop();
+    },
+  };
+}
