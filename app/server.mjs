@@ -1,0 +1,193 @@
+// 매장 대시보드. 켜기: node server.mjs --open
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { format } from 'node:util';
+import path from 'node:path';
+import { APP_DIR, VERSION, paths, readJson, scrubEnv, writeFileSafe } from './lib/env.mjs';
+import { Say, createServer, stream } from './lib/http.mjs';
+
+scrubEnv();
+const P = paths();
+const PORT = 47811;
+// 열린 화면이 하나도 없으면 10분 뒤에 스스로 꺼진다
+const IDLE_MS = Number(process.env.SHOPKIT_IDLE_MS) || 10 * 60 * 1000;
+
+/* 창 없이 돌므로 무슨 일이 있었는지 파일에 남긴다. 비밀번호, 쿠키, token은 적지 않는다 */
+function keepLog() {
+  const file = path.join(P.data, 'log.txt');
+  try { if (fs.statSync(file).size > 500000) fs.renameSync(file, `${file}.old`); } catch { /* 아직 없다 */ }
+  for (const name of ['log', 'error']) {
+    const show = console[name].bind(console);
+    console[name] = (...a) => { try { fs.appendFileSync(file, `${new Date().toISOString()} ${format(...a)}\n`); } catch { /* 못 적어도 돈다 */ } show(...a); };
+  }
+  for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
+  process.on('unhandledRejection', (e) => console.error('놓친 오류:', e?.stack || e));
+  process.on('uncaughtException', (e) => {
+    console.error('놓친 오류:', e?.stack || e);
+    if (!['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED'].includes(e?.code)) process.exit(1);
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const pageUrl = (s) => `http://127.0.0.1:${s.port}/?token=${s.token}`;
+function openPage(s) {
+  if (process.env.SHOPKIT_NO_BROWSER) { console.log(`열 주소: http://127.0.0.1:${s.port}/`); return; }
+  const [cmd, args] = process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', pageUrl(s)]]
+    : process.platform === 'darwin' ? ['open', [pageUrl(s)]] : ['xdg-open', [pageUrl(s)]];
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
+  child.on('error', () => console.error('브라우저를 열지 못했습니다'));
+  child.unref();
+}
+
+/* 켜져 있는 서버가 있으면 그 정보를 준다 */
+async function running() {
+  const s = readJson(P.serverFile);
+  if (!s || !Number.isInteger(s.port) || typeof s.token !== 'string') return null;
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/health`, { signal: AbortSignal.timeout(2000) });
+    const h = await r.json();
+    return h.ok === true ? { ...s, version: h.version } : null;
+  } catch { return null; }
+}
+async function askQuit(s) {
+  const origin = `http://127.0.0.1:${s.port}`;
+  try {
+    await fetch(`${origin}/api/quit`, { method: 'POST', headers: { Origin: origin, 'X-Shopkit': '1', Cookie: `shopkit_${s.port}=${s.token}` }, signal: AbortSignal.timeout(3000) });
+  } catch { /* 이미 꺼졌을 수 있다 */ }
+  for (let i = 0; i < 40; i++) { if (!(await running())) return; await sleep(200); }
+}
+
+async function main() {
+  const wantOpen = process.argv.includes('--open');
+  const old = await running();
+  if (old && old.version === VERSION) { if (wantOpen) openPage(old); return; }
+  if (old) await askQuit(old); // 새 판을 깔았으면 옛 판을 끄고 새로 켠다
+
+  const { ensureShop, signature } = await import('./lib/shop.mjs');
+  const { ClaudeLink } = await import('./lib/claude.mjs');
+  const { Cafe24 } = await import('./lib/cafe24.mjs');
+  const { Office } = await import('./lib/office.mjs');
+  const { Chat } = await import('./lib/chat.mjs');
+  fs.mkdirSync(P.data, { recursive: true });
+  keepLog();
+  ensureShop(P.shop);
+  const shop = fs.realpathSync.native(P.shop);
+
+  // ── 열린 화면들에 알리기
+  const live = new Set();
+  const tell = (event, data = {}) => { for (const res of live) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+  const tellStatus = () => tell('status', status());
+  const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
+
+  const claude = new ClaudeLink({ onChange: tellStatus });
+  const cafe24 = new Cafe24({ profile: P.browserDir, linkFile: P.linkFile, onChange: tellStatus });
+  const office = new Office({ shop, cafe24, onChange: () => tellData() });
+  const chat = new Chat({
+    shop,
+    work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a) },
+    onAuthError: () => claude.check(),
+    onTurnEnd: () => { checkFiles(); tellStatus(); },
+  });
+
+  function status() {
+    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done) };
+  }
+  let sig = signature(shop);
+  function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
+  setInterval(() => { if (live.size) checkFiles(); }, 4000).unref();
+  setInterval(() => { for (const res of live) res.write(': .\n\n'); }, 25000).unref();
+
+  // ── 끄기
+  let quitting = false;
+  async function quit() {
+    if (quitting) return;
+    quitting = true;
+    tell('bye');
+    const s = readJson(P.serverFile);
+    if (s && s.pid === process.pid) fs.rmSync(P.serverFile, { force: true });
+    cafe24.cancel(); claude.cancelLogin(); chat.stop();
+    app.server.close();
+    for (let i = 0; i < 25 && (cafe24.job || (chat.turn && !chat.turn.done)); i++) await sleep(200);
+    process.exit(0);
+  }
+  let idleSince = Date.now();
+  setInterval(() => {
+    if (live.size || cafe24.job || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
+    else if (Date.now() - idleSince > IDLE_MS) quit();
+  }, Math.min(5000, IDLE_MS / 2));
+
+  /* 오래 걸리는 일: 바로 대답하고, 끝나면 화면에 알린다 */
+  function background(promise, done) {
+    promise.then((v) => tell('notice', { s: done(v) }), (e) => {
+      if (!(e instanceof Say)) console.error('오류:', e?.stack || e);
+      tell('notice', { s: e instanceof Say ? e.message : '잠시 문제가 생겼어요. 다시 해 주세요.', bad: true });
+    });
+  }
+  const changed = (out) => { tellData(); return out; };
+
+  const routes = {
+    'GET /api/state': () => office.state(),
+    'GET /api/status': () => status(),
+    'GET /api/live': ({ req, res }) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      live.add(res);
+      res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
+      res.on('close', () => { live.delete(res); idleSince = Date.now(); });
+      claude.check();
+      checkFiles();
+    },
+    'POST /api/quit': () => { setTimeout(quit, 50); return { ok: true }; },
+
+    'POST /api/claude/login': () => { claude.login(); return status(); },
+    'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
+    'POST /api/claude/check': async () => { await claude.check(); return status(); },
+
+    'POST /api/cafe24/connect': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect(), () => '카페24에 연결했어요.'); },
+    'POST /api/stock/fetch': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
+    'POST /api/cafe24/cancel': () => { cafe24.cancel(); },
+
+    'POST /api/answer': ({ body }) => changed(office.answer(body)),
+    'POST /api/records': ({ body }) => changed(office.add(body)),
+    'POST /api/records/delete': ({ body }) => changed(office.remove(body)),
+    'POST /api/records/restore': ({ body }) => changed(office.restore(body)),
+    'POST /api/count': ({ body }) => changed(office.count(body)),
+
+    'GET /api/chats': async () => ({ chats: await chat.list() }),
+    'GET /api/chats/one': async ({ url }) => ({ messages: await chat.history(url.searchParams.get('id') ?? '') }),
+    'POST /api/chat': ({ body }) => { const t = chat.send(body.text, body.session ?? null); tellStatus(); return { turn: t.id }; },
+    'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, session: chat.turn.sessionId, text: chat.turn.text } : { turn: null }),
+    'GET /api/chat/turn': async ({ req, res, url }) => {
+      if (!chat.turn || chat.turn.id !== url.searchParams.get('id')) throw new Say('끝난 대화예요.', 404);
+      const out = stream(res);
+      let gone = false;
+      res.on('close', () => { gone = true; });
+      for await (const e of chat.turn.read(Number(url.searchParams.get('from')) || 0)) { if (gone) return; out.write(e); }
+      out.end();
+    },
+    'POST /api/chat/stop': async () => { await chat.stop(); },
+    'POST /api/chat/answer': ({ body }) => { chat.answer(String(body.id), body.yes === true); },
+  };
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes });
+  // 아이콘을 두 번 눌러 거의 같이 켜졌으면 먼저 켜진 쪽을 연다
+  const port = await app.listen(PORT, async () => {
+    for (let i = 0; i < 10; i++) {
+      const s = await running();
+      if (s) { if (wantOpen) openPage(s); return true; }
+      await sleep(300);
+    }
+    return false;
+  });
+  if (port === null) process.exit(0);
+  const me = { port, token, pid: process.pid, version: VERSION };
+  writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
+  claude.check();
+  console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
+  if (wantOpen) openPage(me);
+}
+
+main().catch((e) => { console.error('켜지 못했습니다:', e?.stack || e); process.exit(1); });

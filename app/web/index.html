@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>매장 대시보드</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <div class="top-name">
+      <h1 id="title">매장 대시보드</h1>
+      <p id="subtitle" class="sub"></p>
+    </div>
+    <div id="status" class="status" aria-live="polite"></div>
+  </div>
+  <div id="job" class="job" role="status" hidden></div>
+  <nav class="tabs" role="tablist" aria-label="화면">
+    <a href="#overview" role="tab" data-tab="overview">개요</a>
+    <a href="#stock" role="tab" data-tab="stock">재고</a>
+    <a href="#records" role="tab" data-tab="records">기록</a>
+  </nav>
+</header>
+
+<main>
+  <!-- 개요 -->
+  <section id="view-overview" class="view" role="tabpanel">
+    <div id="notice" class="notice" hidden></div>
+    <p id="broken" class="broken" hidden></p>
+    <section id="asks" class="card asks" hidden></section>
+    <div id="tiles" class="tiles"></div>
+    <p id="start-line" class="hint start-line" hidden></p>
+
+    <section class="card">
+      <div class="card-top">
+        <div><h2>판매 흐름</h2><p class="card-note" id="chart-period"></p></div>
+        <div id="chart-controls" class="controls"></div>
+      </div>
+      <div id="big-chart" class="chart-wrap"></div>
+      <div id="big-legend" class="legend"></div>
+      <details class="twin"><summary>표로 보기</summary><div id="big-table" class="table-wrap"></div></details>
+    </section>
+
+    <section class="card">
+      <div class="card-top"><h2>소진율</h2><p class="card-note">만든 것 가운데 팔린 비율이에요. 지인 판매도 넣었어요</p></div>
+      <div id="burn-legend" class="legend lg-top"></div>
+      <p class="tap-hint">막대를 누르면 장수가 나와요</p>
+      <div id="burn" class="rows"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-top">
+        <div><h2>만든 것과 판매 추이</h2><p class="card-note" id="item-note"></p></div>
+        <div id="item-controls" class="controls"></div>
+      </div>
+      <div id="item-chart" class="chart-wrap"></div>
+      <div id="item-legend" class="legend"></div>
+      <p id="item-trend" class="trend"></p>
+    </section>
+  </section>
+
+  <!-- 재고 -->
+  <section id="view-stock" class="view" role="tabpanel" hidden>
+    <div id="stock-toolbar" class="toolbar"></div>
+    <div id="stock-body"></div>
+    <details class="hint"><summary>숫자 읽는 법</summary>
+      <p><b>소진율</b>은 만든 것 가운데 팔린 비율이에요. <b>주평균 판매</b>는 최근 4주 동안 한 주에 팔린 수예요. 모인 자료가 4주보다 짧으면 있는 만큼으로 세요. <b>소진 예상</b>은 이 속도로 팔면 몇 주 뒤에 다 팔리는지예요.</p>
+      <p><b>품절 임박</b>은 리오더가 오기 전에 다 팔릴 품목, <b>판매 부진</b>은 최근 4주에 안 팔렸거나 다 팔리는 데 12주가 넘게 걸릴 품목이에요.</p>
+    </details>
+  </section>
+
+  <!-- 기록 -->
+  <section id="view-records" class="view" role="tabpanel" hidden>
+    <section class="card" id="add-card">
+      <div class="card-top"><h2>있었던 일 적기</h2><p class="card-note">카페24에 안 잡히는 일을 적어요. 채팅에 말로 해도 돼요</p></div>
+      <form id="add-form" class="add-form" autocomplete="off">
+        <div class="f-item"><label>상품<select name="product" required></select></label><span id="form-thumb" class="thumb md missing"></span></div>
+        <label class="f-color">색상<select name="color" required></select></label>
+        <label class="f-size">사이즈<select name="size" required></select></label>
+        <label class="f-type">종류<select name="type" required></select></label>
+        <label class="f-qty">수량<input type="number" name="qty" min="1" step="1" inputmode="numeric" placeholder="수량" required></label>
+        <label class="f-date">날짜<input type="date" name="date" required></label>
+        <label class="f-memo">메모<input type="text" name="memo" maxlength="200" placeholder="메모 (선택)"></label>
+        <button type="submit" class="btn primary f-btn">적기</button>
+        <p id="type-help" class="type-help f-help"></p>
+      </form>
+    </section>
+    <p class="hint">판매와 환불은 재고를 가져올 때 저절로 들어와요. 가져온 날짜로 적혀요.</p>
+    <div class="card-top"><h2>기록 <span id="rec-count" class="unit"></span></h2></div>
+    <ul id="rec-list" class="rec-list"></ul>
+  </section>
+</main>
+
+<aside id="chat" class="chat" aria-label="채팅">
+  <div class="chat-head">
+    <h2>Claude에게 말하기</h2>
+    <div class="chat-tools">
+      <button type="button" id="chat-past" class="btn ghost">지난 대화</button>
+      <button type="button" id="chat-new" class="btn ghost">새 대화</button>
+      <button type="button" id="chat-close" class="btn ghost">닫기</button>
+    </div>
+  </div>
+  <div id="chat-list" class="chat-list" hidden></div>
+  <div id="chat-log" class="chat-log" aria-live="polite"></div>
+  <div class="chat-foot">
+    <div id="chat-quick" class="chat-quick"></div>
+    <form id="chat-form" class="chat-form">
+      <textarea id="chat-text" rows="1" maxlength="8000" placeholder="궁금한 것을 적어 주세요" aria-label="할 말"></textarea>
+      <button type="submit" id="chat-send" class="btn primary">보내기</button>
+    </form>
+  </div>
+</aside>
+<button type="button" id="chat-open" class="chat-open">Claude에게 말하기</button>
+<div id="chat-back" class="backdrop chat-back" hidden></div>
+
+<div id="sheet-backdrop" class="backdrop" hidden></div>
+<aside id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></aside>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="off" class="off" role="alert" hidden><div><p id="off-text"></p></div></div>
+<script src="ledger.js"></script>
+<script src="app.js"></script>
+<script src="chat.js"></script>
+<script src="status.js"></script>
+</body>
+</html>

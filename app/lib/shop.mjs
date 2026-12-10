@@ -1,0 +1,105 @@
+// 매장 폴더: 처음 만들기, 받은 재고 파일 찾기, 가게 정보 읽기.
+import fs from 'node:fs';
+import path from 'node:path';
+import { APP_DIR, localDate, localHm, localHms } from './env.mjs';
+import { COLUMNS, readStock, StockError } from './compare.mjs';
+import { csvLine } from './csv.mjs';
+
+const TEMPLATE = path.join(APP_DIR, 'shop-template');
+const FOLDERS = ['받은파일', '장부', '장부/지난판', '보고', '규칙'];
+
+/* 폴더 안에서 이름으로 찾는다. 맥에서 온 파일은 한글이 풀린 모양(NFD)일 수 있다 */
+export function findName(dir, name) {
+  try { return fs.readdirSync(dir).find((n) => n.normalize('NFC') === name) ?? null; } catch { return null; }
+}
+export function inShop(shop, ...parts) {
+  let cur = shop;
+  for (const p of parts) cur = path.join(cur, findName(cur, p) ?? p);
+  return cur;
+}
+
+/* 없는 것만 만든다. 있는 파일은 건드리지 않는다 */
+export function ensureShop(shop, template = TEMPLATE) {
+  fs.mkdirSync(shop, { recursive: true });
+  for (const f of FOLDERS) fs.mkdirSync(inShop(shop, ...f.split('/')), { recursive: true });
+  const copy = (from, parts) => {
+    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+      const name = e.name.normalize('NFC'), to = [...parts, name];
+      if (e.isDirectory()) { fs.mkdirSync(inShop(shop, ...to), { recursive: true }); copy(path.join(from, e.name), to); continue; }
+      try { fs.copyFileSync(path.join(from, e.name), inShop(shop, ...to), fs.constants.COPYFILE_EXCL); } catch (err) { if (err.code !== 'EEXIST') throw err; }
+    }
+  };
+  copy(template, []);
+}
+
+const STOCK_FILE = /^(\d{4}-\d{2}-\d{2})_재고(?:_(\d{4}(?:\d{2})?))?\.csv$/;
+
+/* 받은 재고 파일을 오래된 것부터: [{ id: '2026-03-09' 또는 '2026-03-09 1530', date, file, mtime }] */
+export function stockFiles(shop) {
+  const dir = inShop(shop, '받은파일');
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  return names.map((n) => {
+    const m = STOCK_FILE.exec(n.normalize('NFC'));
+    if (!m) return null;
+    const file = path.join(dir, n), st = fs.statSync(file, { throwIfNoEntry: false });
+    return st?.isFile() ? { id: m[1] + (m[2] ? ' ' + m[2] : ''), date: m[1], file, mtime: st.mtimeMs, size: st.size } : null;
+  }).filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+const cache = new Map();
+/* 재고 파일들을 읽는다. 읽을 수 없는 파일은 빼고 이름만 알린다 */
+export function readSnapshots(shop) {
+  const snapshots = [], broken = [];
+  for (const f of stockFiles(shop)) {
+    const sig = `${f.mtime}:${f.size}`;
+    let hit = cache.get(f.file);
+    if (!hit || hit.sig !== sig) {
+      try {
+        const stock = readStock(f.file);
+        hit = { sig, stock: [...stock.rows.keys()].some((k) => !stock.bad.has(k)) ? stock : null };
+      } catch (e) {
+        if (!(e instanceof StockError)) throw e;
+        hit = { sig, stock: null };
+      }
+      cache.set(f.file, hit);
+    }
+    if (hit.stock) snapshots.push({ ...f, ...hit.stock }); else broken.push(f.id);
+  }
+  return { snapshots, broken };
+}
+
+/* 가져온 재고를 받은파일에 둔다. 앞에 둔 파일은 덮어쓰지 않는다 */
+export function saveStock(shop, rows, now = new Date()) {
+  const dir = inShop(shop, '받은파일');
+  fs.mkdirSync(dir, { recursive: true });
+  const text = '﻿' + [COLUMNS, ...rows].map(csvLine).join('');
+  const day = localDate(now);
+  for (const name of [`${day}_재고.csv`, `${day}_재고_${localHm(now)}.csv`, `${day}_재고_${localHms(now)}.csv`]) {
+    if (findName(dir, name)) continue;
+    const tmp = path.join(dir, `.${process.pid}.tmp`);
+    try {
+      fs.writeFileSync(tmp, text);
+      fs.renameSync(tmp, path.join(dir, name));
+      return name;
+    } finally { fs.rmSync(tmp, { force: true }); }
+  }
+  throw new StockError('같은 시각의 파일이 이미 있음');
+}
+
+/* CLAUDE.md에 적힌 가게 이름과 리오더 기간(일). 없거나 모름이면 null */
+export function shopInfo(shop) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(shop, 'CLAUDE.md'), 'utf8').normalize('NFC'); } catch { /* 없으면 모름 */ }
+  const line = (label) => new RegExp(`^[ \\t]*[-*]?[ \\t]*${label}[ \\t]*:[ \\t]*(.*)$`, 'm').exec(text)?.[1].trim() || '';
+  const name = line('가게 이름');
+  const m = /(\d+(?:\.\d+)?)\s*(일|주|개월|달)/.exec(line('리오더가 들어오기까지'));
+  const days = m ? Math.round(Number(m[1]) * { 일: 1, 주: 7, 개월: 30, 달: 30 }[m[2]]) : null;
+  return { name: /^(모름|없음|\{.*\})$/.test(name) ? null : name || null, reorderDays: days || null };
+}
+
+/* 바뀌었는지 알아보는 표시 */
+export function signature(shop) {
+  const one = (p) => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s ? `${s.mtimeMs}:${s.size}` : '-'; };
+  return [...stockFiles(shop).map((f) => `${f.id}:${f.mtime}:${f.size}`), one(inShop(shop, '장부', '기록.csv')), one(inShop(shop, '장부', '실재고.csv')), one(path.join(shop, 'CLAUDE.md'))].join('|');
+}

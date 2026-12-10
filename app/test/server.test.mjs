@@ -1,0 +1,224 @@
+// 서버를 실제로 켜서 본다. Claude는 가짜를 쓴다.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 10000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('기다리다 지쳤다: ' + fn); await sleep(50); } }
+
+function run(dir, extra = {}, args = []) {
+  const env = { ...process.env, SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir, ANTHROPIC_API_KEY: 'should-be-removed', CLAUDE_CODE_OAUTH_TOKEN: 'should-be-removed', ...extra };
+  delete env.CLAUDE_CONFIG_DIR;
+  const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs'), ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  p.log = '';
+  for (const s of [p.stdout, p.stderr]) s.on('data', (c) => { p.log += c; });
+  p.done = new Promise((r) => p.on('exit', r));
+  return p;
+}
+async function start(t, extra) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-server-'));
+  const p = run(dir, extra);
+  const file = path.join(dir, 'home/data/server.json');
+  t.after(async () => { p.kill('SIGKILL'); await p.done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const info = await until(() => { try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); return s.pid === p.pid && s; } catch { return null; } });
+  const origin = `http://127.0.0.1:${info.port}`, cookie = `shopkit_${info.port}=${info.token}`;
+  /* 머리글을 마음대로 넣어 부른다 */
+  const raw = (method, url, headers = {}, body = null) => new Promise((ok, fail) => {
+    const r = http.request({ host: '127.0.0.1', port: info.port, method, path: url, headers: { Host: `127.0.0.1:${info.port}`, ...headers } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8').on('data', (c) => { text += c; }).on('end', () => ok({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+    });
+    r.on('error', fail).end(body);
+  });
+  const get = (url, h) => raw('GET', url, { Cookie: cookie, ...h });
+  const post = (url, body = {}, h) => raw('POST', url, { Cookie: cookie, Origin: origin, 'X-Shopkit': '1', 'Content-Type': 'application/json', ...h }, JSON.stringify(body));
+  const chat = async (text, session) => {
+    const r = await post('/api/chat', { text, session });
+    assert.equal(r.status, 200, r.text);
+    const s = await get(`/api/chat/turn?id=${r.json().turn}`);
+    return s.text.trim().split('\n').map((l) => JSON.parse(l));
+  };
+  const status = async () => (await get('/api/status')).json();
+  return { dir, p, info, origin, cookie, raw, get, post, chat, status, file, put: (name, text) => fs.writeFileSync(path.join(dir, name), text) };
+}
+
+test('token·Host·Origin이 맞아야 열린다', async (t) => {
+  const s = await start(t);
+  const { port, token } = s.info;
+  // token 없이
+  for (const url of ['/', '/app.js', '/api/state', '/api/status', '/api/live']) assert.equal((await s.raw('GET', url)).status, 401, url);
+  assert.match((await s.raw('GET', '/')).text, /바탕화면/);
+  assert.equal((await s.raw('GET', '/', { Cookie: `shopkit_${port}=${'0'.repeat(64)}` })).status, 401);
+  assert.equal((await s.raw('GET', '/?token=x')).status, 401);
+  // 첫 열기: token을 주면 주소에서 지우고 들여보낸다
+  const first = await s.raw('GET', `/?token=${token}`);
+  assert.equal(first.status, 303);
+  assert.equal(first.headers.location, '/');
+  assert.match(first.headers['set-cookie'][0], /HttpOnly; SameSite=Strict$/);
+  const page = await s.get('/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers['content-security-policy'], /default-src 'none'; script-src 'self'/);
+  assert.equal(page.headers['access-control-allow-origin'], undefined);
+  // 다른 이름으로 들어오면(DNS 되묶기) token이 있어도 막는다
+  for (const host of ['evil.example', `localhost:${port}`, `127.0.0.1:${port + 1}`, 'evil.example:' + port]) {
+    assert.equal((await s.get('/api/state', { Host: host })).status, 403, host);
+    assert.equal((await s.raw('GET', '/api/health', { Host: host })).status, 403, host);
+  }
+  // 다른 사이트가 부르면 막는다
+  for (const h of [{ Origin: 'https://evil.example' }, { Origin: 'null' }, { Origin: `http://127.0.0.1:${port + 1}` }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }]) {
+    assert.equal((await s.get('/api/state', h)).status, 403, JSON.stringify(h));
+    assert.equal((await s.post('/api/stock/fetch', {}, h)).status, 403, JSON.stringify(h));
+  }
+  // 바꾸는 요청은 우리 화면이라는 표시까지 있어야 한다
+  assert.equal((await s.raw('POST', '/api/quit', { Cookie: s.cookie })).status, 403);
+  assert.equal((await s.raw('POST', '/api/quit', { Cookie: s.cookie, Origin: s.origin })).status, 403);
+  assert.equal((await s.raw('POST', '/api/quit', { Origin: s.origin, 'X-Shopkit': '1' })).status, 401);
+  assert.equal((await s.raw('OPTIONS', '/api/quit', { Origin: 'https://evil.example' })).status, 403);
+  // 열려 있는 것은 health 하나
+  assert.deepEqual((await s.raw('GET', '/api/health')).json(), { ok: true, version: s.info.version });
+  // 화면 폴더 밖의 파일은 주지 않는다
+  for (const url of ['/../server.mjs', '/..%2fserver.mjs', '/%2e%2e/package.json', '/lib/env.mjs', '/..%5cserver.mjs', '/%00.js']) assert.ok([400, 404].includes((await s.get(url)).status), url);
+  // 없는 기능, 이상한 글
+  assert.equal((await s.post('/api/none')).status, 404);
+  assert.equal((await s.post('/api/chat', [])).status, 400);
+  assert.equal((await s.raw('POST', '/api/chat', { Cookie: s.cookie, Origin: s.origin, 'X-Shopkit': '1' }, '{')).status, 400);
+});
+
+test('127.0.0.1 밖에서는 닿지 않는다', async (t) => {
+  const s = await start(t);
+  const outer = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  if (!outer) return t.skip('다른 주소가 없음');
+  const open = await new Promise((r) => { const c = net.connect({ host: outer, port: s.info.port, timeout: 1500 }, () => r(true)); c.on('error', () => r(false)); c.on('timeout', () => { c.destroy(); r(false); }); });
+  assert.equal(open, false);
+});
+
+test('두 번 켜면 새로 켜지 않는다', async (t) => {
+  const s = await start(t);
+  const before = fs.readFileSync(s.file, 'utf8');
+  const p = run(s.dir, {}, ['--open']);
+  assert.equal(await p.done, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), before);
+  assert.ok(!p.log.includes(s.info.token)); // token을 화면 기록에 남기지 않는다
+  if (process.platform !== 'win32') assert.equal(fs.statSync(s.file).mode & 0o777, 0o600);
+});
+
+test('끄기 단추', async (t) => {
+  const s = await start(t);
+  assert.equal((await s.post('/api/quit')).status, 200);
+  assert.equal(await s.p.done, 0);
+  assert.ok(!fs.existsSync(s.file));
+});
+
+test('열린 화면이 없으면 스스로 꺼진다', async (t) => {
+  const s = await start(t, { SHOPKIT_IDLE_MS: '1200' });
+  const live = http.get({ host: '127.0.0.1', port: s.info.port, path: '/api/live', headers: { Cookie: s.cookie } }, (res) => res.resume());
+  live.on('error', () => {});
+  await sleep(2500);
+  assert.equal(s.p.exitCode, null); // 화면이 열려 있으면 켜져 있다
+  live.destroy();
+  assert.equal(await Promise.race([s.p.done, sleep(6000).then(() => 'alive')]), 0);
+});
+
+test('Claude 연결: 로그인하면 알아서 바뀐다', async (t) => {
+  const s = await start(t);
+  await until(async () => (await s.status()).claude === 'out');
+  assert.equal((await s.post('/api/claude/login')).json().claude, 'signing');
+  await until(async () => (await s.status()).claude === 'in');
+  const calls = fs.readFileSync(path.join(s.dir, 'calls.txt'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(calls.some((c) => c.args.join(' ') === 'auth login --claudeai'));
+  assert.ok(!calls.some((c) => c.args[1] === 'logout'));
+  assert.ok(calls.every((c) => !c.env.includes('ANTHROPIC_API_KEY') && !c.env.includes('CLAUDE_CODE_OAUTH_TOKEN'))); // 다른 열쇠를 넘기지 않는다
+  assert.ok(!s.p.log.includes('SECRET'));
+  // 구독이 아닌 개발자용 열쇠는 연결된 것으로 치지 않는다
+  s.put('login', JSON.stringify({ loggedIn: true, authMethod: 'console' }));
+  assert.equal((await s.post('/api/claude/check')).json().claude, 'out');
+});
+
+test('채팅: 답을 받고, 안 되는 까닭을 쉬운 말로 알린다', async (t) => {
+  const s = await start(t);
+  const ok = await s.chat('@/etc/hosts /help 안녕');
+  assert.equal(ok.filter((e) => e.t === 'text').map((e) => e.s).join(''), '안녕하세요');
+  assert.deepEqual([ok[0].t, ok.at(-1).t], ['session', 'end']);
+  const sent = JSON.parse(fs.readFileSync(path.join(s.dir, 'prompts.txt'), 'utf8').trim().split('\n')[0]);
+  assert.equal(sent.message.content, '@/etc/hosts /help 안녕');
+  assert.equal(sent.client_composed, true); // '@파일'을 따라 들여보내지 않는다
+  for (const [mode, kind, words] of [['limit', 'limit', /다 썼어요\. .*(오전|오후).*부터/], ['login', 'login', /다시 연결/], ['offline', 'offline', /인터넷/], ['crash', 'unknown', /다시 보내/]]) {
+    s.put('mode', mode);
+    const e = (await s.chat('안녕')).find((x) => x.t === 'error');
+    assert.equal(e?.kind, kind, mode);
+    assert.match(e.s, words);
+    assert.doesNotMatch(e.s.replaceAll('Claude', ''), /[A-Za-z]{3,}/); // 영어 오류 글을 보이지 않는다
+  }
+});
+
+test('채팅: 멈춤, 겹쳐 보내기', async (t) => {
+  const s = await start(t);
+  s.put('mode', 'slow');
+  const { turn } = (await s.post('/api/chat', { text: '안녕' })).json();
+  assert.equal((await s.post('/api/chat', { text: '또' })).status, 409);
+  assert.equal((await s.get('/api/chat/now')).json().turn, turn);
+  const reading = s.get(`/api/chat/turn?id=${turn}`);
+  await sleep(500);
+  await s.post('/api/chat/stop');
+  const events = (await reading).text.trim().split('\n').map((l) => JSON.parse(l).t);
+  assert.ok(events.includes('stopped'));
+  assert.equal(events.at(-1), 'end');
+  assert.ok(!events.includes('error'));
+});
+
+test('Claude Code가 없을 때', async (t) => {
+  const s = await start(t, { SHOPKIT_CLAUDE: '/없는/claude' });
+  await until(async () => (await s.status()).claude === 'missing');
+  assert.equal((await s.chat('안녕')).find((e) => e.t === 'error').kind, 'missing');
+});
+
+test('예시 → 시작점 → 견주기 → 카드 → 장부', async (t) => {
+  const s = await start(t);
+  const state = async () => (await s.get('/api/state')).json();
+  assert.equal((await state()).example, true);
+  assert.ok((await s.post('/api/answer', {})).json().error);
+  const H = '상품코드,상품명,품목명,재고관리사용,수량체크기준,재고수량,안전재고,총누적판매량\n';
+  const put = (name, rows) => fs.writeFileSync(path.join(s.dir, '매장/받은파일', name), '﻿' + H + rows);
+  put('2026-03-02_재고.csv', 'P1,코트,검정/M,사용함,결제기준,10,0,40\n');
+  const one = await state();
+  assert.deepEqual([one.example, one.start, one.cards], [false, '2026-03-02', []]);
+  put('2026-03-09_재고.csv', 'P1,코트,검정/M,사용함,결제기준,38,0,42\n');
+  const [card] = (await state()).cards;
+  assert.equal(card.label, '코트 검정 M');
+  assert.equal(card.qty, 30);
+  assert.equal((await s.post('/api/answer', { ...card, kind: '폐기' })).status, 400);
+  assert.equal((await s.post('/api/answer', { ...card, kind: '지인 판매' })).status, 400); // 늘었는데 줄이는 종류
+  const { added } = (await s.post('/api/answer', { ...card, kind: '리오더' })).json();
+  assert.equal(added.수량, '30');
+  assert.deepEqual((await state()).cards, []);
+  assert.equal((await s.post('/api/answer', { ...card, kind: '리오더' })).status, 409); // 두 번 적지 않는다
+  assert.equal((await s.post('/api/records/delete', { row: added })).status, 200);
+  assert.equal((await state()).cards.length, 1);
+  assert.equal((await s.post('/api/records', { code: 'P1', option: '검정/M', kind: '지인 판매', qty: 1, date: '2026-03-10', memo: '' })).status, 200);
+  for (const bad of [{ qty: 0 }, { qty: -1 }, { qty: '1' }, { kind: '판매' }, { code: 'P9' }, { date: '어제' }]) assert.equal((await s.post('/api/records', { code: 'P1', option: '검정/M', kind: '씨딩', qty: 1, date: '2026-03-10', ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await s.post('/api/count', { code: 'P1', option: '검정/M', qty: 37, date: '2026-03-10' })).status, 200);
+  assert.equal((await state()).options[0].counted, 37);
+  // 읽을 수 없는 파일은 빼고, 있다는 것만 알린다
+  put('2026-03-16_재고.csv', '깨진 줄\n');
+  fs.writeFileSync(path.join(s.dir, '매장/받은파일/2026-03-17_재고.csv'), '다른 파일');
+  const last = await state();
+  assert.deepEqual([last.broken, last.last.date, last.options.length], [['2026-03-16', '2026-03-17'], '2026-03-09', 1]);
+});
+
+test('아이콘을 두 번 눌러 거의 같이 켜져도 하나만 남는다', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-twice-'));
+  const two = [run(dir), run(dir)];
+  t.after(async () => { for (const p of two) { p.kill('SIGKILL'); await p.done; } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  // 다른 프로그램이 늘 쓰는 자리를 먼저 차지하고 있으면 둘 다 빈 자리로 갈 수 있어 이 시험이 뜻이 없다
+  const s = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); } catch { return null; } });
+  if (s.port !== 47811) return t.skip('늘 쓰는 자리가 차 있음');
+  await until(() => two.filter((p) => p.exitCode === null).length === 1);
+  assert.equal(two.find((p) => p.exitCode !== null).exitCode, 0);
+});
