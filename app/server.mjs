@@ -82,7 +82,12 @@ async function main() {
   const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
 
   const claude = new ClaudeLink({ onChange: tellStatus });
-  const cafe24 = new Cafe24({ profile: P.browserDir, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: tellStatus });
+  let mall = null;
+  const cafe24 = new Cafe24({
+    profile: P.browserDir, linkFile: P.linkFile, lastMall: () => office.lastMall(),
+    onChange: () => { if (cafe24.mall === mall) tellStatus(); else { mall = cafe24.mall; tellData(); } }, // 쇼핑몰이 바뀌면 화면의 숫자도 바뀐다
+  });
+  mall = cafe24.mall;
   const office = new Office({ shop, cafe24, onChange: () => tellData() });
   const chat = new Chat({
     shop,
@@ -144,7 +149,7 @@ async function main() {
     'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
-    'POST /api/cafe24/connect': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect().then(tellData), () => '카페24에 연결했어요.'); },
+    'POST /api/cafe24/connect': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect(), () => '카페24에 연결했어요.'); },
     'POST /api/stock/fetch': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },

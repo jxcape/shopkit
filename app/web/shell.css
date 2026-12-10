@@ -24,7 +24,7 @@ textarea { font: inherit; }
 .view > * + * { margin-top: 0 !important; }
 .tile { display: flex; flex-direction: column; justify-content: flex-start; }
 .notice { font-size: 14.5px; }
-.broken { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--alert-bg); border-radius: 8px; font-size: 13.5px; line-height: 1.5; }
+.broken { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
 .broken p + p { margin-top: 4px; }
 .start-line { margin: 0 2px; }
 details.hint summary { cursor: pointer; }
