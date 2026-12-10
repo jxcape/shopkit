@@ -76,10 +76,25 @@ function Test-Dashboard {
 }
 function Show-Family {
     $id = (Get-Content "$base\data\server.json" -Raw | ConvertFrom-Json).pid
+    $younger = Get-Date
     while ($p = Get-CimInstance Win32_Process -Filter "ProcessId = $id") {
+        if ($p.CreationDate -gt $younger) { break }    # the parent has ended and its number went to another
+        $younger = $p.CreationDate
         Write-Output "        $($p.ProcessId) $($p.Name) started $($p.CreationDate.ToString('HH:mm:ss'))"
         $id = $p.ParentProcessId
     }
+}
+
+# What Explorer itself shows, outside the app.
+function Get-Desktop {
+    $folder = try { (New-Object -ComObject Shell.Application).Windows().Item().Document.Folder } catch { }
+    if (-not $folder) { return }
+    [pscustomobject]@{ Path = $folder.Self.Path; Names = @($folder.Items() | ForEach-Object { $_.Name }) }
+}
+function Get-StartMenu { @((New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | ForEach-Object { $_.Name }) }
+function Wait-Until([scriptblock]$done, [int]$seconds = 30) {
+    for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Seconds 1) { if (& $done) { return $true } }
+    $false
 }
 
 Write-Output "`n[1] the app's sessions do write somewhere else"
@@ -93,6 +108,8 @@ Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
 Check 'the program is there' (Test-Path "$base\app\server.mjs") $base
 Check "the icon is there: $icon" (Test-Path -LiteralPath $icon) ''
+Check 'Explorer shows it on the desktop' ((Get-Desktop).Names -contains '매장 대시보드') (Get-Desktop)
+Check 'the Start menu finds it' (Wait-Until { (Get-StartMenu) -contains '매장 대시보드' }) ''
 Check 'the dashboard answers after the command has ended' (Test-Dashboard) 'no answer'
 Check 'it runs outside the app' ((Test-Path "$env:LOCALAPPDATA\where.txt") -and -not (Test-Path "$private\where.txt")) (Get-ChildItem $private -Name)
 Show-Family
@@ -103,10 +120,24 @@ Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
 Check 'the program is gone' (-not (Test-Path $base)) ''
 Check 'the icon is gone' (-not (Test-Path -LiteralPath $icon)) ''
+Check 'the Start menu has lost it too' (Wait-Until { (Get-StartMenu) -notcontains '매장 대시보드' }) ''
 
-Write-Output "`n[4] outlives the app"
+Write-Output "`n[4] the desktop has moved, as OneDrive moves it"
+Add-Type -Namespace Win -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHSetKnownFolderPath(ref Guid id, uint flags, IntPtr token, string path);'
+$moved = Join-Path $env:USERPROFILE 'OneDrive\바탕 화면'
+New-Item -ItemType Directory -Force $moved | Out-Null
+$desktopId = [guid]'B4BFCC3A-DB2C-424C-B029-7FE99A87C641'
+Check 'it moves' ([Win.Shell]::SHSetKnownFolderPath([ref]$desktopId, 0, [IntPtr]::Zero, $moved) -eq 0) ''
+# Explorer reads the place of the desktop when it starts, as when the owner signs in.
+Get-Process explorer | Stop-Process -Force
+if (-not (Wait-Until { Get-Process explorer -ErrorAction SilentlyContinue } 10)) { Start-Process explorer.exe }
+Check 'Explorer is back' (Wait-Until { (Get-Desktop).Path -eq $moved }) (Get-Desktop)
 $run = Invoke-InClaude "irm $Url | iex"
 Check 'installs again' ($run.Code -eq 0 -and $run.Last -eq $done) $run.Last
+Check "the icon is there: $moved" (Test-Path -LiteralPath "$moved\매장 대시보드.lnk") (Get-ChildItem $moved -Name)
+Check 'Explorer shows that folder as the desktop' ((Get-Desktop).Path -eq $moved -and (Get-Desktop).Names -contains '매장 대시보드') "$((Get-Desktop).Path): $((Get-Desktop).Names)"
+
+Write-Output "`n[5] outlives the app"
 Remove-AppxPackage $package.PackageFullName
 Start-Sleep -Seconds 5
 Check 'the app is gone' (-not (Get-AppxPackage Claude)) ''

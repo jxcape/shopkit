@@ -28,6 +28,7 @@
 - `data/server.json`에 `{port, token, pid, version}`을 쓴다. 주소는 `http://127.0.0.1:<port>/`이고 첫 열기에 token을 넘긴다.
 - `GET /api/health`는 token 없이 `{ok:true, version}`을 준다.
 - Claude Code는 공식 설치본을 고치지 않고 쓴다. 자리는 `%USERPROFILE%\.local\bin\claude.exe`, 없으면 PATH, 시험할 때는 `SHOPKIT_CLAUDE`.
+- 바탕화면 아이콘은 설치가 만들고, 앱이 처음 켜질 때 바탕화면과 시작 메뉴의 아이콘을 한 번 챙긴다. 그 뒤에 사람이 지운 것은 다시 만들지 않는다. 만드는 것은 `windows/icon.js`, 만든 자리는 `data/icon.json`에 있다.
 - 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`, `app/`(node_modules 포함), `windows/`(켜기와 지우기)가 들어 있다. Claude Code 실행 파일은 넣지 않는다.
 
 ## 안전
