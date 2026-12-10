@@ -2,6 +2,7 @@
 // 여는 화면은 로그인 화면과 재고 관리 화면뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { browserAt, listBrowsers } from './browser.mjs';
 import { PageError, readAllPages } from './stockpage.mjs';
 import { readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
@@ -31,15 +32,8 @@ export const SITE = {
   mallsIn: (domains) => [...new Set(domains.map((d) => mallHost(d.replace(/^\./, ''))).filter(Boolean))],
 };
 
-export function findBrowser(env = process.env) {
-  if (env.SHOPKIT_BROWSER) return env.SHOPKIT_BROWSER;
-  const spots = process.platform === 'win32'
-    ? [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean).map((d) => path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
-    : process.platform === 'darwin' ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'] : ['/usr/bin/google-chrome'];
-  return spots.find((p) => fs.existsSync(p)) ?? null;
-}
-
 const LOST = '열린 창이 닫혀서 그만뒀어요. 다시 눌러 주세요.';
+const IN_USE = /ProcessSingleton|existing browser session|user data directory is already in use/i;
 const NOT_YET = '아직 로그인이 안 됐어요. 다시 눌러서, 카페24에 로그인을 끝까지 한 뒤 창을 닫아 주세요.';
 /* 대답이 늦으면(확인 창이 떠 있거나 다른 쪽으로 넘어가는 중) null */
 function quick(promise, ms = 3000) {
@@ -83,12 +77,12 @@ export async function openWindow({ exe, profile, headless = false, onDialog = ()
         await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: state } });
       })());
     },
-    /* 이 자리의 브라우저 설정에서 [시작할 때] '이전 세션의 탭 열기'를 켠다. 꺼져 있으면 사람이 마지막 창을 닫을 때 브라우저가 로그인을 지운다.
+    /* 우리 자리의 브라우저 설정에서 [시작할 때] '이전 세션의 탭 열기'를 켠다. 꺼져 있으면 사람이 마지막 창을 닫을 때 브라우저가 로그인을 지운다.
        실행할 때 주는 '이어서 열기'로는 막지 못하는 것을 윈도우 엣지에서 봤다 */
     async keepSignIn() {
       const p = await ctx.newPage();
       const done = await quick((async () => {
-        await p.goto('chrome://settings/'); // 엣지에서는 edge://settings로 바뀐다
+        await p.goto('chrome://settings/'); // 엣지에서는 edge://settings로 저절로 바뀐다
         return p.evaluate(() => new Promise((ok) => { chrome.settingsPrivate.setPref('session.restore_on_startup', 1, '', ok); }));
       })(), 8000);
       await quick(p.close());
@@ -109,13 +103,17 @@ class MallChanged extends Error {}
 export class Cafe24 {
   #win = null; // 지금 붙어 있는 창
 
-  /* job: null 또는 { phase, page, from, to }. phase는
+  /* job: null 또는 { phase, page, from, to, browser }. browser는 창을 띄운 브라우저의 이름('크롬'). phase는
        open 창을 여는 중, login 로그인 기다림, dialog 창에 물음이 떠 있음, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄,
        plain 보통 창에서 로그인하고 닫기를 기다림, check 로그인이 됐는지 보는 중
+     dir: 브라우저들의 전용 자리를 두는 곳
+     browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
      hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다 */
-  constructor({ profile, linkFile, site = SITE, browser = findBrowser, headless = false, onDialog, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
-    Object.assign(this, { profile, linkFile, site, browser, headless, onDialog, plain, lastMall, onChange, loginTimeout, hiddenMs, job: null });
+  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = false, onDialog, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
+    Object.assign(this, { dir, linkFile, site, browsers, headless, onDialog, plain, lastMall, onChange, loginTimeout, hiddenMs, job: null });
+    /* 남기는 것: mall 쇼핑몰, out 로그인이 풀렸나, exe 로그인한 브라우저, plain 보통 창으로 로그인하는 PC인가,
+       kept '이전 세션의 탭 열기'를 켜 둔 브라우저들 */
     this.link = readJson(linkFile, {}) ?? {};
   }
   get mall() { return typeof this.link.mall === 'string' && /^[a-z0-9-]+$/.test(this.link.mall) ? this.link.mall : null; }
@@ -184,7 +182,7 @@ export class Cafe24 {
 
   async #work(fn) {
     if (this.job) throw new Say('지금 카페24를 보는 중이에요. 잠시만 기다려 주세요.', 409);
-    this.job = { phase: 'open', page: null, cancelled: false };
+    this.job = { phase: 'open', page: null, browser: null, cancelled: false, failed: new Set() };
     this.onChange();
     try { return await fn(); } catch (e) {
       if (e instanceof Say) throw e;
@@ -200,20 +198,36 @@ export class Cafe24 {
   }
 
   async #close() { const w = this.#win; this.#win = null; await w?.close(); }
+
+  /* 이번에 쓸 브라우저. 카페24 로그인이 남아 있으면 그때의 브라우저를 그대로 쓴다. 기본 브라우저가 바뀌었다고 멀쩡한 로그인을 버리지 않는다.
+     로그인을 새로 해야 하면 지금의 기본 브라우저를 쓴다. 띄우지 못한 것은 건너뛴다 */
+  async #browser() {
+    const list = await (this.job.list ??= this.browsers());
+    const last = this.state === 'in' && fs.existsSync(this.link.exe ?? '') ? browserAt(this.link.exe) : null;
+    const b = [last, ...list].find((x) => x && !this.job.failed.has(x.kind));
+    if (!b) throw new Say(this.job.failed.size ? '브라우저를 열지 못했어요. 다시 눌러 주세요.' : '크롬이나 엣지를 찾지 못했어요.', 500);
+    if (this.job.browser !== b.label) { this.job.browser = b.label; this.onChange(); }
+    return { ...b, profile: path.resolve(this.dir, b.folder) };
+  }
   /* 붙어 있는 창. 없으면 띄운다 */
   async #window() {
-    if (!this.#win) { this.#win = await this.#open(); this.#check(); }
-    return this.#win;
-  }
-  async #open(again = false) {
-    const exe = this.browser();
-    if (!exe) throw new Say(process.platform === 'win32' ? '엣지를 찾지 못했어요.' : '크롬을 찾지 못했어요.', 500);
-    fs.mkdirSync(this.profile, { recursive: true });
-    try { return await openWindow({ exe, profile: this.profile, headless: this.headless, onDialog: this.onDialog }); } catch (e) {
-      // 방금 닫힌 보통 창이 아직 정리되는 중일 수 있다
-      if (this.job?.tried && !again) { await sleep(3000); return this.#open(true); }
-      console.error('브라우저 열기:', String(e?.message ?? e).split('\n').slice(0, 3).join(' / '));
-      throw new Say(/ProcessSingleton|existing browser session|user data directory is already in use/i.test(e?.message) ? '카페24 창이 이미 열려 있어요. 그 창을 닫고 다시 눌러 주세요.' : '브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
+    for (let again = false; ;) {
+      const b = await this.#browser();
+      if (this.#win && this.#win.browser.kind !== b.kind) await this.#close();
+      if (this.#win) return this.#win;
+      fs.mkdirSync(b.profile, { recursive: true });
+      try {
+        this.#win = { ...await openWindow({ exe: b.exe, profile: b.profile, headless: this.headless, onDialog: this.onDialog }), browser: b };
+        this.#check();
+        return this.#win;
+      } catch (e) {
+        if (e instanceof Say) throw e;
+        // 방금 닫힌 보통 창이 아직 정리되는 중일 수 있다
+        if (this.job.tried && !again) { again = true; await sleep(3000); continue; }
+        console.error(`${b.label} 열기:`, String(e?.message ?? e).split('\n').slice(0, 3).join(' / '));
+        if (IN_USE.test(e?.message)) throw new Say('카페24 창이 이미 열려 있어요. 그 창을 닫고 다시 눌러 주세요.', 500);
+        this.job.failed.add(b.kind); // 다음 브라우저로
+      }
     }
   }
 
@@ -231,9 +245,11 @@ export class Cafe24 {
   async #waitLogin(url) {
     if (this.mall && !this.link.out) this.#save({ out: true });
     if (this.link.plain) return this.#plainLogin(); // 전에 보통 창으로 로그인한 PC
-    this.#phase('login');
     const until = Date.now() + this.loginTimeout;
-    if (url) await quick((await this.#go(url)).bringToFront());
+    const before = this.#win;
+    const now = await this.#window(); // 기본 브라우저가 그사이 바뀌었으면 그것으로 새로 열린다
+    this.#phase('login');
+    if (url || now !== before) await quick((await this.#go(url ?? this.site.login)).bringToFront());
     // 방금 재고 화면에서 튕겨 나왔으면 주소가 아직 그대로일 수 있다. 조금 기다렸다가 보기 시작한다
     await sleep(1500);
     while (Date.now() < until) {
@@ -252,14 +268,17 @@ export class Cafe24 {
   async #plainLogin() {
     if (this.job.tried) throw new Say(NOT_YET, 409);
     this.job.tried = true;
-    const exe = this.browser();
-    if (!exe) throw new Say(process.platform === 'win32' ? '엣지를 찾지 못했어요.' : '크롬을 찾지 못했어요.', 500);
-    // 전에 이 길로 로그인한 PC는 이미 켜 두었다
-    if (!this.link.plain && !await (await this.#window()).keepSignIn()) console.error('브라우저 설정을 바꾸지 못함: 창을 닫으면 로그인이 지워질 수 있음');
+    let b = await this.#browser();
+    const kept = this.link.kept ?? (this.link.plain ? ['edge'] : []); // 엣지만 쓰던 때에는 적어 두지 않았다
+    if (!kept.includes(b.kind)) {
+      const w = await this.#window();
+      b = w.browser; // 띄우지 못해 다른 브라우저로 물러났을 수 있다
+      if (await w.keepSignIn()) this.#save({ kept: [...new Set([...kept, b.kind])] });
+      else console.error(`${b.label} 설정을 바꾸지 못함: 창을 닫으면 로그인이 지워질 수 있음`);
+    }
     await this.#close();
-    fs.mkdirSync(this.profile, { recursive: true });
     this.#phase('plain');
-    const other = this.plain({ exe, profile: path.resolve(this.profile), url: this.site.login });
+    const other = this.plain({ exe: b.exe, profile: b.profile, url: this.site.login });
     try { await this.#untilClosed(other); this.#phase('check'); } finally { await other.end(); }
     this.#check();
     const mall = await this.#signedIn();
@@ -275,7 +294,7 @@ export class Cafe24 {
       const s = other.state();
       if (this.job.closed) return;
       if (s === 'open') { seen = true; hidden = 0; this.#phase('plain'); }
-      if (s === 'none' && (seen || Date.now() - born > 15000)) return; // 엣지는 켜지자마자 스스로 다시 켜지며 잠깐 사라지기도 한다
+      if (s === 'none' && (seen || Date.now() - born > 15000)) return; // 켜지자마자 스스로 다시 켜지며 잠깐 사라지는 브라우저도 있다(엣지)
       if (s === 'start' && Date.now() - born > 30000) throw new Say('브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
       // 창은 닫혔는데 브라우저가 뒤에서 계속 도는 설정이다
       if (s === 'hidden' && seen) {
@@ -325,7 +344,7 @@ export class Cafe24 {
       if (this.job.answer !== true) throw new Say('그만뒀어요. 쇼핑몰은 바꾸지 않았어요.', 409);
       await this.#win.window('normal');
     }
-    this.#save({ mall, out: false });
+    this.#save({ mall, out: false, exe: this.#win.browser.exe });
   }
 
   /* 재고 화면의 글. 로그인 화면으로 넘어가면 null */

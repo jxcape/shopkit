@@ -84,7 +84,7 @@ async function main() {
   const claude = new ClaudeLink({ onChange: tellStatus });
   let mall = null;
   const cafe24 = new Cafe24({
-    profile: P.browserDir, linkFile: P.linkFile, lastMall: () => office.lastMall(),
+    dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(),
     onChange: () => { if (cafe24.mall === mall) tellStatus(); else { mall = cafe24.mall; tellData(); } }, // 쇼핑몰이 바뀌면 화면의 숫자도 바뀐다
   });
   mall = cafe24.mall;
@@ -97,7 +97,7 @@ async function main() {
   });
 
   function status() {
-    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page, from: cafe24.job.from, to: cafe24.job.to }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done) };
+    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page, from: cafe24.job.from, to: cafe24.job.to, browser: cafe24.job.browser }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done) };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
