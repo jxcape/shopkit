@@ -153,6 +153,7 @@ Check 'Claude Code is not installed twice' (-not $run.Text.Contains('Claude Code
 Check 'the new package is in place' ((Get-Marker) -eq 'two') (Get-Marker)
 $state = Get-Health
 Check 'a new dashboard answers' ($state -and $state.pid -ne $again.pid -and (Get-Node).Count -eq 1) "pid $($state.pid), node $((Get-Node).Id)"
+Check 'the stopped one left no message open' (@(Get-Process wscript -ErrorAction SilentlyContinue).Count -eq 1) "wscript $((Get-Process wscript -ErrorAction SilentlyContinue).Id)"
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'data is untouched' (Test-Path "$base\data\keep.txt") "$base\data"
 Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
@@ -166,7 +167,7 @@ Check 'the older dashboard answers' (Get-Health) 'no answer'
 Check 'what went wrong is in the log' (Select-String -Path "$base\data\logs\start-*.log" -Pattern 'broken on purpose' -Quiet) "$base\data\logs"
 Check 'the shop folder is untouched' (Test-Shop) $shop
 
-Write-Output "`n[7] Edge opens on its own folder and answers"
+Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [8])"
 & "$base\node\node.exe" "$PSScriptRoot\edge.mjs" "$base\data\edge-ci"
 Check 'Edge answers over the debugging port' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 

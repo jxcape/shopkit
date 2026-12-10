@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>매장 대시보드 설치</title>
+<meta name="description" content="윈도우 PC에 매장 대시보드를 설치합니다.">
+<style>
+  :root { color-scheme: light dark; --text: #1c1f1e; --soft: #5c6562; --line: #d9dedc; --back: #fff; --main: #1f6b52; --on-main: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --text: #eceeed; --soft: #a3aca9; --line: #3a413f; --back: #161918; --main: #6cc3a3; --on-main: #10241d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--back); color: var(--text); font: 18px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; }
+  main { max-width: 560px; margin: 0 auto; padding: 12vh 24px 48px; }
+  h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.3; }
+  p { margin: 0; }
+  .soft { color: var(--soft); }
+  .install { display: block; margin: 32px 0; padding: 18px; border-radius: 10px; background: var(--main); color: var(--on-main); font-size: 22px; font-weight: bold; text-align: center; text-decoration: none; }
+  ol { margin: 0; padding-left: 1.4em; }
+  li + li { margin-top: 6px; }
+  a { color: var(--main); }
+  .paste { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .paste div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  code { flex: 1 1 300px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: 16px/1.5 Consolas, "Malgun Gothic", monospace; }
+  button { padding: 0 20px; min-height: 46px; border: 1px solid var(--main); border-radius: 8px; background: none; color: var(--main); font: bold 16px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; cursor: pointer; }
+  .phone-only, .phone .pc-only { display: none; }
+  .phone .phone-only { display: block; margin-top: 32px; font-size: 22px; font-weight: bold; }
+  :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+</style>
+<script>
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+    document.documentElement.className = 'phone';
+</script>
+</head>
+<body>
+<main>
+  <h1>매장 대시보드</h1>
+  <p class="soft">재고와 판매를 한 화면에서 보고 Claude에게 말로 시킵니다.</p>
+
+  <p class="phone-only">윈도우 PC에서 열어 주세요</p>
+
+  <div class="pc-only">
+    <a class="install" href="claude://code/new?q=https%3A%2F%2Fgithub.com%2Fjxcape%2Fshopkit%20%EC%84%A4%EC%B9%98%ED%95%B4%EC%A4%98">설치</a>
+
+    <ol>
+      <li><a href="https://claude.com/download">Claude 앱</a>을 깔고 로그인합니다. Pro 요금제부터 됩니다.</li>
+      <li>위의 [설치]를 누르면 Claude 앱에 문장이 채워져 열립니다.</li>
+      <li>그대로 보내고, 실행해도 되는지 물으면 허용합니다.</li>
+      <li>바탕화면에 '매장 대시보드'가 생기면 끝입니다.</li>
+    </ol>
+
+    <div class="paste">
+      <p>앱이 열리지 않으면 Claude 앱의 Code 탭에 이 문장을 붙여 넣으세요.</p>
+      <div>
+        <code id="line">https://github.com/jxcape/shopkit 설치해줘</code>
+        <button type="button" id="copy">복사</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  var button = document.getElementById('copy'), line = document.getElementById('line');
+  button.onclick = function () {
+    var select = function () {
+      getSelection().selectAllChildren(line);
+      button.textContent = document.execCommand('copy') ? '복사했습니다' : 'Ctrl+C를 누르세요';
+    };
+    if (!navigator.clipboard) return select();
+    navigator.clipboard.writeText(line.textContent).then(function () { button.textContent = '복사했습니다'; }, select);
+  };
+</script>
+</body>
+</html>

@@ -11,7 +11,7 @@ const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, proces
   .find(existsSync);
 if (!edge) throw new Error('Edge is not on this PC');
 
-const browser = spawn(edge, ['--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+const browser = spawn(edge, ['--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', 'about:blank'], { stdio: 'ignore', detached: true });
 browser.on('exit', (code) => console.log(`        edge process ended: ${code}`));
 
 let address;
@@ -31,6 +31,4 @@ const answer = await new Promise((resolve, reject) => {
   socket.onerror = () => reject(new Error('cannot connect to Edge'));
 });
 console.log(`        ${answer.product}`);
-socket.send(JSON.stringify({ id: 2, method: 'Browser.close' }));
-await sleep(2000);
 process.exit(0);

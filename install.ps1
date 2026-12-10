@@ -179,8 +179,9 @@ $shopkit = {
         $icons | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
         Retry {
             $parts + 'data', '.new', '.old', '.trash', '.download.zip' | ForEach-Object { Remove-Tree "$base\$_" }
-            if ((Test-Path -LiteralPath $base) -and -not (Get-ChildItem -LiteralPath $base -Force)) { Remove-Item -LiteralPath $base -Force }
         }
+        # Only when empty, so a wrong SHOPKIT_HOME cannot take other files along.
+        if (-not (Get-ChildItem -LiteralPath $base -Force)) { Retry { Remove-Item -LiteralPath $base -Force } }
     }
 
     $encoding = $null
@@ -269,10 +270,10 @@ $shopkit = {
         $why = $cannot + (K '\uC544\uC774\uCF58\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.')
         $icons | ForEach-Object { New-Icon $_ }
 
-        # "The dashboard does not start. The log is in ..."
-        $why = $cannot + (K '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uCF1C\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uAE30\uB85D\uC774 \uC788\uB294 \uD3F4\uB354: ') + "$data\logs"
+        # "The dashboard does not start."
+        $why = $cannot + (K '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uCF1C\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.')
         Start-App
-        if (-not (Test-App)) { throw 'The dashboard did not answer within 60 seconds.' }
+        if (-not (Test-App)) { throw "The dashboard did not answer within 60 seconds. See $data\logs" }
 
         # Renaming first means a cut-off here never leaves a half-deleted .old to restore from.
         Retry { [IO.Directory]::Move($old, $trash) }
