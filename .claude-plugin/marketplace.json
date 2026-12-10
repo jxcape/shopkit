@@ -1,0 +1,14 @@
+{
+  "name": "shopkit",
+  "owner": {
+    "name": "jxcape"
+  },
+  "plugins": [
+    {
+      "name": "fashion-shop",
+      "source": "./plugins/fashion-shop",
+      "description": "패션 쇼핑몰의 재고와 판매를 Claude와 같이 관리하는 셋업과 규칙"
+    }
+  ],
+  "description": "쇼핑몰 주인을 위한 Claude 플러그인 묶음"
+}
