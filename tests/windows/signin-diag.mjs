@@ -22,10 +22,23 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const ps = (script, env) => execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, ...env }, encoding: 'utf8' }).trim();
 const MAIN = 'Get-CimInstance Win32_Process -Filter "Name=\'msedge.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains(\'--type=\') }';
 
-async function run(name, { args = [], close = 'window', wait = 1000, headless = true } = {}) {
+async function run(name, { args = [], close = 'window', wait = 1000, headless = true, pref = null } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'diag-'));
   seen.length = 0;
   console.log(`== ${name}`);
+  if (pref === 'page') {
+    const { chromium } = await import('../../app/node_modules/playwright-core/index.mjs');
+    const ctx = await chromium.launchPersistentContext(profile, { executablePath: findBrowser(), headless: true, viewport: null, chromiumSandbox: true, ignoreDefaultArgs: ['--enable-automation'] });
+    const p = await ctx.newPage();
+    for (const url of ['edge://settings/', 'chrome://settings/']) {
+      try {
+        await p.goto(url);
+        console.log('  pref', p.url(), await p.evaluate(() => new Promise((r) => { const a = globalThis.chrome?.settingsPrivate; if (!a) return r('no settingsPrivate'); a.getPref('session.restore_on_startup', (v) => { const before = JSON.stringify(v); a.setPref('session.restore_on_startup', 1, '', (ok) => a.getPref('session.restore_on_startup', (w) => r(`${before} -> ${ok} ${JSON.stringify(w)}`))); }); setTimeout(() => r('no answer'), 5000); })));
+      } catch (e) { console.log('  pref failed', url, e.message.split('\n')[0]); }
+    }
+    await ctx.close();
+  }
+  if (pref === 'file') { fs.mkdirSync(path.join(profile, 'Default'), { recursive: true }); fs.writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ session: { restore_on_startup: 1 } })); }
   const w = openPlain({ exe: findBrowser(), profile, url: `${origin}/login`, args });
   for (let i = 0; i < 200 && !seen.some((s) => s.startsWith('/admin')); i++) await sleep(100);
   await sleep(wait);
@@ -54,10 +67,8 @@ async function run(name, { args = [], close = 'window', wait = 1000, headless = 
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }
 for (const [name, o] of [
-  ['window closed 1 s after', {}],
-  ['window closed 40 s after', { wait: 40000 }],
-  ['killed 40 s after', { wait: 40000, close: 'kill' }],
-  ['no relaunch', { args: ['--do-not-de-elevate', '--edge-skip-compat-layer-relaunch'] }],
-  ['window closed, read in a window', { headless: false }],
+  ['setting by page, window closed', { pref: 'page' }],
+  ['setting by file, window closed', { pref: 'file' }],
+  ['killed 5 s after', { wait: 5000, close: 'kill' }],
 ]) { try { await run(name, o); } catch (e) { console.log('  failed', e.message.split('\n')[0]); } }
 process.exit(0);
