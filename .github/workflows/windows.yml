@@ -86,21 +86,28 @@ jobs:
       - name: Try the app with Whale (temporary)
         shell: pwsh
         run: |
-          Invoke-WebRequest https://installer-whale.pstatic.net/downloads/installers/WhaleSetupX64.exe -OutFile WhaleSetupX64.exe
-          Start-Process .\WhaleSetupX64.exe '/silent', '/install' -Wait:$false
+          Invoke-WebRequest https://installer-whale.pstatic.net/downloads/sa_installers/WhaleSetupX64.exe -OutFile WhaleSetupX64.exe
+          "size $((Get-Item WhaleSetupX64.exe).Length), $((Get-AuthenticodeSignature WhaleSetupX64.exe).SignerCertificate.Subject)"
+          Start-Process .\WhaleSetupX64.exe '/silent'
+          $spots = "$env:ProgramFiles\Naver", "${env:ProgramFiles(x86)}\Naver", "$env:LOCALAPPDATA\Naver"
           $whale = $null
-          for ($i = 0; $i -lt 60 -and -not $whale; $i++) {
+          for ($i = 0; $i -lt 40 -and -not $whale; $i++) {
             Start-Sleep 3
-            $whale = @("$env:ProgramFiles\Naver\Naver Whale\Application\whale.exe", "${env:ProgramFiles(x86)}\Naver\Naver Whale\Application\whale.exe", "$env:LOCALAPPDATA\Naver\Naver Whale\Application\whale.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+            $whale = Get-ChildItem $spots -Recurse -Filter whale.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           }
-          "whale: $whale"
-          Start-Sleep 20
-          Get-Process whale* -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path
-          reg query HKCR /f Whale /k | Select-String -Pattern 'HKEY' | Select-Object -First 10
-          reg query "HKCR\WhaleHTM\shell\open\command" /ve
-          reg query "HKLM\SOFTWARE\RegisteredApplications"
-          reg query "HKCU\SOFTWARE\RegisteredApplications"
-          if (-not $whale) { throw 'Whale did not install' }
+          "installed: $whale"
+          Get-Process | Where-Object { $_.ProcessName -match 'whale' } | Format-Table Id, ProcessName, MainWindowTitle, Path
+          Get-ChildItem $spots -Recurse -ErrorAction SilentlyContinue | Select-Object -First 20 -ExpandProperty FullName
+          cmd /c "reg query HKCR /f Whale /k 2>nul" | Select-Object -First 10
+          cmd /c "reg query HKCR\WhaleHTM\shell\open\command /ve 2>nul"
+          if (-not $whale) {
+            7z x WhaleSetupX64.exe -ounpacked -y | Select-Object -Last 4
+            Get-ChildItem unpacked -Recurse | Select-Object -First 30 | ForEach-Object { "$($_.FullName) $($_.Length)" }
+            Get-ChildItem unpacked -Recurse -Include *.7z | ForEach-Object { 7z x $_.FullName -ounpacked2 -y | Select-Object -Last 3 }
+            $whale = Get-ChildItem unpacked, unpacked2 -Recurse -Filter whale.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+            "unpacked: $whale"
+          }
+          if (-not $whale) { throw 'no Whale' }
           (Get-Item $whale).VersionInfo.ProductVersion
           Expand-Archive shopkit-win-x64.zip package
           Copy-Item package/app/node_modules app/node_modules -Recurse
