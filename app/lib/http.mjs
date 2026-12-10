@@ -97,8 +97,8 @@ export function createServer({ token, webDir, version, routes }) {
   server.requestTimeout = 0; // 대답을 흘려보내는 연결이 끊기지 않게
   return {
     server,
-    /* 늘 같은 자리를 먼저 쓴다. 다른 프로그램이 쓰고 있으면 빈 자리 아무 데나 */
-    async listen(preferred) {
+    /* 늘 같은 자리를 먼저 쓴다. 누가 쓰고 있으면 whenTaken()을 부르고(참이면 켜지 않는다), 그 밖에는 빈 자리 아무 데나 */
+    async listen(preferred, whenTaken = async () => false) {
       const tryPort = (p) => new Promise((ok, fail) => {
         const onErr = (e) => fail(e);
         server.once('error', onErr);
@@ -106,6 +106,7 @@ export function createServer({ token, webDir, version, routes }) {
       });
       try { await tryPort(preferred); } catch (e) {
         if (!['EADDRINUSE', 'EACCES'].includes(e.code)) throw e;
+        if (await whenTaken()) return null;
         await tryPort(0);
       }
       port = server.address().port;

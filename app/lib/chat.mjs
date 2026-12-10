@@ -321,7 +321,8 @@ export class Chat {
 
   async list() {
     const all = await listSessions({ dir: this.shop, limit: 60, includeWorktrees: false });
-    return all.filter((s) => !s.cwd || path.resolve(s.cwd) === path.resolve(this.shop))
+    const same = (p) => path.resolve(p).normalize('NFC').toLowerCase();
+    return all.filter((s) => !s.cwd || same(s.cwd) === same(this.shop))
       .map((s) => ({ id: s.sessionId, title: String(s.customTitle || s.firstPrompt || s.summary || '대화').slice(0, 80), at: s.lastModified }));
   }
 

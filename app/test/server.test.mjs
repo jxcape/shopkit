@@ -211,3 +211,14 @@ test('예시 → 시작점 → 견주기 → 카드 → 장부', async (t) => {
   const last = await state();
   assert.deepEqual([last.broken, last.last.date, last.options.length], [['2026-03-16', '2026-03-17'], '2026-03-09', 1]);
 });
+
+test('아이콘을 두 번 눌러 거의 같이 켜져도 하나만 남는다', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-twice-'));
+  const two = [run(dir), run(dir)];
+  t.after(async () => { for (const p of two) { p.kill('SIGKILL'); await p.done; } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  // 다른 프로그램이 늘 쓰는 자리를 먼저 차지하고 있으면 둘 다 빈 자리로 갈 수 있어 이 시험이 뜻이 없다
+  const s = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); } catch { return null; } });
+  if (s.port !== 47811) return t.skip('늘 쓰는 자리가 차 있음');
+  await until(() => two.filter((p) => p.exitCode === null).length === 1);
+  assert.equal(two.find((p) => p.exitCode !== null).exitCode, 0);
+});

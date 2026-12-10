@@ -490,7 +490,7 @@ function renderOverview() {
     price ? tile('매출', el('span', null, fmtManWon(sm.revenue), el('small', null, '원')), `${fmtWon(sm.revenue)} · 쇼핑몰 판매만, 지인 판매 빼고`, 'grouped')
       : tile('지난번 뒤로 팔린 수', S.lastSold == null ? '–' : num(S.lastSold, '장'), S.lastSold == null ? '다음에 가져오면 나와요' : period, 'grouped'),
     price ? tile('마진', el('span', null, fmtManWon(sm.margin), el('small', null, '원')), `${fmtWon(sm.margin)} · 원가율 ${sm.revenue ? fmtPct((sm.revenue - sm.margin) / sm.revenue) : '–'}`, 'grouped')
-      : tile('남은 재고', num(sm.left, '장'), `품목 ${fmtInt(c.options.length)}개${S.unused ? ` · 재고관리 안 쓰는 ${fmtInt(S.unused)}개 빼고` : ''}`, 'all'),
+      : tile('남은 재고', num(sm.left, '장'), [`품목 ${fmtInt(c.options.length)}개`, S.unused ? `재고관리 안 쓰는 ${fmtInt(S.unused)}개 빼고` : '', S.unread ? `읽지 못한 ${fmtInt(S.unread)}개 빼고` : ''].filter(Boolean).join(' · '), 'all'),
     tile('소진율', fmtPct(sm.sold_ratio), `만든 ${fmtInt(sm.made)}장 중 ${fmtInt(sm.sold)}장 판매 · ${fmtInt(sm.left)}장 남음`, 'grouped'),
     c.reorder_weeks == null ? tile('리오더 볼 품목', '–', '채팅에 리오더가 며칠 걸리는지 적어 주세요', 'reorder')
       : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `센 수와 다른 품목 ${sm.check_alerts}개 더 있음` : '리오더가 오기 전에 다 팔릴 품목', 'reorder', sm.reorder_alerts ? 'alert' : ''),
@@ -1002,7 +1002,7 @@ function openDetail(idx) {
     el('dl', { class: 'kv' }, kv('재고', fmtInt(o.left) + '장', o.left < 0 ? 'neg' : ''), kv('주평균 판매', rateText(o)), kv('소진 예상', weeksText(o.weeks_left)), kv('소진율', soldStack(o))),
     el('p', { class: 'plain', style: 'margin-top:6px;font-size:13px' }, `만든 ${fmtInt(o.made)}장 중 ${fmtInt(o.sold)}장 판매`),
     el('h4', null, '주별 판매 (장)'), spark,
-    el('p', { class: 'plain', style: 'margin-top:10px;font-size:13px' }, ...c.types.filter((t) => o.totals[t]).flatMap((t, i) => [i ? ' · ' : '', `${t} `, el('b', null, fmtInt(o.totals[t]))])),
+    el('p', { class: 'plain', style: 'margin-top:10px;font-size:13px' }, ...c.types.filter((t) => o.totals[t]).flatMap((t, i) => [i ? ' · ' : '', `${t === '초도' && hist.some((r) => r.src === 'base') ? '시작점까지 만든 것' : t} `, el('b', null, fmtInt(o.totals[t]))])),
     S.example ? '' : el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn primary', onclick: () => openRecordForm(idx) }, '이 품목에 있었던 일 적기')),
     el('h4', null, '직접 센 수'),
     (() => { const d = countDateInput({ ...o, idx }); return el('div', { class: 'count-line' }, '센 수 ', countInput({ ...o, idx }, d), '센 날 ', d); })(),
@@ -1190,8 +1190,12 @@ async function start() {
   try { await reload(); } catch (e) { toast(e.message, true); }
 }
 /* 자료를 다시 받아 그린다. 폼에 적던 것과 보던 자리는 그대로 둔다 */
+let lastState = '';
 async function reload() {
-  S = Ledger.state(await api('GET', '/api/state'));
+  const data = await api('GET', '/api/state'), text = JSON.stringify(data);
+  if (text === lastState) return; // 바뀐 것이 없으면 적던 칸을 건드리지 않는다
+  lastState = text;
+  S = Ledger.state(data);
   const y = window.scrollY;
   renderAll();
   window.scrollTo(0, y);

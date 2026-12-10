@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { format } from 'node:util';
 import path from 'node:path';
 import { APP_DIR, VERSION, paths, readJson, scrubEnv, writeFileSafe } from './lib/env.mjs';
 import { Say, createServer, stream } from './lib/http.mjs';
@@ -11,6 +12,23 @@ const P = paths();
 const PORT = 47811;
 // 열린 화면이 하나도 없으면 10분 뒤에 스스로 꺼진다
 const IDLE_MS = Number(process.env.SHOPKIT_IDLE_MS) || 10 * 60 * 1000;
+
+/* 창 없이 돌므로 무슨 일이 있었는지 파일에 남긴다. 비밀번호, 쿠키, token은 적지 않는다 */
+function keepLog() {
+  const file = path.join(P.data, 'log.txt');
+  try { if (fs.statSync(file).size > 500000) fs.renameSync(file, `${file}.old`); } catch { /* 아직 없다 */ }
+  for (const name of ['log', 'error']) {
+    const show = console[name].bind(console);
+    console[name] = (...a) => { try { fs.appendFileSync(file, `${new Date().toISOString()} ${format(...a)}\n`); } catch { /* 못 적어도 돈다 */ } show(...a); };
+  }
+  for (const s of [process.stdout, process.stderr]) s.on('error', () => {});
+  process.on('unhandledRejection', (e) => console.error('놓친 오류:', e?.stack || e));
+  process.on('uncaughtException', (e) => {
+    console.error('놓친 오류:', e?.stack || e);
+    if (!['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED'].includes(e?.code)) process.exit(1);
+  });
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const pageUrl = (s) => `http://127.0.0.1:${s.port}/?token=${s.token}`;
@@ -52,8 +70,9 @@ async function main() {
   const { Cafe24 } = await import('./lib/cafe24.mjs');
   const { Office } = await import('./lib/office.mjs');
   const { Chat } = await import('./lib/chat.mjs');
-  ensureShop(P.shop);
   fs.mkdirSync(P.data, { recursive: true });
+  keepLog();
+  ensureShop(P.shop);
   const shop = fs.realpathSync.native(P.shop);
 
   // ── 열린 화면들에 알리기
@@ -153,7 +172,16 @@ async function main() {
 
   const token = crypto.randomBytes(32).toString('hex');
   const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes });
-  const port = await app.listen(PORT);
+  // 아이콘을 두 번 눌러 거의 같이 켜졌으면 먼저 켜진 쪽을 연다
+  const port = await app.listen(PORT, async () => {
+    for (let i = 0; i < 10; i++) {
+      const s = await running();
+      if (s) { if (wantOpen) openPage(s); return true; }
+      await sleep(300);
+    }
+    return false;
+  });
+  if (port === null) process.exit(0);
   const me = { port, token, pid: process.pid, version: VERSION };
   writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);

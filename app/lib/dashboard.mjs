@@ -61,7 +61,7 @@ function settle(periods, rows, startDate) {
   for (const p of periods) {
     for (const l of loose) {
       if (!p.left) break;
-      const inRange = l.mark ? p.from >= l.mark.from && p.to <= l.mark.to : l.row.날짜 <= p.toDate;
+      const inRange = l.mark ? p.from < l.mark.to && p.to > l.mark.from : l.row.날짜 <= p.toDate;
       if (!l.qty || !inRange || !sameSign(l.qty, p.left)) continue;
       const take = Math.sign(p.left) * Math.min(Math.abs(p.left), Math.abs(l.qty));
       p.left -= take; l.qty -= take;

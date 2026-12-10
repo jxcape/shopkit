@@ -88,6 +88,12 @@ test('말로 먼저 적은 것은 다시 묻지 않는다', () => {
   assert.equal(run([snap(B, { 'P1 M': [10, 40] })], told).computed.options[0].left, 10);
 });
 
+test('사이에 있던 재고 파일을 지워도 이미 적은 것을 다시 묻지 않는다', () => {
+  const told = [line(B, '리오더', 30, `${A}~${B}`)];
+  const s = run([snap(A, { 'P1 M': [10, 40] }), snap(C, { 'P1 M': [38, 42] })], told);
+  assert.deepEqual([s.cards, s.computed.options[0].left], [[], 38]);
+});
+
 test('판매 숫자가 늦게 바뀐 것은 다음번에 저절로 지워진다', () => {
   const s = run([snap(A, { 'P1 M': [10, 40] }), snap(B, { 'P1 M': [9, 40] }), snap(C, { 'P1 M': [9, 41] })]);
   assert.deepEqual([s.cards, s.computed.options[0].left], [[], 9]);

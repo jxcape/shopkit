@@ -32,7 +32,7 @@ function setStatus(st) {
   const job = $('#job');
   let text = null, stop = null;
   if (st.job) {
-    text = st.job.phase === 'login' ? '열린 창에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
+    text = st.job.phase === 'login' ? '열린 창에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.'
       : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.` : '창을 여는 중이에요.';
     stop = () => act('/api/cafe24/cancel');
   } else if (c === 'signing') {
