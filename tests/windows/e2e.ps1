@@ -1,0 +1,183 @@
+﻿# Installs, opens, updates and removes the dashboard the way an owner's PC would, and checks each step.
+# Runs in Windows PowerShell 5.1 and PowerShell 7. as-owner.ps1 starts it as a user with a Korean name.
+param(
+    [Parameter(Mandatory)][string]$Zip,
+    [Parameter(Mandatory)][string]$Url,
+    [Parameter(Mandatory)][string]$Shell
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$base = Join-Path $env:LOCALAPPDATA 'shopkit'
+$shop = Join-Path $env:USERPROFILE '매장'
+$done = "설치 끝. 바탕화면의 '매장 대시보드'를 누르면 열립니다."
+$failures = 0
+
+function Check([string]$what, $ok, $seen) {
+    if ($ok) { Write-Output "  ok    $what" } else { $script:failures++; Write-Output "  FAIL  $what`n        $seen" }
+}
+
+# The same line Claude runs, in a fresh process, read the way Claude reads it.
+function Invoke-Line([string]$line, [string]$from) {
+    $env:SHOPKIT_ZIP = $from
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = (Get-Command $Shell -CommandType Application | Select-Object -First 1).Source
+    $info.Arguments = "-NoProfile -ExecutionPolicy Bypass -Command `"$line`""
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($info)
+    $text = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
+    $lines | ForEach-Object { Write-Host "        | $_" }
+    Write-Host ('        | exit {0}, {1:N0} s' -f $process.ExitCode, $clock.Elapsed.TotalSeconds)
+    [pscustomobject]@{ Code = $process.ExitCode; Last = "$($lines[-1])"; Text = $text }
+}
+function Install([string]$from) { Invoke-Line "irm $Url | iex" $from }
+
+function Get-Health([int]$seconds = 30) {
+    $until = (Get-Date).AddSeconds($seconds)
+    do {
+        try {
+            $state = Get-Content "$base\data\server.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            $health = Invoke-RestMethod "http://127.0.0.1:$($state.port)/api/health" -UseBasicParsing -TimeoutSec 5
+            if ($health.ok) { return $state }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $until)
+}
+function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
+function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
+
+# A copy of the package with a marker in app/, and optionally an app that cannot start.
+function New-Variant([string]$marker, [switch]$Broken) {
+    $path = Join-Path $env:USERPROFILE "묶음 $marker.zip"
+    Copy-Item $Zip $path -Force
+    $archive = [IO.Compression.ZipFile]::Open($path, 'Update')
+    $files = @{ 'app/ci-marker.txt' = $marker }
+    if ($Broken) { $files['app/server.mjs'] = "console.error('broken on purpose');`nprocess.exit(1);" }
+    foreach ($name in $files.Keys) {
+        $entry = $archive.GetEntry($name)
+        if ($entry) { $entry.Delete() }
+        $writer = New-Object IO.StreamWriter $archive.CreateEntry($name).Open()
+        $writer.Write($files[$name])
+        $writer.Dispose()
+    }
+    $archive.Dispose()
+    $path
+}
+
+Write-Output "PowerShell $($PSVersionTable.PSVersion), line runs in $Shell"
+Write-Output "profile $env:USERPROFILE"
+Write-Output "ANSI code page $([Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage), session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+Check 'runs without administrator rights' (-not $admin) 'this user is an administrator'
+Check 'profile has Korean and a space in its path' ($env:USERPROFILE -match '매장 주인') $env:USERPROFILE
+
+# OneDrive moves the desktop by changing this value.
+$desktop = Join-Path $env:USERPROFILE 'OneDrive\바탕 화면'
+New-Item -ItemType Directory -Force $desktop | Out-Null
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' Desktop '%USERPROFILE%\OneDrive\바탕 화면'
+$icons = "$desktop\매장 대시보드.lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\매장 대시보드.lnk"
+
+New-Item -ItemType Directory -Force $shop | Out-Null
+[IO.File]::WriteAllText("$shop\재고.txt", '지우면 안 되는 자료')
+function Test-Shop { (Test-Path "$shop\재고.txt") -and [IO.File]::ReadAllText("$shop\재고.txt") -eq '지우면 안 되는 자료' }
+
+$first = New-Variant 'one'
+$second = New-Variant 'two'
+$broken = New-Variant 'broken' -Broken
+
+Write-Output "`n[1] fails clearly"
+$cases = @(
+    @{ What = 'the file is not there'; From = "$env:USERPROFILE\없는 파일.zip"; Says = '내려받을 설치 파일이 없습니다' }
+    @{ What = 'the address has no file (404)'; From = 'https://github.com/jxcape/shopkit/releases/download/none/none.zip'; Says = '내려받을 설치 파일이 없습니다' }
+    @{ What = 'the address is wrong'; From = 'https://shopkit.invalid/none.zip'; Says = '설치 파일을 내려받을 수 없습니다' }
+)
+foreach ($case in $cases) {
+    $run = Install $case.From
+    Check "$($case.What): exit code is not 0" ($run.Code -ne 0) $run.Code
+    Check "$($case.What): last line says so" ($run.Last.Contains($case.Says)) $run.Last
+    Check "$($case.What): nothing is left installed" (-not (Test-Path "$base\app")) "$base\app exists"
+}
+
+Write-Output "`n[2] installs"
+$run = Install $first
+Check 'exit code is 0' ($run.Code -eq 0) $run.Code
+Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
+Check 'the first package is in place' ((Get-Marker) -eq 'one') (Get-Marker)
+$state = Get-Health
+Check 'the dashboard answers' $state 'no answer from /api/health'
+Check 'it runs on the Node that came with it' ((Get-Node).Id -contains $state.pid) "server.json pid $($state.pid), node $((Get-Node).Id)"
+$claude = "$env:USERPROFILE\.local\bin\claude.exe"
+$version = if (Test-Path $claude) { & $claude --version }
+Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
+Write-Output "        claude --version: $version"
+
+Write-Output "`n[3] icons"
+$shellApp = New-Object -ComObject Shell.Application
+foreach ($icon in $icons) {
+    Check "icon is there: $icon" (Test-Path -LiteralPath $icon) (Get-ChildItem (Split-Path $icon) -ErrorAction SilentlyContinue)
+    $link = $shellApp.NameSpace([string](Split-Path $icon)).ParseName([string](Split-Path $icon -Leaf)).GetLink
+    Write-Output "        $($link.Path) $($link.Arguments)"
+    Check 'it runs wscript.exe' ($link.Path -eq "$env:SystemRoot\System32\wscript.exe") $link.Path
+    $target = [regex]::Match($link.Arguments, '"([^"]+)"').Groups[1].Value
+    Check 'it names the start file' ($target -eq "$base\windows\start.js" -and (Test-Path -LiteralPath $target)) $target
+    $image = ''
+    [void]$link.GetIconLocation([ref]$image)
+    Check 'its picture exists' ($image -and (Test-Path -LiteralPath $image)) $image
+}
+
+Write-Output "`n[4] the icon opens the dashboard"
+Start-Process -FilePath $icons[0]
+Start-Sleep -Seconds 8
+Check 'a second press keeps the one running' ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "node $((Get-Node).Id)"
+Get-Node | Stop-Process -Force
+Remove-Item "$base\data\server.json"
+Start-Process -FilePath $icons[0]
+$again = Get-Health
+Check 'a press starts it when it is off' ($again -and $again.pid -ne $state.pid) "pid $($again.pid)"
+$window = @(Get-Process node, cmd, wscript -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+Check 'no window shows besides the browser' (-not $window) "$($window.Name)"
+
+Write-Output "`n[5] installs again over a running one"
+[IO.File]::WriteAllText("$base\data\keep.txt", 'keep')
+$run = Install $second
+Check 'exit code is 0' ($run.Code -eq 0) $run.Code
+Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
+Check 'Claude Code is not installed twice' (-not $run.Text.Contains('Claude Code')) ''
+Check 'the new package is in place' ((Get-Marker) -eq 'two') (Get-Marker)
+$state = Get-Health
+Check 'a new dashboard answers' ($state -and $state.pid -ne $again.pid -and (Get-Node).Count -eq 1) "pid $($state.pid), node $((Get-Node).Id)"
+Check 'the shop folder is untouched' (Test-Shop) $shop
+Check 'data is untouched' (Test-Path "$base\data\keep.txt") "$base\data"
+Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
+
+Write-Output "`n[6] goes back when the new one does not start"
+$run = Install $broken
+Check 'exit code is not 0' ($run.Code -ne 0) $run.Code
+Check 'last line says so' ($run.Last.Contains('대시보드가 켜지지 않습니다') -and $run.Last.Contains('쓰던 것은 그대로')) $run.Last
+Check 'the older package is back' ((Get-Marker) -eq 'two') (Get-Marker)
+Check 'the older dashboard answers' (Get-Health) 'no answer'
+Check 'what went wrong is in the log' (Select-String -Path "$base\data\logs\start-*.log" -Pattern 'broken on purpose' -Quiet) "$base\data\logs"
+Check 'the shop folder is untouched' (Test-Shop) $shop
+
+Write-Output "`n[7] Edge opens on its own folder and answers"
+& "$base\node\node.exe" "$PSScriptRoot\edge.mjs" "$base\data\edge-ci"
+Check 'Edge answers over the debugging port' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+
+Write-Output "`n[8] removes"
+$run = Invoke-Line "& '$base\windows\uninstall.ps1'" ''
+Check 'exit code is 0' ($run.Code -eq 0) $run.Code
+Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
+Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Recurse -Force -Name -ErrorAction SilentlyContinue | Select-Object -First 5)"
+Check 'the icons are gone' (-not (Test-Path -LiteralPath $icons[0]) -and -not (Test-Path -LiteralPath $icons[1])) ''
+Check 'the dashboard is off' (-not (Get-Node)) ''
+Check 'the shop folder stays' (Test-Shop) $shop
+
+Write-Output "`n$(if ($failures) { "$failures FAILED" } else { 'all passed' })"
+exit [int]($failures -gt 0)

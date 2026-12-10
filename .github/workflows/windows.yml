@@ -1,0 +1,86 @@
+name: windows
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - app/**
+      - windows/**
+      - tests/windows/**
+      - install.ps1
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  INSTALL_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build shopkit-win-x64.zip
+        shell: pwsh
+        run: |
+          $app = if (Test-Path app/server.mjs) { 'app' } else { 'tests/windows/fake-app' }
+          if ($app -ne 'app' -and $env:GITHUB_REF_TYPE -eq 'tag') { throw 'A release needs the real app.' }
+          "Packing $app"
+          ./windows/build.ps1 -App $app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: shopkit-win-x64.zip
+          if-no-files-found: error
+
+  test:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Install, open, update, remove
+        shell: pwsh
+        run: ./tests/windows/as-owner.ps1 -Zip shopkit-win-x64.zip -Url $env:INSTALL_URL -Shell ${{ matrix.shell }}
+
+  claude-app:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Install and remove from inside the Claude app
+        shell: powershell
+        run: ./tests/windows/claude-app.ps1 -Zip "$PWD\shopkit-win-x64.zip" -Url $env:INSTALL_URL
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, claude-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Attach the package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --clobber
