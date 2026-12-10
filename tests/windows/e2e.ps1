@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$base = Join-Path $env:LOCALAPPDATA 'shopkit'
+$base = Join-Path $env:USERPROFILE 'shopkit'
 $shop = Join-Path $env:USERPROFILE '매장'
 $done = "설치 끝. 바탕화면의 '매장 대시보드'를 누르면 열립니다."
 $failures = 0
@@ -73,6 +73,7 @@ function New-Variant([string]$marker, [switch]$Broken) {
 
 Write-Output "PowerShell $($PSVersionTable.PSVersion), line runs in $Shell"
 Write-Output "profile $env:USERPROFILE"
+Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "explorer $($_.Id) session $($_.SessionId)" }
 Write-Output "ANSI code page $([Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage), session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
 Check 'runs without administrator rights' (-not $admin) 'this user is an administrator'
@@ -82,7 +83,7 @@ Check 'profile has Korean and a space in its path' ($env:USERPROFILE -match '매
 $desktop = Join-Path $env:USERPROFILE 'OneDrive\바탕 화면'
 New-Item -ItemType Directory -Force $desktop | Out-Null
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' Desktop '%USERPROFILE%\OneDrive\바탕 화면'
-$icons = "$desktop\매장 대시보드.lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\매장 대시보드.lnk"
+$icon = "$desktop\매장 대시보드.lnk"
 
 New-Item -ItemType Directory -Force $shop | Out-Null
 [IO.File]::WriteAllText("$shop\재고.txt", '지우면 안 되는 자료')
@@ -118,27 +119,24 @@ $version = if (Test-Path $claude) { & $claude --version }
 Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
 Write-Output "        claude --version: $version"
 
-Write-Output "`n[3] icons"
-$shellApp = New-Object -ComObject Shell.Application
-foreach ($icon in $icons) {
-    Check "icon is there: $icon" (Test-Path -LiteralPath $icon) (Get-ChildItem (Split-Path $icon) -ErrorAction SilentlyContinue)
-    $link = $shellApp.NameSpace([string](Split-Path $icon)).ParseName([string](Split-Path $icon -Leaf)).GetLink
-    Write-Output "        $($link.Path) $($link.Arguments)"
-    Check 'it runs wscript.exe' ($link.Path -eq "$env:SystemRoot\System32\wscript.exe") $link.Path
-    $target = [regex]::Match($link.Arguments, '"([^"]+)"').Groups[1].Value
-    Check 'it names the start file' ($target -eq "$base\windows\start.js" -and (Test-Path -LiteralPath $target)) $target
-    $image = ''
-    [void]$link.GetIconLocation([ref]$image)
-    Check 'its picture exists' ($image -and (Test-Path -LiteralPath $image)) $image
-}
+Write-Output "`n[3] the icon"
+Check "it is on the desktop: $icon" (Test-Path -LiteralPath $icon) (Get-ChildItem $desktop)
+$link = (New-Object -ComObject Shell.Application).NameSpace([string]$desktop).ParseName([string](Split-Path $icon -Leaf)).GetLink
+Write-Output "        $($link.Path) $($link.Arguments)"
+Check 'it runs wscript.exe' ($link.Path -eq "$env:SystemRoot\System32\wscript.exe") $link.Path
+$target = [regex]::Match($link.Arguments, '"([^"]+)"').Groups[1].Value
+Check 'it names the start file' ($target -eq "$base\windows\start.js" -and (Test-Path -LiteralPath $target)) $target
+$image = ''
+[void]$link.GetIconLocation([ref]$image)
+Check 'its picture exists' ($image -and (Test-Path -LiteralPath $image)) $image
 
 Write-Output "`n[4] the icon opens the dashboard"
-Start-Process -FilePath $icons[0]
+Start-Process -FilePath $icon
 Start-Sleep -Seconds 8
 Check 'a second press keeps the one running' ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "node $((Get-Node).Id)"
 Get-Node | Stop-Process -Force
 Remove-Item "$base\data\server.json"
-Start-Process -FilePath $icons[0]
+Start-Process -FilePath $icon
 $again = Get-Health
 Check 'a press starts it when it is off' ($again -and $again.pid -ne $state.pid) "pid $($again.pid)"
 $window = @(Get-Process node, cmd, wscript -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
@@ -176,7 +174,7 @@ $run = Invoke-Line "& '$base\windows\uninstall.ps1'" ''
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
 Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Recurse -Force -Name -ErrorAction SilentlyContinue | Select-Object -First 5)"
-Check 'the icons are gone' (-not (Test-Path -LiteralPath $icons[0]) -and -not (Test-Path -LiteralPath $icons[1])) ''
+Check 'the icon is gone' (-not (Test-Path -LiteralPath $icon)) $icon
 Check 'the dashboard is off' (-not (Get-Node)) ''
 Check 'the shop folder stays' (Test-Shop) $shop
 

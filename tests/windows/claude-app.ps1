@@ -1,5 +1,6 @@
 ﻿# Installs the real Claude app and runs the installer inside its package, as its Code tab does.
-# Windows moves what that package writes under AppData into a private folder; the dashboard must not end up there.
+# Windows hides what that package writes under AppData, and ends what still runs in it when the app goes away.
+# The dashboard must be free of both.
 # For a throwaway CI machine. Runs in Windows PowerShell 5.1 as administrator.
 param(
     [Parameter(Mandatory)][string]$Zip,
@@ -15,15 +16,37 @@ function Check([string]$what, $ok, $seen) {
 
 $work = Join-Path $env:USERPROFILE 'claude app test'
 New-Item -ItemType Directory -Force $work | Out-Null
+
+# The dashboard in this copy also leaves a file under AppData, to show which view of it the dashboard has.
+Copy-Item $Zip "$work\package.zip"
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open("$work\package.zip", 'Update')
+$entry = $archive.GetEntry('app/server.mjs')
+$reader = New-Object IO.StreamReader $entry.Open()
+$server = $reader.ReadToEnd()
+$reader.Dispose()
+$entry.Delete()
+$files = @{
+    'app/server.mjs' = "import './ci-where.mjs';`n$server"
+    'app/ci-where.mjs' = "import { writeFileSync } from 'node:fs';`nwriteFileSync(process.env.LOCALAPPDATA + '/where.txt', String(process.pid));"
+}
+foreach ($name in $files.Keys) {
+    $writer = New-Object IO.StreamWriter $archive.CreateEntry($name).Open()
+    $writer.Write($files[$name])
+    $writer.Dispose()
+}
+$archive.Dispose()
+
 Invoke-WebRequest -UseBasicParsing 'https://claude.ai/api/desktop/win32/x64/msix/latest/redirect' -OutFile "$work\claude.msix"
 Add-AppxPackage "$work\claude.msix"
 $package = Get-AppxPackage Claude
+Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "explorer $($_.Id) session $($_.SessionId) $($_.UserName)" }
 Write-Output "$($package.PackageFullName) on Windows $([Environment]::OSVersion.Version)"
 
 function Invoke-InClaude([string]$line) {
     Remove-Item "$work\code.txt" -ErrorAction SilentlyContinue
     $script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8`r`n" +
-        "`$env:SHOPKIT_ZIP = '$Zip'`r`n" +
+        "`$env:SHOPKIT_ZIP = '$work\package.zip'`r`n" +
         "powershell -NoProfile -ExecutionPolicy Bypass -Command `"$line`" > '$work\out.txt'`r`n" +
         "Set-Content '$work\code.txt' `$LASTEXITCODE"
     [IO.File]::WriteAllText("$work\inside.ps1", $script, (New-Object Text.UTF8Encoding $true))
@@ -41,9 +64,24 @@ function Invoke-InClaude([string]$line) {
     [pscustomobject]@{ Code = [int](Get-Content "$work\code.txt"); Last = "$($lines[-1])" }
 }
 
-$base = Join-Path $env:LOCALAPPDATA 'shopkit'
+$base = Join-Path $env:USERPROFILE 'shopkit'
 $private = "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)\LocalCache\Local"
-$icons = 'DesktopDirectory', 'Programs' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) '매장 대시보드.lnk' }
+$icon = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '매장 대시보드.lnk'
+$done = "설치 끝. 바탕화면의 '매장 대시보드'를 누르면 열립니다."
+
+function Test-Dashboard {
+    try {
+        $state = Get-Content "$base\data\server.json" -Raw | ConvertFrom-Json
+        (Invoke-RestMethod "http://127.0.0.1:$($state.port)/api/health" -TimeoutSec 5).ok
+    } catch { $false }
+}
+function Show-Family {
+    $id = (Get-Content "$base\data\server.json" -Raw | ConvertFrom-Json).pid
+    while ($p = Get-CimInstance Win32_Process -Filter "ProcessId = $id") {
+        Write-Output "        $($p.ProcessId) $($p.Name) started $($p.CreationDate.ToString('HH:mm:ss'))"
+        $id = $p.ParentProcessId
+    }
+}
 
 Write-Output "`n[1] the app's sessions do write somewhere else"
 [void](Invoke-InClaude 'Set-Content (Join-Path $env:LOCALAPPDATA ''probe.txt'') 1; exit 0'.Replace('$', '`$'))
@@ -53,23 +91,27 @@ Check 'and not in the real one' (-not (Test-Path "$env:LOCALAPPDATA\probe.txt"))
 Write-Output "`n[2] installs from inside"
 $run = Invoke-InClaude "irm $Url | iex"
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
-Check 'last line is the promised one' ($run.Last -eq "설치 끝. 바탕화면의 '매장 대시보드'를 누르면 열립니다.") $run.Last
-Check 'the program is in the real folder' (Test-Path "$base\app\server.mjs") (Get-ChildItem $private -Name -ErrorAction SilentlyContinue)
-Check 'nothing is in the private folder' (-not (Test-Path "$private\shopkit")) "$private\shopkit"
-foreach ($icon in $icons) { Check "icon is there: $icon" (Test-Path -LiteralPath $icon) '' }
-try {
-    $port = (Get-Content "$base\data\server.json" -Raw | ConvertFrom-Json).port
-    $health = Invoke-RestMethod "http://127.0.0.1:$port/api/health"
-} catch { $health = "$_" }
-Check 'the dashboard answers' ($health.ok) $health
+Check 'last line is the promised one' ($run.Last -eq $done) $run.Last
+Check 'the program is there' (Test-Path "$base\app\server.mjs") $base
+Check "the icon is there: $icon" (Test-Path -LiteralPath $icon) ''
+Check 'the dashboard answers after the command has ended' (Test-Dashboard) 'no answer'
+Check 'it runs outside the app' ((Test-Path "$env:LOCALAPPDATA\where.txt") -and -not (Test-Path "$private\where.txt")) (Get-ChildItem $private -Name)
+Show-Family
 
 Write-Output "`n[3] removes from inside"
 $run = Invoke-InClaude "& '$base\windows\uninstall.ps1'"
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
 Check 'the program is gone' (-not (Test-Path $base)) ''
-Check 'the icons are gone' (-not (Test-Path -LiteralPath $icons[0]) -and -not (Test-Path -LiteralPath $icons[1])) ''
-Check 'no helper folder is left' (-not (Get-ChildItem $env:USERPROFILE -Force -Filter '.shopkit-*')) ''
+Check 'the icon is gone' (-not (Test-Path -LiteralPath $icon)) ''
+
+Write-Output "`n[4] outlives the app"
+$run = Invoke-InClaude "irm $Url | iex"
+Check 'installs again' ($run.Code -eq 0 -and $run.Last -eq $done) $run.Last
+Remove-AppxPackage $package.PackageFullName
+Start-Sleep -Seconds 5
+Check 'the app is gone' (-not (Get-AppxPackage Claude)) ''
+Check 'the dashboard still answers' (Test-Dashboard) 'no answer'
 
 Write-Output "`n$(if ($failures) { "$failures FAILED" } else { 'all passed' })"
 exit [int]($failures -gt 0)

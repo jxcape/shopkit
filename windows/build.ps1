@@ -24,7 +24,6 @@ npm ci --omit=optional --omit=dev --no-audit --no-fund
 Pop-Location
 
 'start.js', 'uninstall.ps1', 'shopkit.ico' | ForEach-Object { Copy-Item "$PSScriptRoot/$_" "$stage/windows/" }
-Copy-Item "$root/install.ps1" "$stage/windows/"
 
 # Windows PowerShell 5.1 cannot unpack paths over 260 characters, and the owner's folder takes up to about 80.
 $long = Get-ChildItem $stage -Recurse -File | Where-Object { $_.FullName.Length - $stage.Length -gt 170 }
