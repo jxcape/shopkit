@@ -37,11 +37,15 @@ function setStatus(st) {
     more = stBtn('바꾸기', () => answerMall(true), 'on');
     stop = () => answerMall(false);
   } else if (st.job) {
-    text = st.job.phase === 'login' ? '열린 창에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.'
-      : st.job.phase === 'plain' ? '새로 열린 창에서 카페24에 로그인해 주세요. 로그인한 뒤 그 창을 닫아 주세요.'
+    // 평소 쓰는 창과 따로 열리고 그 안에서는 로그인이 안 되어 있어 놀라기 쉽다. 무슨 창인지, 왜 또 로그인하는지 말해 준다
+    const win = st.job.browser ? `${st.job.browser} 창` : '창';
+    text = st.job.phase === 'login' ? `${f === 'out' ? `카페24 로그인이 풀렸어요. 따로 열린 ${win}에서 다시 로그인해 주세요.` : `따로 열린 ${win}에서 카페24에 로그인해 주세요. 평소 쓰는 창과 따로라서 처음 한 번은 로그인해야 해요.`} 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.`
+      : st.job.phase === 'plain' ? `새로 열린 ${win}에서 카페24에 로그인해 주세요. 로그인한 뒤 그 창을 닫아 주세요.`
       : st.job.phase === 'check' ? '로그인이 됐는지 보는 중이에요. 조금 걸릴 수 있어요.'
-      : st.job.phase === 'dialog' ? '열린 창에 뜬 물음에 답해 주세요. 그러면 알아서 이어져요.'
-      : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.` : '창을 여는 중이에요.';
+      : st.job.phase === 'dialog' ? `열린 ${win}에 뜬 물음에 답해 주세요. 그러면 알아서 이어져요.`
+      : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.`
+      : !st.job.browser || f === 'in' ? `${win}을 여는 중이에요.`
+      : `${win}이 따로 하나 열려요. ${f === 'out' ? '카페24에 다시 로그인해 주세요.' : '처음 한 번만 카페24에 로그인해 주세요.'}`;
     stop = () => act('/api/cafe24/cancel');
     if (st.job.phase === 'login') { hint = '구글 로그인이 막히나요?'; more = stBtn('다른 창으로 로그인', () => act('/api/cafe24/other')); }
     if (st.job.phase === 'plain') { hint = '닫았는데 그대로인가요?'; more = stBtn('닫았어요', () => act('/api/cafe24/closed')); }

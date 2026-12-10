@@ -204,18 +204,20 @@ Check 'the older package is back' ((Get-Marker) -eq 'two') (Get-Marker)
 Check 'a press starts the older one' (Open-Icon) 'no answer'
 Check 'the shop folder is untouched' (Test-Shop) $shop
 
-Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [9])"
-$said = "$env:USERPROFILE\edge.txt"
-$edge = Start-Process "$base\node\node.exe" "`"$PSScriptRoot\edge.mjs`" `"$base\data\edge-ci`"" -WorkingDirectory $env:USERPROFILE -NoNewWindow -PassThru `
-    -RedirectStandardOutput $said -RedirectStandardError "$said.err"
-for ($i = 0; $i -lt 120 -and -not $edge.HasExited; $i++) {
-    if ((Get-Content $said -ErrorAction SilentlyContinue) -contains 'ready') { break }
-    Start-Sleep -Milliseconds 500
+Write-Output "`n[7] Chrome and Edge open on their own folders and answer (and stay open for [9])"
+foreach ($kind in 'chrome', 'edge') {
+    $said = "$env:USERPROFILE\$kind.txt"
+    $browser = Start-Process "$base\node\node.exe" "`"$PSScriptRoot\browser.mjs`" `"$base`" $kind" -WorkingDirectory $env:USERPROFILE -NoNewWindow -PassThru `
+        -RedirectStandardOutput $said -RedirectStandardError "$said.err"
+    for ($i = 0; $i -lt 120 -and -not $browser.HasExited; $i++) {
+        if ((Get-Content $said -ErrorAction SilentlyContinue) -contains 'ready') { break }
+        Start-Sleep -Milliseconds 500
+    }
+    $seen = @(Get-Content $said -ErrorAction SilentlyContinue)
+    $seen | Where-Object { $_ -ne 'ready' } | ForEach-Object { Write-Output $_ }
+    Check "$kind answers" ($seen -contains 'ready') "$(Get-Content "$said.err" -ErrorAction SilentlyContinue)"
+    Check "$kind opens no debugging port" ("$seen".Contains('debugging port: none')) "$seen"
 }
-$seen = @(Get-Content $said -ErrorAction SilentlyContinue)
-$seen | Where-Object { $_ -ne 'ready' } | ForEach-Object { Write-Output $_ }
-Check 'Edge answers' ($seen -contains 'ready') "$(Get-Content "$said.err" -ErrorAction SilentlyContinue)"
-Check 'Edge opens no debugging port' ("$seen".Contains('debugging port: none')) "$seen"
 
 Write-Output "`n[8] the app looks after its icons"
 Check 'it added one to the Start menu' (Test-Path -LiteralPath $startIcon) $startIcon
@@ -255,6 +257,7 @@ Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Rec
 Check 'the icons are gone' (-not (Test-Path -LiteralPath "$desktop\매장 대시보드 2.lnk") -and -not (Test-Path -LiteralPath $startIcon)) "$(Get-ChildItem $desktop -Name)"
 Check 'the icon that is not ours stays' (Test-Path -LiteralPath $icon) "$(Get-ChildItem $desktop -Name)"
 Check 'the dashboard is off' (-not (Get-Node)) ''
+Check 'its browser windows are closed' (-not (Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'chrome.exe', 'msedge.exe' -and "$($_.CommandLine)".Contains("$base\data") })) ''
 Check 'the shop folder stays' (Test-Shop) $shop
 
 Write-Output "`n$(if ($failures) { "$failures FAILED" } else { 'all passed' })"

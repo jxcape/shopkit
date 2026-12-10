@@ -29,7 +29,6 @@ export function paths(env = process.env) {
     data,
     serverFile: path.join(data, 'server.json'),
     linkFile: path.join(data, 'cafe24.json'),
-    browserDir: path.join(data, 'browser'),
     shop: path.resolve(env.SHOP_DIR || path.join(home, '매장')),
   };
 }

@@ -10,8 +10,8 @@ Set-Location $env:USERPROFILE
 
 try {
     Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" } | Stop-Process -Force
-    # The Edge window opened for Cafe24 keeps its folder under data in use.
-    Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object { "$($_.CommandLine)".Contains("$base\data") } |
+    # The browser window opened for Cafe24 keeps its folder under data in use.
+    Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'chrome.exe', 'msedge.exe', 'whale.exe', 'brave.exe' -and "$($_.CommandLine)".Contains("$base\data") } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     # Only icons that open this folder: the same name may be someone else's.
     $explorer = New-Object -ComObject Shell.Application

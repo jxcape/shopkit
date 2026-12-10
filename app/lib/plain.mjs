@@ -1,12 +1,13 @@
 // 아무것도 붙이지 않은 보통 브라우저 창. 사람이 로그인하고 닫는다. 앱은 창이 닫혔는지만 본다.
 import { execFile, spawn } from 'node:child_process';
 import path from 'node:path';
+import { POWERSHELL } from './browser.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* 우리 자리(profile)로 켜진 브라우저의 본체 프로세스를 1초마다 찾아 "open 1234"처럼 알린다.
    open 창이 있다, hidden 창은 없는데 뒤에서 돈다, none 꺼졌다. 이 앱이 꺼지면 같이 끝난다.
-   엣지는 켜지면서 스스로 다시 켜지기도 해서, 처음 띄운 프로세스만 보아서는 알 수 없다 */
+   켜지면서 스스로 다시 켜지는 브라우저도 있어서(엣지), 처음 띄운 프로세스만 보아서는 알 수 없다 */
 const WATCH = `
 $ErrorActionPreference = 'SilentlyContinue'
 $last = ''
@@ -20,8 +21,7 @@ while (Get-Process -Id $env:SHOPKIT_WATCHER) {
 
 function watch(exe, profile, tell) {
   if (process.platform === 'win32') {
-    const p = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WATCH, 'utf16le').toString('base64')],
+    const p = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WATCH, 'utf16le').toString('base64')],
       { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, SHOPKIT_WATCHER: String(process.pid), SHOPKIT_EXE: path.basename(exe), SHOPKIT_PROFILE: profile } });
     let buf = '';
     p.stdout.setEncoding('utf8').on('data', (c) => { const lines = (buf + c).split(/\r?\n/); buf = lines.pop(); for (const l of lines) if (l.trim()) tell(l.trim()); });
