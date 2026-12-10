@@ -55,7 +55,10 @@ export function readSnapshots(shop) {
     const sig = `${f.mtime}:${f.size}`;
     let hit = cache.get(f.file);
     if (!hit || hit.sig !== sig) {
-      try { hit = { sig, stock: readStock(f.file) }; } catch (e) {
+      try {
+        const stock = readStock(f.file);
+        hit = { sig, stock: [...stock.rows.keys()].some((k) => !stock.bad.has(k)) ? stock : null };
+      } catch (e) {
         if (!(e instanceof StockError)) throw e;
         hit = { sig, stock: null };
       }

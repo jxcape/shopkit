@@ -1,0 +1,73 @@
+/* 위의 상태 줄과, 서버가 알려 주는 것(바뀐 자료, 끝난 일, 꺼짐) */
+'use strict';
+let STATUS_NOW = null;
+
+async function act(url) {
+  try { const r = await api('POST', url, {}); if (r && r.claude) setStatus(r); } catch (e) { toast(e.message, true); }
+}
+const dotPill = (text, ok) => el('span', { class: 'st' + (ok ? ' ok' : '') }, el('i', null), text);
+const stBtn = (text, fn, cls) => el('button', { type: 'button', class: 'btn' + (cls ? ' ' + cls : ''), onclick: fn }, text);
+function lastText(last) {
+  if (!last) return '아직 가져온 적 없음';
+  const d = new Date(last.at), p = (n) => String(n).padStart(2, '0');
+  const sameDay = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` === last.date;
+  return `${DATE_KO(last.date)}${sameDay ? ` ${d.getHours() < 12 ? '오전' : '오후'} ${d.getHours() % 12 || 12}:${p(d.getMinutes())}` : ''}에 가져옴`;
+}
+function setStatus(st) {
+  const before = STATUS_NOW;
+  STATUS_NOW = st;
+  const c = st.claude, f = st.cafe24, working = Boolean(st.job);
+  const claude = c === 'in' ? dotPill('Claude 연결됨', true)
+    : c === 'checking' ? dotPill('Claude 확인 중')
+      : c === 'signing' ? dotPill('Claude 로그인 기다리는 중')
+        : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
+          : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
+            : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
+  const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), 'on');
+  if (cafe.tagName === 'BUTTON') cafe.disabled = working;
+  $('#status').replaceChildren(claude, cafe, el('span', { class: 'st last' }, lastText(st.last)),
+    el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
+    el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
+
+  const job = $('#job');
+  let text = null, stop = null;
+  if (st.job) {
+    text = st.job.phase === 'login' ? '열린 창에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
+      : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.` : '창을 여는 중이에요.';
+    stop = () => act('/api/cafe24/cancel');
+  } else if (c === 'signing') {
+    text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
+    stop = () => act('/api/claude/cancel');
+  }
+  job.hidden = !text;
+  if (text) job.replaceChildren(el('span', null, text), stBtn('그만두기', stop));
+  if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
+  if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
+  Chat.onStatus(st);
+}
+
+function turnOffScreen(text) { $('#off-text').textContent = text; $('#off').hidden = false; }
+async function turnOff() {
+  try { await api('POST', '/api/quit', {}); } catch (e) { /* 이미 꺼졌다 */ }
+  turnOffScreen('대시보드를 껐어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.');
+}
+
+(function connect() {
+  const live = new EventSource('/api/live');
+  let bye = false, lost = null;
+  const gone = () => { if (!bye) turnOffScreen('대시보드가 꺼져 있어요. 바탕화면의 매장 대시보드 아이콘을 눌러 다시 켜 주세요.'); };
+  live.addEventListener('status', (ev) => { setStatus(JSON.parse(ev.data)); });
+  live.addEventListener('data', () => { reload().catch(() => {}); });
+  live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); toast(d.s, d.bad, undefined, 7000); });
+  live.addEventListener('bye', () => { bye = true; live.close(); turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.'); });
+  live.addEventListener('open', () => {
+    if (lost) { clearTimeout(lost); lost = null; reload().catch(() => {}); Chat.resume(); }
+    if (!bye) $('#off').hidden = true;
+  });
+  live.addEventListener('error', () => {
+    if (bye) return;
+    if (live.readyState === EventSource.CLOSED) return gone();
+    lost = lost || setTimeout(gone, 8000);
+  });
+  window.addEventListener('focus', () => { reload().catch(() => {}); });
+})();

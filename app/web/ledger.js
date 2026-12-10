@@ -100,8 +100,9 @@
       if (left <= 0 && made > 0) status = 'soldout';
       else if (!known) status = 'unknown';
       else if (rate4 === 0 || weeksLeft > seasonWeeks) status = 'stale';
-      else if (reorderWeeks != null && weeksLeft <= reorderWeeks) status = 'urgent';
-      else if (reorderWeeks != null && weeksLeft <= reorderWeeks * 2) status = 'thin';
+      else if (reorderWeeks == null) status = 'unknown'; // 리오더가 며칠 걸리는지 모르면 넉넉한지 말할 수 없다
+      else if (weeksLeft <= reorderWeeks) status = 'urgent';
+      else if (weeksLeft <= reorderWeeks * 2) status = 'thin';
       else status = 'ok';
       const netSales = totals[T_SALE] - totals[T_REFUND];
       const price = toInt(o.price), cost = toInt(o.cost);

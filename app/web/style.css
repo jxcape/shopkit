@@ -1,4 +1,4 @@
-/* 재고 장부 2판. 강조색은 파랑 하나, 알림은 빨강, 안내는 노랑. 숫자는 크게, 라벨은 작게. */
+/* 대시보드의 모양. 강조색은 파랑 하나, 알림은 빨강, 안내는 노랑. 숫자는 크게, 라벨은 작게. */
 :root {
   color-scheme: light;
   --bg: #f7f7f5;
@@ -50,15 +50,6 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .tabs { display: flex; padding: 0 8px; }
 .tabs a { flex: 1; text-align: center; padding: 10px 4px; text-decoration: none; color: var(--ink-2); font-weight: 600; font-size: 14px; border-bottom: 2px solid transparent; }
 .tabs a[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-.link-btn { background: none; border: 0; padding: 0 2px; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-weight: 600; font-size: 13px; }
-.static-tools { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.static-tools[hidden] { display: none; }
-.try-line { background: #fff8e6; color: var(--ink); font-size: 13.5px; padding: 10px 14px; border: 1px solid #f1d18a; border-radius: var(--r); line-height: 1.5; }
-.try-link { font-size: 13.5px; color: var(--ink-2); padding: 0 2px; }
-.try-link[hidden] { display: none; }
-.try-line[hidden] { display: none; }
-.try-line .link-btn { font-size: 13.5px; }
-.rec-type.zero { color: var(--ink-2); }
 .count-line input[type="date"] { min-height: 30px; padding: 3px 7px; font-size: 13px; border-radius: 6px; width: 150px; }
 .sheet .actions { margin-top: 14px; }
 /* 상품 사진. 없거나 못 읽으면 빈 회색 칸 */
@@ -74,7 +65,6 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .mtable th.rowh .thumb { margin-right: 6px; }
 .f-item { display: flex; align-items: flex-end; gap: 8px; }
 .f-item label { flex: 1; min-width: 0; }
-.try-line .thumb { margin-right: 4px; }
 td .opt-wrap { display: inline-flex; align-items: center; gap: 0; }
 
 main { max-width: 1180px; margin: 0 auto; padding: 14px 16px 60px; }
@@ -211,6 +201,7 @@ td.left-col { font-weight: 700; font-size: 14px; }
 .mcell.thin { background: #fab219; color: #141413; }
 .mcell.ok { background: #fff; color: #141413; border-color: var(--line-2); }
 .mcell.stale { background: #e3e2dc; color: #55544f; }
+.mcell.unknown { background: #f3f3f0; color: #55544f; }
 .mcell.dot::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: #141413; box-shadow: 0 0 0 2px #fff; }
 .mcell.empty { background: transparent; border: 0; color: var(--muted); cursor: default; }
 .mlegend { display: flex; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--ink-2); margin-top: 12px; flex-wrap: wrap; }
@@ -220,6 +211,7 @@ td.left-col { font-weight: 700; font-size: 14px; }
 .mlegend .sw.urgent { background: #d03b3b; border-color: #d03b3b; }
 .mlegend .sw.thin { background: #fab219; border-color: #fab219; }
 .mlegend .sw.ok { background: #fff; }
+.mlegend .sw.unknown { background: #f3f3f0; }
 .mlegend .sw.stale { background: #e3e2dc; border-color: #e3e2dc; }
 .mlegend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #141413; }
 /* 상태 알약 (표·카드·상세) */
@@ -229,6 +221,7 @@ td.left-col { font-weight: 700; font-size: 14px; }
 .pill.urgent { background: #fbeeec; color: #b32626; border-color: #efc9c4; }
 .pill.thin { background: #fff4d6; color: #8a5a00; border-color: #f1d18a; }
 .pill.ok { background: #fff; color: #55544f; border-color: var(--line-2); }
+.pill.unknown { background: #fff; color: #8a8984; border-color: var(--line); }
 .pill.stale { background: #ecebe6; color: #6b6a64; border-color: #d9d8d0; }
 td .pill { vertical-align: middle; }
 
@@ -258,7 +251,7 @@ td .pill { vertical-align: middle; }
 .rows { display: flex; flex-direction: column; gap: 12px; }
 /* 세 줄 한 묶음: 이름 + 큰 숫자 / 막대 14px / 작은 글 한 줄 */
 .brow2 { display: grid; gap: 5px; }
-.brow2 .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.brow2 .bhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .brow2 .name { font-weight: 600; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .brow2 .big { font-size: 17px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .brow2 .small { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -368,7 +361,7 @@ td .pill { vertical-align: middle; }
   .add-form { grid-template-columns: 2fr 1fr 0.8fr 1.1fr 80px 150px 1.4fr auto; align-items: end; }
   .f-item, .f-btn { grid-column: auto; }
   .f-help { grid-column: 1 / -1; }
-  .rec { grid-template-columns: 110px 1.2fr 120px 2fr auto; grid-template-areas: "date opt type memo del"; align-items: center; }
+  .rec { grid-template-columns: 110px 1.2fr 120px 2fr 44px; grid-template-areas: "date opt type memo del"; align-items: center; }
   .cards { grid-template-columns: repeat(2, 1fr); }
   .cards .ghead { grid-column: 1 / -1; }
 }
