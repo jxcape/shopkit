@@ -14,10 +14,10 @@
 
 | 자리 | 무엇 |
 |---|---|
-| `%LOCALAPPDATA%\shopkit` | 프로그램. 지우고 다시 깔아도 된다 |
-| `%LOCALAPPDATA%\shopkit\node\node.exe` | 같이 넣어 둔 Node. PC에 따로 설치하지 않는다 |
-| `%LOCALAPPDATA%\shopkit\app` | 서버와 화면 |
-| `%LOCALAPPDATA%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리 |
+| `%USERPROFILE%\shopkit` | 프로그램. 지우고 다시 깔아도 된다. AppData에 두면 Claude 앱 안에서 깔 때 앱 전용 폴더로 숨어서 여기에 둔다 |
+| `%USERPROFILE%\shopkit\node\node.exe` | 같이 넣어 둔 Node. PC에 따로 설치하지 않는다 |
+| `%USERPROFILE%\shopkit\app` | 서버와 화면 |
+| `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리 |
 | `%USERPROFILE%\매장` | 가게 자료. 프로그램이 지우거나 덮어쓰지 않는다 |
 
 개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다.
@@ -28,7 +28,7 @@
 - `data/server.json`에 `{port, token, pid, version}`을 쓴다. 주소는 `http://127.0.0.1:<port>/`이고 첫 열기에 token을 넘긴다.
 - `GET /api/health`는 token 없이 `{ok:true, version}`을 준다.
 - Claude Code는 공식 설치본을 고치지 않고 쓴다. 자리는 `%USERPROFILE%\.local\bin\claude.exe`, 없으면 PATH, 시험할 때는 `SHOPKIT_CLAUDE`.
-- 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`와 `app/`(node_modules 포함)이 들어 있다. Claude Code 실행 파일은 넣지 않는다.
+- 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`, `app/`(node_modules 포함), `windows/`(켜기와 지우기)가 들어 있다. Claude Code 실행 파일은 넣지 않는다.
 
 ## 안전
 

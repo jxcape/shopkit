@@ -19,8 +19,8 @@ export function scrubEnv(env = process.env) {
 
 export function paths(env = process.env) {
   const home = os.homedir();
-  const base = process.platform === 'win32'
-    ? (env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'))
+  // 윈도우에서 AppData에 두면 Claude 앱 안에서 설치할 때 앱 전용 폴더로 숨는다
+  const base = process.platform === 'win32' ? home
     : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, '.local', 'share');
   const root = path.resolve(env.SHOPKIT_HOME || path.join(base, 'shopkit'));
   const data = path.join(root, 'data');
