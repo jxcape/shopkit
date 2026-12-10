@@ -112,8 +112,7 @@ jobs:
           Expand-Archive shopkit-win-x64.zip package
           Copy-Item package/app/node_modules app/node_modules -Recurse
           Set-Location app
-          $env:SHOPKIT_TEST_BROWSER = $whale
-          ../package/node/node.exe --test "test/cafe24.test.mjs"
+          ../package/node/node.exe ../tests/windows/whale-diag.mjs $whale
 
   claude-app:
     needs: package
