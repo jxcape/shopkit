@@ -1,0 +1,17 @@
+{
+  "cleanupPeriodDays": 3650,
+  "permissions": {
+    "defaultMode": "default",
+    "deny": [
+      "Bash",
+      "PowerShell",
+      "WebFetch",
+      "WebSearch",
+      "NotebookEdit",
+      "Agent",
+      "Edit(.claude/**)",
+      "Edit(받은파일/**)",
+      "Edit(장부/**)"
+    ]
+  }
+}
