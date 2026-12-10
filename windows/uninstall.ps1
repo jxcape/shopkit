@@ -1,11 +1,10 @@
-﻿# Removes the dashboard: this folder, what it keeps in data (the Cafe24 login too) and the desktop icon.
+﻿# Removes the dashboard: this folder, what it keeps in data (the Cafe24 login too) and its icons on the desktop and in the Start menu.
 # The shop's own files in %USERPROFILE%\매장 stay.
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
 
 $base = Split-Path $PSScriptRoot
-$icon = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '매장 대시보드.lnk'
 $parts = 'node', 'app', 'windows', 'data', '.new', '.old', '.download.zip' | ForEach-Object { "$base\$_" }
 Set-Location $env:USERPROFILE
 
@@ -14,7 +13,12 @@ try {
     # The Edge window opened for Cafe24 keeps its folder under data in use.
     Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object { "$($_.CommandLine)".Contains("$base\data") } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $icon) { Remove-Item -LiteralPath $icon }
+    # Only icons that open this folder: the same name may be someone else's.
+    $explorer = New-Object -ComObject Shell.Application
+    $opens = [regex]::Escape("$base\windows\start.js")
+    'DesktopDirectory', 'Programs' | ForEach-Object { [Environment]::GetFolderPath($_) } | Where-Object { $_ } |
+        ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '매장 대시보드*.lnk' } |
+        Where-Object { $explorer.NameSpace($_.DirectoryName).ParseName($_.Name).GetLink.Arguments -match $opens } | Remove-Item -Force
 
     for ($i = 0; ; $i++) {
         try {

@@ -57,6 +57,32 @@ function Open-Icon {
     Start-Sleep -Seconds 3
     Get-Health
 }
+# The app makes the icons a moment after it starts.
+function Wait-Icon([int]$seconds = 20) {
+    for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 500) {
+        if ((Get-Content "$base\data\icon.json" -Raw -ErrorAction SilentlyContinue) -match '"start"') { return }
+    }
+}
+function Restart-App {
+    Get-Node | Stop-Process -Force
+    Remove-Item "$base\data\server.json" -ErrorAction SilentlyContinue
+    Start-Process "$env:SystemRoot\System32\wscript.exe" "//nologo //E:JScript `"$base\windows\start.js`""
+    [void](Get-Health)
+    Wait-Icon
+    Start-Sleep -Seconds 3
+}
+function Get-Link([string]$file) {
+    (New-Object -ComObject Shell.Application).NameSpace([string](Split-Path $file)).ParseName([string](Split-Path $file -Leaf)).GetLink
+}
+function Get-LinkText([string]$file) { $link = Get-Link $file; "$($link.Path) $($link.Arguments)" }
+# Presses a button on the screen: the same request the page sends.
+function Send-Request([string]$path) {
+    $state = Get-Health
+    $origin = "http://127.0.0.1:$($state.port)"
+    $answer = "$env:USERPROFILE\answer.json"
+    curl.exe -s -X POST -o $answer -H "Cookie: shopkit_$($state.port)=$($state.token)" -H "Origin: $origin" -H 'X-Shopkit: 1' -d '{}' "$origin$path"
+    Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
+}
 function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
 function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
 
@@ -90,6 +116,7 @@ $desktop = Join-Path $env:USERPROFILE 'OneDrive\바탕 화면'
 New-Item -ItemType Directory -Force $desktop | Out-Null
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' Desktop '%USERPROFILE%\OneDrive\바탕 화면'
 $icon = "$desktop\매장 대시보드.lnk"
+$startIcon = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\매장 대시보드.lnk"
 
 New-Item -ItemType Directory -Force $shop | Out-Null
 [IO.File]::WriteAllText("$shop\재고.txt", '지우면 안 되는 자료')
@@ -127,6 +154,7 @@ Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line asks for a press on the icon' ($run.Last -eq $press) $run.Last
 Check 'the first package is in place' ((Get-Marker) -eq 'one') (Get-Marker)
 Check 'nothing is left running' (-not (Get-Node)) "node $((Get-Node).Id)"
+Check 'the app has not looked after the icons yet' (-not (Test-Path "$base\data\icon.json")) ''
 $claude = "$env:USERPROFILE\.local\bin\claude.exe"
 $version = if (Test-Path $claude) { & $claude --version }
 Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
@@ -134,7 +162,7 @@ Write-Output "        claude --version: $version"
 
 Write-Output "`n[3] the icon"
 Check "it is on the desktop: $icon" (Test-Path -LiteralPath $icon) (Get-ChildItem $desktop)
-$link = (New-Object -ComObject Shell.Application).NameSpace([string]$desktop).ParseName([string](Split-Path $icon -Leaf)).GetLink
+$link = Get-Link $icon
 Write-Output "        $($link.Path) $($link.Arguments)"
 Check 'it runs wscript.exe' ($link.Path -eq "$env:SystemRoot\System32\wscript.exe") $link.Path
 $target = [regex]::Match($link.Arguments, '"([^"]+)"').Groups[1].Value
@@ -176,7 +204,7 @@ Check 'the older package is back' ((Get-Marker) -eq 'two') (Get-Marker)
 Check 'a press starts the older one' (Open-Icon) 'no answer'
 Check 'the shop folder is untouched' (Test-Shop) $shop
 
-Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [8])"
+Write-Output "`n[7] Edge opens on its own folder and answers (and stays open for [9])"
 $said = "$env:USERPROFILE\edge.txt"
 $edge = Start-Process "$base\node\node.exe" "`"$PSScriptRoot\edge.mjs`" `"$base\data\edge-ci`"" -WorkingDirectory $env:USERPROFILE -NoNewWindow -PassThru `
     -RedirectStandardOutput $said -RedirectStandardError "$said.err"
@@ -189,12 +217,43 @@ $seen | Where-Object { $_ -ne 'ready' } | ForEach-Object { Write-Output $_ }
 Check 'Edge answers' ($seen -contains 'ready') "$(Get-Content "$said.err" -ErrorAction SilentlyContinue)"
 Check 'Edge opens no debugging port' ("$seen".Contains('debugging port: none')) "$seen"
 
-Write-Output "`n[8] removes"
+Write-Output "`n[8] the app looks after its icons"
+Check 'it added one to the Start menu' (Test-Path -LiteralPath $startIcon) $startIcon
+Check 'which opens the dashboard too' ((Get-LinkText $startIcon).Contains("$base\windows\start.js")) (Get-LinkText $startIcon)
+$said = Get-Content "$base\data\icon.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+Check 'it knows the desktop the owner sees' ($said.desktop -eq $icon) $said.desktop
+Remove-Item -LiteralPath $icon, $startIcon
+Restart-App
+Check 'icons the owner removed stay away' (-not (Test-Path -LiteralPath $icon) -and -not (Test-Path -LiteralPath $startIcon)) ''
+$said = Send-Request '/api/icon/again'
+Check 'the button brings them back' ((Test-Path -LiteralPath $icon) -and (Test-Path -LiteralPath $startIcon)) "$said"
+Check 'and tells where they are' ("$($said.text)".StartsWith("바탕화면에 '매장 대시보드'를 다시 만들었어요.")) "$said"
+Write-Output "        $($said.text)"
+$explorerSettings = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+[void](New-Item $explorerSettings -Force)
+Set-ItemProperty $explorerSettings HideIcons 1 -Type DWord
+$said = Send-Request '/api/icon/again'
+Check 'it notices a desktop that hides its icons' ("$($said.text)".Contains('아이콘을 숨겨 두었어요')) "$said"
+Set-ItemProperty $explorerSettings HideIcons 0 -Type DWord
+Check 'the line about the icon shows until it is closed' ((Send-Request '/api/icon/seen').icon -eq $false) ''
+Remove-Item -LiteralPath $icon, $startIcon, "$base\data\icon.json"
+Restart-App
+Check 'an app that never made them makes them' ((Test-Path -LiteralPath $icon) -and (Test-Path -LiteralPath $startIcon)) "$(Get-ChildItem $desktop -Name)"
+$other = Get-Link $icon
+$other.Path = "$env:SystemRoot\notepad.exe"
+$other.Arguments = ''
+$other.Save($icon)
+$said = Send-Request '/api/icon/again'
+Check 'an icon of the same name that opens something else is kept' ((Get-LinkText $icon) -like '*notepad.exe*') (Get-LinkText $icon)
+Check 'and ours goes beside it' ((Get-LinkText "$desktop\매장 대시보드 2.lnk").Contains("$base\windows\start.js") -and "$($said.text)".Contains('매장 대시보드 2')) "$said"
+
+Write-Output "`n[9] removes"
 $run = Invoke-Line "& '$base\windows\uninstall.ps1'" ''
 Check 'exit code is 0' ($run.Code -eq 0) $run.Code
 Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
 Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Recurse -Force -Name -ErrorAction SilentlyContinue | Select-Object -First 5)"
-Check 'the icon is gone' (-not (Test-Path -LiteralPath $icon)) $icon
+Check 'the icons are gone' (-not (Test-Path -LiteralPath "$desktop\매장 대시보드 2.lnk") -and -not (Test-Path -LiteralPath $startIcon)) "$(Get-ChildItem $desktop -Name)"
+Check 'the icon that is not ours stays' (Test-Path -LiteralPath $icon) "$(Get-ChildItem $desktop -Name)"
 Check 'the dashboard is off' (-not (Get-Node)) ''
 Check 'the shop folder stays' (Test-Shop) $shop
 

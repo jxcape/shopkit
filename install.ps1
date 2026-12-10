@@ -1,4 +1,4 @@
-# Installs the shopkit dashboard for the current user: the program in %USERPROFILE%\shopkit and one icon on the desktop.
+# Installs the shopkit dashboard for the current user: the program in %USERPROFILE%\shopkit, its icon on the desktop and in the Start menu.
 # Downloads the latest release of github.com/jxcape/shopkit and, if it is missing, Claude Code with its official installer.
 # Uses no administrator rights and changes no system settings. Running it again updates; the shop's own files stay as they are.
 # To remove: run windows\uninstall.ps1 in that folder.
@@ -11,7 +11,6 @@ $shopkit = {
 
     # What the owner reads. Korean as \uXXXX, because PowerShell 5.1 garbles it in a file without a BOM.
     $say = @{
-        name    = '\uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC'                                  # Shop dashboard
         begin   = '\uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC124\uCE58\uD569\uB2C8\uB2E4. \uBA87 \uBD84 \uAC78\uB9BD\uB2C8\uB2E4.'          # Installing. Takes a few minutes.
         get     = '1/3 \uD30C\uC77C\uC744 \uB0B4\uB824\uBC1B\uC2B5\uB2C8\uB2E4.'                           # 1/3 Downloading.
         claude  = '2/3 Claude Code\uB97C \uC124\uCE58\uD569\uB2C8\uB2E4.'                     # 2/3 Installing Claude Code.
@@ -37,7 +36,6 @@ $shopkit = {
     $from = if ($env:SHOPKIT_ZIP) { $env:SHOPKIT_ZIP } else { 'https://github.com/jxcape/shopkit/releases/latest/download/shopkit-win-x64.zip' }
     $data, $new, $old, $zip = "$base\data", "$base\.new", "$base\.old", "$base\.download.zip"
     $parts = 'node', 'app', 'windows'
-    $icon = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) "$($say.name).lnk"
 
     function Clear-Path([string[]]$paths) {
         $paths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force }
@@ -84,20 +82,9 @@ $shopkit = {
         & $shell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' > "$data\logs\claude-install.log" 2>&1
     }
 
-    # WScript.Shell cannot store names outside the code page of the PC, so the Windows shell writes the link.
-    function New-Icon {
-        [IO.File]::WriteAllBytes($icon, (New-Object byte[] 0))
-        $folder = (New-Object -ComObject Shell.Application).NameSpace([string](Split-Path $icon))
-        $link = $folder.ParseName([string](Split-Path $icon -Leaf)).GetLink
-        $link.Path = "$env:SystemRoot\System32\wscript.exe"
-        $link.Arguments = "//nologo //E:JScript `"$base\windows\start.js`""
-        $link.WorkingDirectory = $base
-        $link.SetIconLocation("$base\windows\shopkit.ico", 0)
-        $link.Save($icon)
-    }
-
     $had = $false        # is there a copy to go back to
     $swapped = $null     # the parts already replaced
+    $icon = $null
     try {
         $why = $say.noOs
         if (-not [Environment]::Is64BitOperatingSystem) { throw 'This Windows is not 64-bit.' }
@@ -125,7 +112,7 @@ $shopkit = {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $new)
         Clear-Path $zip
-        foreach ($file in 'node\node.exe', 'app\server.mjs', 'windows\start.js') {
+        foreach ($file in 'node\node.exe', 'app\server.mjs', 'windows\start.js', 'windows\icon.js') {
             if (-not (Test-Path -LiteralPath "$new\$file")) { throw "The package has no $file." }
         }
         if ("$(& "$new\node\node.exe" --version)" -notmatch '^v\d') { throw 'node.exe does not run.' }
@@ -150,7 +137,9 @@ $shopkit = {
         }
 
         $why = $say.noIcon
-        New-Icon
+        $made = & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\icon.js" desktop | ConvertFrom-Json
+        $icon = $made.desktop
+        if (-not $icon) { throw "icon.js: $($made.error)" }
 
         # Explorer opens the icon as if it had been pressed, so the dashboard does not end with this script or the Claude app.
         $why = $say.noStart
@@ -177,7 +166,7 @@ $shopkit = {
                 Stop-App
                 Clear-Path @($swapped | ForEach-Object { "$base\$_" })
                 foreach ($part in $parts) { Move-Part "$old\$part" "$base\$part" }
-                if ($had) { Start-Process explorer.exe "`"$icon`"" } else { Clear-Path $icon }
+                if ($icon) { if ($had) { Start-Process explorer.exe "`"$icon`"" } else { Clear-Path $icon } }
             }
             Clear-Path $new, $old, $zip
         } catch { }

@@ -70,6 +70,7 @@ async function main() {
   const { Cafe24 } = await import('./lib/cafe24.mjs');
   const { Office } = await import('./lib/office.mjs');
   const { Chat } = await import('./lib/chat.mjs');
+  const { Icon } = await import('./lib/icon.mjs');
   fs.mkdirSync(P.data, { recursive: true });
   keepLog();
   ensureShop(P.shop);
@@ -88,6 +89,7 @@ async function main() {
     onChange: () => { if (cafe24.mall === mall) tellStatus(); else { mall = cafe24.mall; tellData(); } }, // 쇼핑몰이 바뀌면 화면의 숫자도 바뀐다
   });
   mall = cafe24.mall;
+  const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
   const office = new Office({ shop, cafe24, onChange: () => tellData() });
   const chat = new Chat({
     shop,
@@ -97,7 +99,7 @@ async function main() {
   });
 
   function status() {
-    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page, from: cafe24.job.from, to: cafe24.job.to }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done) };
+    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page, from: cafe24.job.from, to: cafe24.job.to }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -162,6 +164,9 @@ async function main() {
     'POST /api/records/restore': ({ body }) => changed(office.restore(body)),
     'POST /api/count': ({ body }) => changed(office.count(body)),
 
+    'POST /api/icon/again': () => icon.again(),
+    'POST /api/icon/seen': () => { icon.seen(); return status(); },
+
     'GET /api/chats': async () => ({ chats: await chat.list() }),
     'GET /api/chats/one': async ({ url }) => ({ messages: await chat.history(url.searchParams.get('id') ?? '') }),
     'POST /api/chat': ({ body }) => { const t = chat.send(body.text, body.session ?? null); tellStatus(); return { turn: t.id }; },
@@ -195,7 +200,7 @@ async function main() {
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
   claude.check();
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
-  if (wantOpen) openPage(me);
+  if (wantOpen) { openPage(me); icon.start(); } // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다
 }
 
 main().catch((e) => { console.error('켜지 못했습니다:', e?.stack || e); process.exit(1); });

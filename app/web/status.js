@@ -53,7 +53,22 @@ function setStatus(st) {
   if (text) job.replaceChildren(el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop)));
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
+  showIconHint(st.icon === true);
   Chat.onStatus(st);
+}
+
+/* 설치한 뒤 한 번: 다음부터 어떻게 여는지 */
+function showIconHint(on) {
+  const box = $('#icon-hint');
+  if (on !== box.hidden) return; // 이미 그대로다
+  box.hidden = !on;
+  if (!on) return;
+  const text = el('span', null, '다음부터는 바탕화면의 이 아이콘을 누르면 열려요');
+  const lost = stBtn('아이콘이 안 보여요', async () => {
+    lost.disabled = true;
+    try { text.textContent = (await api('POST', '/api/icon/again', {})).text; lost.remove(); } catch (e) { toast(e.message, true); lost.disabled = false; }
+  }, 'ghost');
+  box.replaceChildren(el('img', { src: 'icon.png', alt: '매장 대시보드', width: 36, height: 36 }), text, el('span', { class: 'btns' }, lost, stBtn('알겠어요', () => act('/api/icon/seen'))));
 }
 
 function turnOffScreen(text) { $('#off-text').textContent = text; $('#off').hidden = false; }
