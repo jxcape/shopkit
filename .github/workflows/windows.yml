@@ -112,8 +112,20 @@ jobs:
           Expand-Archive shopkit-win-x64.zip package
           Copy-Item package/app/node_modules app/node_modules -Recurse
           Set-Location app
-          $env:SHOPKIT_TEST_BROWSER = $whale
-          ../package/node/node.exe --test "test/cafe24.test.mjs"
+          '== as administrator'
+          ../package/node/node.exe ../tests/windows/whale-diag.mjs $whale "$PWD"
+          '== as an ordinary user'
+          $password = ConvertTo-SecureString "Aa1!$([guid]::NewGuid())" -AsPlainText -Force
+          New-LocalUser -Name owner -Password $password | Out-Null
+          Add-LocalGroupMember -Group Users -Member owner
+          New-Item -ItemType Directory -Force C:\whale-test | Out-Null
+          Copy-Item ../package/node/node.exe, ../tests/windows/whale-diag.mjs C:\whale-test
+          Copy-Item . C:\whale-test\app -Recurse
+          icacls C:\whale-test /grant '*S-1-5-32-545:(OI)(CI)F' /T /Q | Out-Null
+          $command = "& C:\whale-test\node.exe C:\whale-test\whale-diag.mjs '$whale' C:\whale-test\app *> C:\whale-test\log.txt; Set-Location C:\whale-test\app; `$env:SHOPKIT_TEST_BROWSER = '$whale'; & C:\whale-test\node.exe --test test/cafe24.test.mjs *>> C:\whale-test\log.txt"
+          $process = Start-Process pwsh -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))) -Credential ([pscredential]::new('owner', $password)) -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\whale-test -PassThru
+          [void]$process.WaitForExit(9 * 60 * 1000)
+          Get-Content C:\whale-test\log.txt
 
   claude-app:
     needs: package
