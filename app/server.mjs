@@ -9,7 +9,7 @@ import { Say, createServer, stream } from './lib/http.mjs';
 
 scrubEnv();
 const P = paths();
-const PORT = 47811;
+const PORT = Number(process.env.SHOPKIT_PORT || 47811); // 시험은 0(빈 자리 아무 데나)을 준다. 켜져 있는 대시보드와 자리를 다투지 않게
 // 열린 화면이 하나도 없으면 10분 뒤에 스스로 꺼진다
 const IDLE_MS = Number(process.env.SHOPKIT_IDLE_MS) || 10 * 60 * 1000;
 

@@ -20,7 +20,7 @@
 | `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리(`browser-chrome`처럼 브라우저마다 따로, 엣지는 `browser`) |
 | `%USERPROFILE%\매장` | 가게 자료. 프로그램이 지우거나 덮어쓰지 않는다 |
 
-개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다.
+개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다. 시험은 `SHOPKIT_PORT=0`으로 늘 쓰는 자리(47811) 대신 빈 자리를 쓴다.
 
 ## 앱과 설치 쪽의 약속
 
