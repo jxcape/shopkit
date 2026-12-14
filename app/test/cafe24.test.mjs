@@ -252,7 +252,7 @@ each('보통 창을 기다리다 그만두기', async (t, b) => {
 });
 
 /* 윈도우의 PowerShell. 함께 도는 다른 시험을 멈추지 않게 기다리지 않고 부른다 */
-const ps = (script, env, timeout = 60000) => new Promise((ok, no) => execFile('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, ...env }, encoding: 'utf8', timeout, windowsHide: true }, (e, out) => (e ? no(e) : ok(out.trim()))));
+const ps = (script, env, timeout = 60000) => new Promise((ok, no) => execFile('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`], { env: { ...process.env, ...env }, encoding: 'utf8', timeout, windowsHide: true }, (e, out) => (e ? no(e) : ok(out.trim()))));
 /* 윈도우: 우리 자리로 켜진 브라우저 본체의 명령줄들 */
 async function commandLines(b, profile) {
   const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }`;
