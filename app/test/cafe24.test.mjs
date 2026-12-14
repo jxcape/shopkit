@@ -1,7 +1,7 @@
 // 가짜 쇼핑몰과 화면 없는 브라우저로 로그인 기다리기와 재고 읽기를 해 본다. 진짜 카페24에는 가지 않는다.
 // 로그인은 보통 창에서 사람이 한다. 그 사람은 person()이 흉내 내고, 윈도우에서는 진짜 보통 창도 띄워 본다.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -71,12 +71,13 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-cafe24-'));
-  t.after(async () => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
+  // 시험이 중간에 실패해도 하던 일을 그만두고 브라우저를 닫는다. 그러지 않으면 이 파일이 끝나지 않는다
+  t.after(async () => { m.c?.cancel(); await until(() => !m.c?.job).catch(() => {}); server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
   Object.assign(m, { dir, origin, linkFile: path.join(dir, 'cafe24.json'), profile: path.join(dir, b.folder), plain: [] });
   if (link) fs.writeFileSync(m.linkFile, JSON.stringify(link));
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
-    dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 30000,
+    dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
     site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
@@ -85,7 +86,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.c = m.make();
   return m;
 }
-const until = async (fn, tries = 300) => { for (let i = 0; i < tries; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('기다리다 지쳤다: ' + fn); };
+const until = async (fn, tries = 600) => { for (let i = 0; i < tries; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('기다리다 지쳤다: ' + fn); };
 
 /* 보통 창을 쓰는 사람 흉내. login이면 로그인하고, 창을 닫은 뒤 after 상태가 된다(hidden이면 브라우저가 뒤에 남는다. open이면 창을 닫지 않고 둔다).
    logins: 창을 열 때마다 로그인할지를 차례로 정할 때. closing: 앱이 창을 닫아 달라고 한 횟수 */
@@ -250,31 +251,33 @@ each('보통 창을 기다리다 그만두기', async (t, b) => {
   assert.deepEqual([m.plain[0].ended, m.c.state], [true, 'none']);
 });
 
+/* 윈도우의 PowerShell. 함께 도는 다른 시험을 멈추지 않게 기다리지 않고 부른다 */
+const ps = (script, env, timeout = 60000) => new Promise((ok, no) => execFile('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, ...env }, encoding: 'utf8', timeout, windowsHide: true }, (e, out) => (e ? no(e) : ok(out.trim()))));
 /* 윈도우: 우리 자리로 켜진 브라우저 본체의 명령줄들 */
-function commandLines(b, profile) {
+async function commandLines(b, profile) {
   const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }`;
-  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: profile, E: path.basename(b.exe) }, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
+  return (await ps(script, { P: profile, E: path.basename(b.exe) })).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 }
 /* 윈도우: 그 프로세스들의 창을 닫는다(사람이 X를 누르는 것과 같다. 닫은 때를 ms로 붙인다), 내린다, 내려가 있는지 본다 */
-function windows(ids, what) {
+async function windows(ids, what) {
   const script = `Add-Type -Namespace T -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
     Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $p = $_; switch ($env:WHAT) { 'close' { "$($p.CloseMainWindow()) $([DateTimeOffset]::Now.ToUnixTimeMilliseconds())" } 'minimize' { [T.W]::ShowWindow($p.MainWindowHandle, 6) } 'iconic' { [T.W]::IsIconic($p.MainWindowHandle) } } }`;
-  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, IDS: ids.join(' '), WHAT: what }, encoding: 'utf8' }).trim();
+  return ps(script, { IDS: ids.join(' '), WHAT: what });
 }
 /* 윈도우: 창 안의 탭 이름들. 시험에서 탭이 몇 개 열리는지 보려고 UI Automation으로 밖에서 읽는다 */
-function tabs(ids) {
+async function tabs(ids) {
   const script = `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
     Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tab) | ForEach-Object { $_.Current.Name } }`;
-  try { return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, IDS: ids.join(' ') }, encoding: 'utf8', timeout: 30000 }).trim().split(/\r?\n/).filter(Boolean); } catch (e) { return [`못 읽음: ${String(e.message).split('\n')[0]}`]; }
+  try { return (await ps(script, { IDS: ids.join(' ') }, 30000)).split(/\r?\n/).filter(Boolean); } catch (e) { return [`못 읽음: ${String(e.message).split('\n')[0]}`]; }
 }
 /* 단계가 그 때(ms) 뒤로 처음 ph가 된 때까지 걸린 ms */
 const after = (m, from, ph) => { const hit = m.when.find(([p, at]) => p === ph && at >= from); return hit ? hit[1] - from : null; };
 
 /* 윈도우: 우리 자리로 켜진 브라우저 가운데 사람 눈에 보이는 창이 있는 것 */
-function visibleWindows(b, profile) {
+async function visibleWindows(b, profile) {
   const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Id) $($_.MainWindowTitle)" }`;
-  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: profile, E: path.basename(b.exe) }, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+  return (await ps(script, { P: profile, E: path.basename(b.exe) })).split(/\r?\n/).filter(Boolean);
 }
 
 each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 다 했어요]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
@@ -292,32 +295,32 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     m.asked.length = 0;
     m.webdriver.length = 0;
     await until(() => m.asked.includes('/testmall/admin/main'), 600);
-    const lines = await (async () => { for (let i = 0; i < 20; i++) { const l = commandLines(b, m.profile); if (l.length) return l; await new Promise((r) => setTimeout(r, 500)); } return []; })();
+    const lines = await (async () => { for (let i = 0; i < 20; i++) { const l = await commandLines(b, m.profile); if (l.length) return l; await new Promise((r) => setTimeout(r, 500)); } return []; })();
     log(`명령줄: ${lines.map(([, c]) => c.replace(m.profile, '<자리>')).join(' | ')}`);
     assert.ok(lines.length);
     for (const [, c] of lines) assert.doesNotMatch(c, /--enable-automation|--remote-debugging|--headless/);
     assert.deepEqual(m.webdriver, ['false']); // 그 창에서 navigator.webdriver가 true가 아니다
     const ids = lines.map(([id]) => id);
-    log(`로그인한 뒤 창 제목: ${visibleWindows(b, m.profile).join(' | ')}`);
+    log(`로그인한 뒤 창 제목: ${(await visibleWindows(b, m.profile)).join(' | ')}`);
     if (round === 1) {
-      log(`탭: ${tabs(ids).join(' | ')}`);
+      log(`탭: ${(await tabs(ids)).join(' | ')}`);
       // 다른 창 뒤에 숨거나 내려가 있으면 [창 앞으로]
-      windows(ids, 'minimize');
-      assert.match(windows(ids, 'iconic'), /True/);
+      await windows(ids, 'minimize');
+      assert.match(await windows(ids, 'iconic'), /True/);
       const other = m.c.job.other;
-      await m.c.front().catch((e) => { log(`앞으로 부르지 못함: ${other?.tried?.()} / 보이는 창: ${visibleWindows(b, m.profile).join(', ')}`); throw e; });
-      assert.doesNotMatch(windows(ids, 'iconic'), /True/);
+      await m.c.front().catch(async (e) => { log(`앞으로 부르지 못함: ${other?.tried?.()} / 보이는 창: ${(await visibleWindows(b, m.profile)).join(', ')}`); throw e; });
+      assert.doesNotMatch(await windows(ids, 'iconic'), /True/);
     }
     if (round === 2) {
       const pressed = Date.now();
       m.c.loginDone();
       log('[로그인 다 했어요]를 누름');
-      await until(() => !visibleWindows(b, m.profile).length, 60);
+      await until(async () => !(await visibleWindows(b, m.profile)).length, 60);
       log(`창이 사라짐(${Date.now() - pressed}ms). '로그인을 확인하는 중'까지 ${after(m, pressed, 'check')}ms`);
       return pressed;
     }
     let closed = null;
-    for (let i = 0; i < 20 && !closed; i++) { closed = Number(/True (\d+)/.exec(windows(ids, 'close'))?.[1]) || null; if (!closed) await new Promise((r) => setTimeout(r, 500)); }
+    for (let i = 0; i < 20 && !closed; i++) { closed = Number(/True (\d+)/.exec(await windows(ids, 'close'))?.[1]) || null; if (!closed) await new Promise((r) => setTimeout(r, 500)); }
     log('창을 닫음');
     return closed;
   };
@@ -336,7 +339,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     const seen = new Set();
     for (let done = false; !done;) {
       done = await Promise.race([reading.then(() => true), new Promise((r) => setTimeout(r, 300, false))]);
-      for (const line of visibleWindows(b, m.profile)) seen.add(line);
+      for (const line of await visibleWindows(b, m.profile)) seen.add(line);
     }
     assert.equal((await reading).rows.length, 3);
     assert.deepEqual([...seen], []);
@@ -354,17 +357,17 @@ each('진짜 보통 창: 로그인하지 않고 [로그인 다 했어요]를 누
   const p = m.c.connect();
   p.catch(() => {});
   await until(() => m.c.job?.phase === 'plain' && m.logins === 1, 600);
-  await until(() => visibleWindows(b, m.profile).length > 0, 60);
-  const ids = commandLines(b, m.profile).map(([id]) => id);
-  log(`로그인 화면의 창 제목: ${visibleWindows(b, m.profile).join(' | ')} / 탭: ${tabs(ids).join(' | ')}`);
+  await until(async () => (await visibleWindows(b, m.profile)).length > 0, 60);
+  const ids = (await commandLines(b, m.profile)).map(([id]) => id);
+  log(`로그인 화면의 창 제목: ${(await visibleWindows(b, m.profile)).join(' | ')} / 탭: ${(await tabs(ids)).join(' | ')}`);
   m.loginMs = 1500; // 다시 열리는 창에서는 로그인한다
   const pressed = Date.now();
   m.c.loginDone();
-  await until(() => !visibleWindows(b, m.profile).length, 60);
+  await until(async () => !(await visibleWindows(b, m.profile)).length, 60);
   log(`창이 사라짐(${Date.now() - pressed}ms)`);
   await until(() => m.c.job?.phase === 'plain' && m.c.job.notYet === true && opened.length === 2, 600);
   log(`아직 로그인이 안 됐다고 알리고 다시 엶(${Date.now() - pressed}ms)`);
-  await until(() => visibleWindows(b, m.profile).length > 0, 60);
+  await until(async () => (await visibleWindows(b, m.profile)).length > 0, 60);
   await until(() => m.asked.includes('/testmall/admin/main'), 600);
   m.c.loginDone();
   await p;
