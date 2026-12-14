@@ -24,7 +24,9 @@ function setStatus(st) {
         : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
           : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
             : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
-  const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), 'on');
+  // 처음 쓰는 동안에는 아래 단계 띠가 이끈다. 위쪽 단추는 그대로 두되 띠의 단추만 눈에 띄게 한다
+  const guided = Steps.stepOf(st) !== 0;
+  const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = working;
   $('#status').replaceChildren(claude, cafe, el('span', { class: 'st last' }, lastText(st.last)),
     el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
@@ -40,6 +42,7 @@ function setStatus(st) {
     // 크롬 확장으로 읽을 때는 평소 크롬의 새 탭을 쓴다. 아니면 로그인은 따로 뜨는 보통 창에서 하고, 그 창이 대시보드를 덮으므로 뜨기 전에 할 일을 먼저 말해 둔다
     const win = st.job.browser ? `${st.job.browser} 창` : '창', p = st.job.phase;
     text = st.job.via === 'chrome' ? (p === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
+        : p === 'check' ? '크롬의 새 탭에서 카페24에 로그인돼 있는지 보는 중이에요.'
         : p === 'read' ? `크롬의 새 탭에서 카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 그 탭은 그대로 두세요.` : '크롬에 새 탭을 여는 중이에요.')
       : p === 'plain' ? `열린 ${win}에서 카페24에 로그인해 주세요. 다 되면 그 창을 닫아 주세요.`
       : p === 'closed' ? '로그인하지 않고 창을 닫았어요. 다시 열어서 로그인해 주세요.'
@@ -62,7 +65,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true);
-  ChromeSetup.show(st);
+  Steps.show(st);
   Chat.onStatus(st);
 }
 

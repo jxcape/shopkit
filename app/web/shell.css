@@ -23,10 +23,20 @@ textarea { font: inherit; }
 .icon-hint .btns { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .icon-hint .btn.ghost { font-size: 12.5px; font-weight: 400; }
 
-.chrome-setup { border-color: var(--accent); margin-bottom: 14px; }
-.chrome-setup h2 { margin-bottom: 6px; }
-.chrome-setup ol { margin: 8px 0 0; padding-left: 20px; font-size: 14.5px; line-height: 1.6; }
-.chrome-setup .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+
+/* 처음 쓸 때의 단계 띠 */
+.steps { margin-bottom: 14px; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r); }
+.steps-row { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.steps-row li { display: flex; align-items: center; gap: 6px; }
+.steps-row b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-2); font-size: 12px; }
+.steps-row .done { color: var(--ink-2); }
+.steps-row .done b { background: #e3f3ea; color: #1a7a4a; }
+.steps-row .now { color: var(--accent-ink); font-weight: 700; }
+.steps-row .now b { background: var(--accent); color: #fff; }
+.steps-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 12px; }
+.steps-now p { flex: 1; min-width: 240px; font-size: 16px; font-weight: 700; line-height: 1.5; }
+.steps-now .btns { display: flex; align-items: center; gap: 12px; }
+.steps-skip { border: 0; background: none; padding: 4px 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; cursor: pointer; }
 
 /* 개요 */
 .view { display: flex; flex-direction: column; gap: 18px; }

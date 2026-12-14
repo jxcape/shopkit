@@ -10,6 +10,37 @@ const args = process.argv.slice(2);
 fs.appendFileSync(at('calls.txt'), JSON.stringify({ args, env: Object.keys(process.env).filter((k) => /^(ANTHROPIC|CLAUDE)/.test(k)) }) + '\n');
 const say = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 
+/* chrome.json이 있으면 크롬 확장과 이어진 것처럼 군다: { dialog, linked, loginAfter, mall }. 탭 하나의 주소와 로그인은 chrome-state.json에 */
+async function fakeChrome(request) {
+  const cfg = JSON.parse(fs.readFileSync(at('chrome.json'), 'utf8'));
+  if (request.subtype === 'get_chrome_dialog') return cfg.dialog;
+  if (request.subtype !== 'mcp_call') return undefined;
+  if (!cfg.linked) return new Error('MCP server not connected: claude-in-chrome');
+  const { LOOK, GRAB } = await import('../lib/chrome.mjs');
+  const file = at('chrome-state.json');
+  const st = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { url: 'about:blank', looks: 0, signedIn: !cfg.loginAfter, tools: [] };
+  const name = request.tool.replace('mcp__claude-in-chrome__', ''), args = request.arguments ?? {};
+  st.tools.push(name === 'navigate' ? `navigate ${args.url}` : name);
+  const admin = `https://${cfg.mall}.cafe24.com/disp/admin/shop1/main/dashboard`;
+  const html = () => (/\/ManageStockManage/.test(st.url) && st.url.includes(`${cfg.mall}.cafe24.com`) ? fs.readFileSync(new URL('./fixture/stock-page-fixture.html', import.meta.url), 'utf8') : '<p>다른 쪽</p>');
+  let text = 'ok';
+  if (name === 'list_connected_browsers') text = '[{"deviceId":"d1","name":"Chrome"}]';
+  if (name === 'tabs_context_mcp') text = 'Tab Context:\n- Available tabs:\n  • tabId 7: "New Tab" (chrome://newtab/)';
+  if (name === 'navigate') st.url = st.signedIn || args.url.startsWith('https://eclogin.') ? (st.signedIn && args.url.startsWith('https://eclogin.') ? admin : args.url) : 'https://eclogin.cafe24.com/Shop/';
+  if (name === 'javascript_tool' && args.text === LOOK) {
+    if (!st.signedIn && ++st.looks >= cfg.loginAfter) { st.signedIn = true; st.url = admin; }
+    text = `<<SK${encodeURIComponent(JSON.stringify({ url: st.url, table: html().includes('eStockManageTable') }))}KS>>`;
+  } else if (name === 'javascript_tool' && args.text === GRAB) {
+    st.stored = encodeURIComponent(html());
+    text = `<<SK${st.stored.length}KS>>`;
+  } else if (name === 'javascript_tool') {
+    const [, from, to] = /slice\((\d+), (\d+)\)/.exec(args.text);
+    text = `<<SK${st.stored.slice(Number(from), Number(to))}KS>>`;
+  }
+  fs.writeFileSync(file, JSON.stringify(st));
+  return { content: [{ type: 'text', text }] };
+}
+
 if (args[0] === 'auth' && args[1] === 'status') {
   const raw = fs.existsSync(at('login')) ? fs.readFileSync(at('login'), 'utf8') : '';
   say(raw ? JSON.parse(raw) : { loggedIn: false });
@@ -30,6 +61,11 @@ if (args[0] === 'auth' && args[1] === 'status') {
   readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const m = JSON.parse(line);
     if (m.type === 'control_response') { waiting.get(m.response.request_id)?.(m.response); return; }
+    if (m.type === 'control_request' && fs.existsSync(at('chrome.json'))) {
+      const reply = (r) => say({ type: 'control_response', response: { request_id: m.request_id, ...r } });
+      const out = await fakeChrome(m.request);
+      if (out !== undefined) return reply(out instanceof Error ? { subtype: 'error', error: out.message } : { subtype: 'success', response: out });
+    }
     if (m.type === 'control_request') return say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], agents: [], models: [], account: {} } } });
     if (m.type !== 'user') return;
     fs.appendFileSync(at('prompts.txt'), JSON.stringify(m) + '\n');

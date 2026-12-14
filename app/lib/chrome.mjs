@@ -13,6 +13,8 @@ import { PageError, readAllPages } from './stockpage.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const STORE = 'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn';
+/* 확장에서 Claude로 로그인하고 Claude Code와 잇는 쪽. Claude Code의 /chrome이 [Reconnect extension]으로 여는 곳이다 */
+export const SIGN_IN = 'https://clau.de/chrome/reconnect';
 const TOOL = 'mcp__claude-in-chrome__';
 const CAFE24 = /(^|\.)cafe24\.com$/;
 
@@ -121,7 +123,7 @@ function openIn(exe, url) {
 
 export class ChromeLink {
   /* state: unknown 아직 모름, off 쓸 수 없음(Claude 연결 전이거나 조직이 막음), none 확장 없음, installed 깔렸지만 이어지지 않음, ready 이어짐
-     job: null 또는 { phase, page, via: 'chrome' }. phase는 open 탭을 여는 중, tab 열린 탭에서 로그인 기다림, read 읽는 중 */
+     job: null 또는 { phase, page, via: 'chrome' }. phase는 open 탭을 여는 중, tab 열린 탭에서 로그인 기다림, check 로그인돼 있는지 보는 중, read 읽는 중 */
   constructor({ dir, find = findClaude, site, open = openSession, browsers = listBrowsers, launch = openIn, onChange = () => {}, loginTimeout = 10 * 60 * 1000, pollMs = 1000 }) {
     Object.assign(this, { dir, find, site, open, browsers, launch, onChange, loginTimeout, pollMs, state: 'unknown', job: null, checking: null });
     this.file = path.join(dir, 'chrome.json');
@@ -130,6 +132,8 @@ export class ChromeLink {
   #set(state) { if (this.state !== state) { this.state = state; this.onChange(); } }
   #keep(more) { this.saved = { ...this.saved, ...more }; writeFileSafe(this.file, JSON.stringify(this.saved)); this.onChange(); }
   get view() { return { state: this.state, later: this.saved.later === true, browser: this.saved.browser ?? null }; }
+  /* 크롬 탭으로 연결한 쇼핑몰 */
+  get mall() { return typeof this.saved.mall === 'string' && /^[a-z0-9-]+$/.test(this.saved.mall) ? this.saved.mall : null; }
   later() { this.#keep({ later: true }); }
 
   #session(hosts) {
@@ -157,7 +161,10 @@ export class ChromeLink {
       else {
         let linked = false;
         try { linked = !UNLINKED.test(await s.call('list_connected_browsers', {}, 20000)); } catch { /* 이어지지 않음 */ }
+        const before = this.state;
         this.#set(linked ? 'ready' : 'installed');
+        // 우리가 연 웹스토어에서 방금 깔았다. 확장의 로그인 쪽을 바로 열어 퍼즐 단추를 찾지 않게 한다. 한 번만
+        if (before === 'none' && !linked && this.saved.browser && !this.saved.signIn) await this.openSignIn(d.urls?.reconnect).catch(() => {});
       }
     } catch (e) {
       if (!(e instanceof Unlinked)) console.error('크롬 확장 확인:', String(e?.message ?? e).slice(0, 200));
@@ -174,6 +181,15 @@ export class ChromeLink {
     this.#keep({ browser: b.kind });
     return { browser: b.kind };
   }
+  /* 확장에서 Claude로 로그인하는 쪽을 웹스토어를 연 브라우저로 연다 */
+  async openSignIn(url = SIGN_IN) {
+    const list = await this.browsers();
+    const b = list.find((x) => x.kind === this.saved.browser) ?? list.find((x) => x.kind === 'chrome' || x.kind === 'edge');
+    if (!b) throw new Say('크롬을 찾지 못했어요.', 404);
+    this.launch(b.exe, url || SIGN_IN);
+    this.#keep({ signIn: true });
+    return { browser: b.kind };
+  }
 
   cancel() { if (this.job) this.job.cancelled = true; }
   #phase(phase, page = null) {
@@ -184,7 +200,27 @@ export class ChromeLink {
   #check() { if (this.job?.cancelled) throw new Say('그만뒀어요.', 409); }
 
   /* 재고 화면을 끝까지 읽는다. { mall, rows }. 크롬과 이어져 있지 않으면 null */
-  async fetchStock(mall) {
+  fetchStock(mall) {
+    return this.#work(mall, async (s, tab) => {
+      mall ??= await this.#signIn(s, tab);
+      const rows = await readAllPages((n) => this.#stockPage(s, tab, mall, n), { onPage: () => this.#check() });
+      this.#keep({ mall });
+      return { mall, rows };
+    });
+  }
+
+  /* [카페24 연결]. 새 탭에서 로그인돼 있으면 바로, 아니면 사람이 그 탭에서 로그인하면 연결된다. 쇼핑몰, 크롬과 이어져 있지 않으면 null */
+  connect(mall) {
+    return this.#work(mall, async (s, tab) => {
+      if (mall) await this.#stockPage(s, tab, mall, 1, 'check'); // 재고 화면이 열리면 로그인돼 있다
+      else mall = await this.#signIn(s, tab);
+      this.#keep({ mall });
+      return mall;
+    });
+  }
+
+  /* 크롬 탭 하나를 열고 일을 시킨 뒤 닫는다 */
+  async #work(mall, fn) {
     if (!['ready', 'installed'].includes(this.state)) return null;
     if (this.job) throw new Say('지금 카페24를 보는 중이에요. 잠시만 기다려 주세요.', 409);
     this.job = { phase: 'open', page: null, via: 'chrome', cancelled: false };
@@ -194,9 +230,7 @@ export class ChromeLink {
       s = this.#session(['eclogin.cafe24.com', ...(mall ? [`${mall}.cafe24.com`] : [])]);
       tab = await this.#tab(s);
       this.#set('ready');
-      mall ??= await this.#signIn(s, tab, null);
-      const rows = await readAllPages((n) => this.#stockPage(s, tab, mall, n), { onPage: () => this.#check() });
-      return { mall, rows };
+      return await fn(s, tab);
     } catch (e) {
       if (e instanceof Unlinked || UNLINKED.test(e?.message)) { this.#set('installed'); return null; }
       if (e instanceof Say) throw e;
@@ -234,7 +268,7 @@ export class ChromeLink {
   }
 
   /* 로그인한 쇼핑몰. 로그인 화면을 열어 두고 사람이 로그인하기를 기다린다 */
-  async #signIn(s, tab, want) {
+  async #signIn(s, tab, want = null) {
     await s.call('navigate', { url: this.site.login, tabId: tab }, 60000);
     for (const until = Date.now() + this.loginTimeout; Date.now() < until; await sleep(this.pollMs)) {
       this.#check();
@@ -247,9 +281,9 @@ export class ChromeLink {
   }
 
   /* 재고 화면 한 쪽의 글 */
-  async #stockPage(s, tab, mall, n) {
+  async #stockPage(s, tab, mall, n, phase = 'read') {
     const url = this.site.stock(mall, n), want = new URL(url);
-    this.#phase('read', n);
+    this.#phase(phase, n);
     await s.call('navigate', { url, tabId: tab }, 60000);
     let away = 0;
     for (const until = Date.now() + this.loginTimeout; Date.now() < until; await sleep(this.pollMs)) {
@@ -259,10 +293,10 @@ export class ChromeLink {
       try { at = here && new URL(here.url); } catch { /* 넘어가는 중 */ }
       const onPage = at && at.host === want.host && at.pathname === want.pathname;
       if (onPage && here.table) return this.#grab(s, tab);
-      if (onPage) { this.#phase('read', n); continue; }
+      if (onPage) { this.#phase(phase, n); continue; }
       // 로그인이 풀려 다른 곳으로 넘어갔다. 로그인하고 관리자 화면이 뜨면 다시 연다
       if (++away < 4) continue;
-      if (here && this.site.mallOf(here.url) === mall) { away = 0; this.#phase('read', n); await s.call('navigate', { url, tabId: tab }, 60000); continue; }
+      if (here && this.site.mallOf(here.url) === mall) { away = 0; this.#phase(phase, n); await s.call('navigate', { url, tabId: tab }, 60000); continue; }
       this.#phase('tab');
     }
     throw new Say('로그인을 기다리다 그만뒀어요. 다시 눌러 주세요.', 408);
