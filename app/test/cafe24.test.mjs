@@ -46,9 +46,10 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
 
 /* 가짜 쇼핑몰. 로그인 화면을 열면 m.loginMs 뒤에 m.as로 로그인된다. 처음에는 저절로 로그인되지 않고(앱이 붙은 창에서는 구글 로그인이 막히는 것처럼),
    보통 창을 쓰는 사람(person)이 로그인하는 동안만 짧아진다. 로그인은 브라우저를 닫으면 사라지는 쿠키(세션 쿠키)다.
-   로그인 화면은 자기 navigator.webdriver 값을 알려 온다(m.webdriver) */
-async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, person: how = {}, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, loginMs, phases: [], webdriver: [] };
+   로그인 화면은 자기 navigator.webdriver 값을 알려 온다(m.webdriver). onlyPlain이면 프로그램이 붙은 창(webdriver true)에서는 로그인되지 않는다.
+   m.when: 단계가 바뀐 때 */
+async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, ...more } = {}) {
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [] };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     m.asked.push(u.pathname);
@@ -56,10 +57,10 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
     if (u.pathname === '/report') { m.webdriver.push(u.searchParams.get('webdriver')); return res.end(); }
     if (u.pathname === '/login') {
       m.logins++;
-      return res.end(`<!doctype html><p>로그인</p><script>fetch('/report?webdriver=' + navigator.webdriver); setTimeout(() => { document.cookie = 'sid=${m.as}.${m.valid}; path=/'; location = '/${m.as}/admin/main'; }, ${m.loginMs})</script>`);
+      return res.end(`<!doctype html><title>로그인</title><p>로그인</p><script>fetch('/report?webdriver=' + navigator.webdriver); if (!(${m.onlyPlain} && navigator.webdriver)) setTimeout(() => { document.cookie = 'sid=${m.as}.${m.valid}; path=/'; location = '/${m.as}/admin/main'; }, ${m.loginMs})</script>`);
     }
     const [, id, , what] = u.pathname.split('/');
-    if (what === 'main') return res.end('<p>관리자</p>');
+    if (what === 'main') return res.end('<!doctype html><title>관리자</title><p>관리자</p>');
     if (what === 'stock') {
       if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>alert('로그인이 필요합니다'); location = '/login';</script>");
       const n = Number(u.searchParams.get('page'));
@@ -77,7 +78,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.make = (extra = {}) => new Cafe24({
     dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 30000,
     site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
-    onChange: () => m.phases.push(m.c?.job?.phase ?? null),
+    onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
     ...more, ...extra,
   });
@@ -86,12 +87,12 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
 }
 const until = async (fn, tries = 300) => { for (let i = 0; i < tries; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('기다리다 지쳤다: ' + fn); };
 
-/* 보통 창을 쓰는 사람 흉내. login이면 로그인하고, 창을 닫은 뒤 after 상태가 된다(hidden이면 브라우저가 뒤에 남는다).
-   logins: 창을 열 때마다 로그인할지를 차례로 정할 때 */
+/* 보통 창을 쓰는 사람 흉내. login이면 로그인하고, 창을 닫은 뒤 after 상태가 된다(hidden이면 브라우저가 뒤에 남는다. open이면 창을 닫지 않고 둔다).
+   logins: 창을 열 때마다 로그인할지를 차례로 정할 때. closing: 앱이 창을 닫아 달라고 한 횟수 */
 function person(m, { login = true, after = 'none', logins = null } = {}) {
   return ({ exe, profile, url }) => {
     const signIn = logins ? logins[m.plain.length] ?? true : login;
-    const w = { state: 'start', ended: false, fronted: 0 };
+    const w = { state: 'start', ended: false, fronted: 0, closing: 0 };
     m.plain.push(w);
     const browsing = (async () => {
       const ctx = await chromium.launchPersistentContext(profile, { executablePath: exe, headless: true, viewport: null, chromiumSandbox: true });
@@ -106,7 +107,11 @@ function person(m, { login = true, after = 'none', logins = null } = {}) {
       await ctx.close();
       w.state = after;
     })();
-    return { state: () => w.state, front: async () => { w.fronted++; return true; }, end: async () => { w.ended = true; await browsing; w.state = 'none'; } };
+    return {
+      state: () => w.state, front: async () => { w.fronted++; return true; },
+      close: () => { w.closing++; browsing.then(() => { w.state = 'none'; }); },
+      end: async () => { w.ended = true; await browsing; w.state = 'none'; },
+    };
   };
 }
 
@@ -173,7 +178,7 @@ each('로그인하지 않고 창을 닫으면 그렇다고 알리고, 다시 열
   const m = await mall(t, b, { person: { logins: [false, true] } });
   const p = m.c.connect();
   await until(() => m.c.job?.phase === 'closed');
-  assert.throws(() => m.c.otherWindowClosed(), /지나간/);
+  assert.throws(() => m.c.loginDone(), /지나간/);
   m.c.reopen();
   await p;
   assert.deepEqual([m.c.state, m.plain.length, m.plain.every((w) => w.ended)], ['in', 2, true]);
@@ -197,14 +202,30 @@ each('창을 닫아도 브라우저가 뒤에서 계속 돌면 끝내고 이어 
   assert.deepEqual([m.c.state, m.plain[0].ended], ['in', true]);
 });
 
-each('창을 닫은 것을 알아채지 못하면 사람이 [닫았어요]를 누른다', async (t, b) => {
+each('[로그인 다 했어요]를 누르면 앱이 창을 닫고 재고까지 간다', async (t, b) => {
   const m = await mall(t, b, { person: { after: 'open' } });
-  const p = m.c.connect();
+  const p = m.c.fetchStock();
   await until(() => m.c.job?.phase === 'plain' && m.asked.includes('/testmall/admin/main'));
-  m.c.otherWindowClosed();
+  m.c.loginDone();
+  assert.equal((await p).rows.length, 3);
+  assert.deepEqual([m.c.state, m.plain.length, m.plain[0].closing, m.plain[0].ended], ['in', 1, 1, true]);
+  assert.ok(m.phases.indexOf('check') < m.phases.indexOf('read') && !m.phases.includes('closed'));
+  assert.throws(() => m.c.loginDone(), /지나간/);
+});
+
+each('로그인하지 않고 [로그인 다 했어요]를 누르면 알리고 창을 바로 다시 연다', async (t, b) => {
+  const m = await mall(t, b, { person: { logins: [false, true], after: 'open' } });
+  const p = m.c.connect();
+  await until(() => m.c.job?.phase === 'plain' && m.logins === 1);
+  assert.equal(m.c.job.notYet, undefined);
+  m.c.loginDone();
+  await until(() => m.c.job?.phase === 'plain' && m.plain.length === 2);
+  assert.deepEqual([m.c.job.notYet, m.plain[0].closing, m.plain[0].ended], [true, 1, true]);
+  await until(() => m.asked.includes('/testmall/admin/main'));
+  m.c.loginDone();
   await p;
-  assert.equal(m.c.state, 'in');
-  assert.throws(() => m.c.otherWindowClosed(), /지나간/);
+  assert.deepEqual([m.c.state, m.plain.length], ['in', 2]);
+  assert.ok(!m.phases.includes('closed')); // [다시 열기]를 거치지 않는다
 });
 
 each('숨은 창을 앞으로 부른다', async (t, b) => {
@@ -214,7 +235,7 @@ each('숨은 창을 앞으로 부른다', async (t, b) => {
   await until(() => m.c.job?.phase === 'plain' && m.plain.length);
   await m.c.front();
   assert.equal(m.plain[0].fronted, 1);
-  m.c.otherWindowClosed();
+  m.c.loginDone();
   await p;
 });
 
@@ -234,12 +255,21 @@ function commandLines(b, profile) {
   const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }`;
   return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: profile, E: path.basename(b.exe) }, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 }
-/* 윈도우: 그 프로세스들의 창을 닫는다(사람이 X를 누르는 것과 같다), 내린다, 내려가 있는지 본다 */
+/* 윈도우: 그 프로세스들의 창을 닫는다(사람이 X를 누르는 것과 같다. 닫은 때를 ms로 붙인다), 내린다, 내려가 있는지 본다 */
 function windows(ids, what) {
   const script = `Add-Type -Namespace T -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
-    Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $p = $_; switch ($env:WHAT) { 'close' { $p.CloseMainWindow() } 'minimize' { [T.W]::ShowWindow($p.MainWindowHandle, 6) } 'iconic' { [T.W]::IsIconic($p.MainWindowHandle) } } }`;
+    Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $p = $_; switch ($env:WHAT) { 'close' { "$($p.CloseMainWindow()) $([DateTimeOffset]::Now.ToUnixTimeMilliseconds())" } 'minimize' { [T.W]::ShowWindow($p.MainWindowHandle, 6) } 'iconic' { [T.W]::IsIconic($p.MainWindowHandle) } } }`;
   return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, IDS: ids.join(' '), WHAT: what }, encoding: 'utf8' }).trim();
 }
+/* 윈도우: 창 안의 탭 이름들. 시험에서 탭이 몇 개 열리는지 보려고 UI Automation으로 밖에서 읽는다 */
+function tabs(ids) {
+  const script = `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+    Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tab) | ForEach-Object { $_.Current.Name } }`;
+  try { return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, IDS: ids.join(' ') }, encoding: 'utf8', timeout: 30000 }).trim().split(/\r?\n/).filter(Boolean); } catch (e) { return [`못 읽음: ${String(e.message).split('\n')[0]}`]; }
+}
+/* 단계가 그 때(ms) 뒤로 처음 ph가 된 때까지 걸린 ms */
+const after = (m, from, ph) => { const hit = m.when.find(([p, at]) => p === ph && at >= from); return hit ? hit[1] - from : null; };
 
 /* 윈도우: 우리 자리로 켜진 브라우저 가운데 사람 눈에 보이는 창이 있는 것 */
 function visibleWindows(b, profile) {
@@ -247,13 +277,16 @@ function visibleWindows(b, profile) {
   return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: profile, E: path.basename(b.exe) }, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
 }
 
-each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
+each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 다 했어요]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
   const opened = [];
-  const m = await mall(t, b, { loginMs: 1500, loginTimeout: 120000, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
+  const plain = (o) => { const w = openPlain(o); opened.push(w); return w; };
+  // 로그인은 보통 창에서만 된다: 붙은 창이 스스로 로그인해서 로그인이 남지 않은 것을 가리지 않게
+  const m = await mall(t, b, { loginMs: 1500, onlyPlain: true, loginTimeout: 120000, plain });
   const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
   let last = null;
   const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
   t.after(async () => { clearInterval(watching); m.c.cancel(); for (const w of opened) await w.end(); });
+  // 1, 3번째: 사람이 창을 닫는다. 2번째: 사람이 [로그인 다 했어요]를 누르고 앱이 창을 닫는다
   const signIn = async (round) => {
     await until(() => m.c.job?.phase === 'plain' && opened.length === round, 600);
     m.asked.length = 0;
@@ -265,7 +298,9 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
     for (const [, c] of lines) assert.doesNotMatch(c, /--enable-automation|--remote-debugging|--headless/);
     assert.deepEqual(m.webdriver, ['false']); // 그 창에서 navigator.webdriver가 true가 아니다
     const ids = lines.map(([id]) => id);
+    log(`로그인한 뒤 창 제목: ${visibleWindows(b, m.profile).join(' | ')}`);
     if (round === 1) {
+      log(`탭: ${tabs(ids).join(' | ')}`);
       // 다른 창 뒤에 숨거나 내려가 있으면 [창 앞으로]
       windows(ids, 'minimize');
       assert.match(windows(ids, 'iconic'), /True/);
@@ -273,18 +308,30 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
       await m.c.front().catch((e) => { log(`앞으로 부르지 못함: ${other?.tried?.()} / 보이는 창: ${visibleWindows(b, m.profile).join(', ')}`); throw e; });
       assert.doesNotMatch(windows(ids, 'iconic'), /True/);
     }
-    log('로그인됨. 창을 닫는다');
-    for (let i = 0; i < 20 && !/True/.test(windows(ids, 'close')); i++) await new Promise((r) => setTimeout(r, 500));
+    if (round === 2) {
+      const pressed = Date.now();
+      m.c.loginDone();
+      log('[로그인 다 했어요]를 누름');
+      await until(() => !visibleWindows(b, m.profile).length, 60);
+      log(`창이 사라짐(${Date.now() - pressed}ms). '로그인을 확인하는 중'까지 ${after(m, pressed, 'check')}ms`);
+      return pressed;
+    }
+    let closed = null;
+    for (let i = 0; i < 20 && !closed; i++) { closed = Number(/True (\d+)/.exec(windows(ids, 'close'))?.[1]) || null; if (!closed) await new Promise((r) => setTimeout(r, 500)); }
+    log('창을 닫음');
+    return closed;
   };
   for (let round = 1; round <= 3; round++) {
     const p = m.c.fetchStock();
     p.catch(() => {});
-    await signIn(round);
+    const from = await signIn(round);
     assert.equal((await p).rows.length, 3);
-    log(`${round}번째 다 읽음`);
+    log(`${round}번째 다 읽음. ${round === 2 ? '누른' : '닫은'} 뒤 '로그인을 확인하는 중'까지 ${after(m, from, 'check')}ms, 읽기까지 ${after(m, from, 'read')}ms`);
+    const checking = after(m, from, 'check');
+    assert.ok(checking !== null && checking < 5000, String(checking)); // 창이 없어지면 곧바로 '로그인을 확인하는 중'
     // 대시보드를 껐다 켜도 다시 묻지 않는다: 세션 쿠키가 창을 닫고 다시 띄운 뒤에도 남는다.
     // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도)
-    m.c = m.make({ headless: true, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
+    m.c = m.make({ headless: true, plain });
     const reading = m.c.fetchStock();
     const seen = new Set();
     for (let done = false; !done;) {
@@ -296,7 +343,32 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
     assert.equal(opened.length, round);
     m.valid++; // 카페24 쪽 로그인이 풀린다
   }
-  assert.ok(!m.phases.includes('login'));
+  assert.ok(!m.phases.includes('login') && !m.phases.includes('closed'));
+}, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 300000 });
+
+each('진짜 보통 창: 로그인하지 않고 [로그인 다 했어요]를 누르면 창을 닫고 알린 뒤 다시 연다', async (t, b) => {
+  const opened = [];
+  const m = await mall(t, b, { loginMs: 600000, onlyPlain: true, loginTimeout: 120000, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
+  const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
+  t.after(async () => { m.c.cancel(); for (const w of opened) await w.end(); });
+  const p = m.c.connect();
+  p.catch(() => {});
+  await until(() => m.c.job?.phase === 'plain' && m.logins === 1, 600);
+  await until(() => visibleWindows(b, m.profile).length > 0, 60);
+  const ids = commandLines(b, m.profile).map(([id]) => id);
+  log(`로그인 화면의 창 제목: ${visibleWindows(b, m.profile).join(' | ')} / 탭: ${tabs(ids).join(' | ')}`);
+  m.loginMs = 1500; // 다시 열리는 창에서는 로그인한다
+  const pressed = Date.now();
+  m.c.loginDone();
+  await until(() => !visibleWindows(b, m.profile).length, 60);
+  log(`창이 사라짐(${Date.now() - pressed}ms)`);
+  await until(() => m.c.job?.phase === 'plain' && m.c.job.notYet === true && opened.length === 2, 600);
+  log(`아직 로그인이 안 됐다고 알리고 다시 엶(${Date.now() - pressed}ms)`);
+  await until(() => visibleWindows(b, m.profile).length > 0, 60);
+  await until(() => m.asked.includes('/testmall/admin/main'), 600);
+  m.c.loginDone();
+  await p;
+  assert.deepEqual([m.c.state, opened.length, m.phases.includes('closed')], ['in', 2, false]);
 }, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 240000 });
 
 each('로그인이 남아 있으면 그 브라우저를, 새로 로그인해야 하면 지금의 기본 브라우저를 쓴다', async (t, b) => {

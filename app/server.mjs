@@ -121,7 +121,7 @@ async function main() {
   });
 
   function status() {
-    return { claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view };
+    return { claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -183,7 +183,7 @@ async function main() {
     'POST /api/chrome/store': () => chrome.openStore(),
     'POST /api/chrome/signin': () => chrome.openSignIn(),
     'POST /api/chrome/use': ({ body }) => { chrome.choose(body.on === true); return status(); },
-    'POST /api/cafe24/closed': () => { cafe24.otherWindowClosed(); },
+    'POST /api/cafe24/done': () => { cafe24.loginDone(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },
 
     'POST /api/answer': ({ body }) => changed(office.answer(body)),

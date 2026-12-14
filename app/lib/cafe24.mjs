@@ -98,8 +98,9 @@ export class Cafe24 {
   #win = null; // 지금 붙어 있는 창
 
   /* job: null 또는 { phase, page, from, to, browser }. browser는 창을 띄운 브라우저의 이름('크롬'). phase는
-       open 여는 중, plain 보통 창에서 로그인하고 닫기를 기다림, closed 로그인하지 않고 창을 닫음(다시 열기를 기다림),
-       check 로그인이 됐는지 보는 중, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄
+       open 여는 중, plain 보통 창에서 로그인하고 [로그인 다 했어요]나 창 닫기를 기다림, closed 로그인하지 않고 창을 닫음(다시 열기를 기다림),
+       check 로그인이 됐는지 보는 중, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄.
+       notYet: [로그인 다 했어요]를 눌렀는데 로그인이 안 돼 있어서 창을 다시 열었다
      dir: 브라우저들의 전용 자리를 두는 곳
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
@@ -125,10 +126,11 @@ export class Cafe24 {
     if (this.job?.phase !== 'mall') throw new Say('이미 지나간 물음이에요.', 409);
     this.job.answer = yes === true;
   }
-  /* 보통 창을 닫았는데 알아채지 못했을 때 사람이 알려 준다 */
-  otherWindowClosed() {
+  /* [로그인 다 했어요]: 우리가 보통 창을 닫고 로그인됐는지 본다. 창이 막 닫혀 이미 보는 중이면 그대로 둔다 */
+  loginDone() {
+    if (this.job?.phase === 'check' && this.job.other) { this.job.done = true; return; }
     if (this.job?.phase !== 'plain') throw new Say('이미 지나간 물음이에요.', 409);
-    this.job.closed = true;
+    this.job.done = true;
   }
   /* 로그인하지 않고 닫은 창을 다시 연다 */
   reopen() {
@@ -246,8 +248,9 @@ export class Cafe24 {
   /* 열린 탭 가운데 관리자 화면의 쇼핑몰 */
   #adminMall() { return this.#win.urls().map((u) => this.site.mallOf(u)).find(Boolean) ?? null; }
 
-  /* 로그인이 필요하다. 붙어 있던 창을 닫고, 같은 자리로 아무것도 붙이지 않은 보통 창을 띄워 사람이 로그인하고 닫게 한 뒤,
-     다시 붙어서 로그인이 됐는지 본다. 구글은 프로그램이 붙은 창의 로그인을 막기 때문이다 */
+  /* 로그인이 필요하다. 붙어 있던 창을 닫고, 같은 자리로 아무것도 붙이지 않은 보통 창을 띄워 사람이 로그인하게 한다.
+     사람이 [로그인 다 했어요]를 누르면 우리가 그 창을 닫고, 사람이 창을 닫으면 그대로, 다시 붙어서 로그인이 됐는지 본다.
+     구글은 프로그램이 붙은 창의 로그인을 막기 때문이다 */
   async #plainLogin() {
     if (this.job.tried) throw new Say(NOT_YET, 409); // 한 번 로그인했는데 또 묻지 않는다
     this.job.tried = true;
@@ -256,6 +259,7 @@ export class Cafe24 {
     const b = await this.#keepSignIn();
     await sleep(500); // 설정을 바꾸려고 잠깐 띄웠던 브라우저가 자리를 비우도록
     for (const until = Date.now() + this.loginTimeout; ;) {
+      this.job.done = false;
       this.#phase('plain');
       const other = this.plain({ exe: b.run, profile: b.profile, url: this.site.login });
       this.job.other = other;
@@ -263,8 +267,11 @@ export class Cafe24 {
       this.#check();
       const mall = await this.#signedIn();
       if (mall) return this.#useMall(mall);
-      // 로그인하지 않고 창을 닫았다. 다시 열지 묻는다
       await this.#close();
+      // [로그인 다 했어요]를 눌렀는데 로그인이 안 돼 있다. 알리고 창을 바로 다시 연다
+      if (this.job.done) { this.job.notYet = true; continue; }
+      // 로그인하지 않고 창을 닫았다. 다시 열지 묻는다
+      this.job.notYet = false;
       this.job.reopen = false;
       this.#phase('closed');
       while (!this.job.reopen) {
@@ -272,7 +279,6 @@ export class Cafe24 {
         if (Date.now() > until) throw new Say('로그인을 기다리다 그만뒀어요. 다시 눌러 주세요.', 408);
         await sleep(200);
       }
-      this.job.closed = false;
     }
   }
   /* 브라우저 설정에서 [시작할 때] '이전 세션의 탭 열기'를 켠다. 꺼져 있으면 사람이 보통 창을 닫을 때 브라우저가 로그인을 지운다.
@@ -288,23 +294,28 @@ export class Cafe24 {
     } finally { await w.close(); }
     return w.browser; // 띄우지 못해 다른 브라우저로 물러났을 수 있다
   }
+  /* 보통 창이 닫힐 때까지 기다린다. 창이 없어지면 바로 '로그인을 확인하는 중'으로 보이고, 브라우저가 끝나면 넘어간다 */
   async #untilClosed(other) {
     const born = Date.now();
-    let seen = false, hidden = 0;
+    let seen = false, hidden = 0, asked = 0;
     while (Date.now() - born < this.loginTimeout) {
       this.#check();
       const s = other.state();
-      if (this.job.closed) return;
-      if (s === 'open') { seen = true; hidden = 0; this.#phase('plain'); }
+      if (this.job.done && !asked) { asked = Date.now(); this.#phase('check'); other.close(); }
+      if (asked) {
+        if (s === 'none' || s === 'start') return; // 'start': 창이 뜨는 것을 보기 전에 눌렀다
+        if (s === 'open' && Date.now() - asked > 15000) return; // 닫히지 않으면(묻는 창이 떴을 때 등) 끝낸다
+      }
+      if (s === 'open') { seen = true; hidden = 0; if (!asked) this.#phase('plain'); }
       if (s === 'none' && (seen || Date.now() - born > 15000)) return; // 켜지자마자 스스로 다시 켜지며 잠깐 사라지는 브라우저도 있다(엣지)
       if (s === 'start' && Date.now() - born > 30000) throw new Say('브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
-      // 창은 닫혔는데 브라우저가 뒤에서 계속 도는 설정이다
+      // 창이 없어졌다. 브라우저가 곧 끝나거나, 끝나지 않고 뒤에서 계속 도는 설정이다
       if (s === 'hidden' && seen) {
         hidden ||= Date.now();
-        if (Date.now() - hidden > 3000) this.#phase('check');
+        this.#phase('check');
         if (Date.now() - hidden > this.hiddenMs) return;
       }
-      await sleep(300);
+      await sleep(150);
     }
     throw new Say('로그인을 기다리다 그만뒀어요. 다시 눌러 주세요.', 408);
   }
@@ -316,7 +327,7 @@ export class Cafe24 {
       for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) {
         this.#check();
         const mall = this.#adminMall();
-        if (mall && mall === last && Date.now() - since > 2500) return mall; // 잠깐 떴다가 로그인 화면으로 튕기는 것은 아니다
+        if (mall && mall === last && Date.now() - since > 1000) return mall; // 잠깐 떴다가 로그인 화면으로 튕기는 것은 아니다. 재고 화면이 열리는지 뒤에서 또 본다
         if (mall !== last) { last = mall; since = Date.now(); }
       }
       return null;
