@@ -1,5 +1,6 @@
 // 시험용 가짜 Claude Code. FAKE_DIR의 파일을 보고 흉내 낸다: login(있으면 연결됨), mode(대답하는 방식),
-// tool.json(mode가 tool일 때 쓸 도구: { name, input, call } — call은 허락받은 뒤 실제로 보낼 입력).
+// tool.json(mode가 tool일 때 쓸 도구: { name, input, call } — call은 허락받은 뒤 실제로 보낼 입력),
+// google.json(있으면 claude.ai의 구글 커넥터가 붙은 것처럼 군다. 모양은 fake-google.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -41,6 +42,24 @@ async function fakeChrome(request) {
   return { content: [{ type: 'text', text }] };
 }
 
+/* google.json이 있으면 구글 커넥터를 흉내 낸다. 여러 가짜가 같은 파일을 나눠 쓴다 */
+async function fakeGoogle(request) {
+  const { FakeGoogle } = await import('./fake-google.mjs');
+  const file = at('google.json');
+  // 여러 가짜가 같은 파일을 쓰므로 쓰는 쪽은 옆에 쓰고 이름을 바꾼다. 읽다가 반쪽을 만나면 다시 읽는다
+  let state = null;
+  for (let i = 0; !state; i++) { try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 20)); } }
+  const fake = new FakeGoogle(state);
+  if (request.subtype === 'mcp_status') return { mcpServers: fake.status() };
+  if (request.subtype !== 'mcp_call' || !/^mcp__claude_ai_Google_/.test(request.tool)) return undefined;
+  if (fake.s.slowMs) await new Promise((r) => setTimeout(r, fake.s.slowMs));
+  try { return fake.call(request.tool, request.arguments ?? {}); } catch (e) { return e; } finally {
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(fake.s));
+    fs.renameSync(tmp, file);
+  }
+}
+
 if (args[0] === 'auth' && args[1] === 'status') {
   const raw = fs.existsSync(at('login')) ? fs.readFileSync(at('login'), 'utf8') : '';
   say(raw ? JSON.parse(raw) : { loggedIn: false });
@@ -61,9 +80,13 @@ if (args[0] === 'auth' && args[1] === 'status') {
   readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const m = JSON.parse(line);
     if (m.type === 'control_response') { waiting.get(m.response.request_id)?.(m.response); return; }
+    const reply = (r) => say({ type: 'control_response', response: { request_id: m.request_id, ...r } });
     if (m.type === 'control_request' && fs.existsSync(at('chrome.json'))) {
-      const reply = (r) => say({ type: 'control_response', response: { request_id: m.request_id, ...r } });
       const out = await fakeChrome(m.request);
+      if (out !== undefined) return reply(out instanceof Error ? { subtype: 'error', error: out.message } : { subtype: 'success', response: out });
+    }
+    if (m.type === 'control_request' && fs.existsSync(at('google.json'))) {
+      const out = await fakeGoogle(m.request);
       if (out !== undefined) return reply(out instanceof Error ? { subtype: 'error', error: out.message } : { subtype: 'success', response: out });
     }
     if (m.type === 'control_request') return say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], agents: [], models: [], account: {} } } });

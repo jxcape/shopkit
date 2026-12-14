@@ -72,6 +72,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);
+  SheetsView.onStatus(st);
 }
 
 /* 설치한 뒤 한 번: 다음부터 어떻게 여는지 */
@@ -100,6 +101,7 @@ async function turnOff() {
   const gone = () => { if (!bye) turnOffScreen('대시보드가 꺼져 있어요. 바탕화면의 매장 대시보드 아이콘을 눌러 다시 켜 주세요.'); };
   live.addEventListener('status', (ev) => { setStatus(JSON.parse(ev.data)); });
   live.addEventListener('data', () => { reload().catch(() => {}); });
+  live.addEventListener('sheets', (ev) => { SheetsView.onData(JSON.parse(ev.data)); });
   live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); toast(d.s, d.bad, undefined, 7000); });
   live.addEventListener('bye', () => { bye = true; live.close(); turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.'); });
   live.addEventListener('open', () => {

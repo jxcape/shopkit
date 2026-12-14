@@ -3,7 +3,7 @@
 
 // 품목·옵션 색: 정해진 순서대로 쓴다 (순서가 색맹 안전 장치라 바꾸지 않는다)
 const PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
-const TABS = ['overview', 'stock', 'records'];
+const TABS = ['overview', 'stock', 'records', 'sheets'];
 const STORE_KEY = 'shopkit.ui.v1';
 const SIMPLE_COLS = ['option', 'left', 'status', 'alert', 'rate4', 'weeks_left', 'sold_ratio'];
 // 상태 (소진 예상 기준, 계산 쪽이 판정). 색은 용어집 '컬러·사이즈 재고표 색'
@@ -134,6 +134,8 @@ function showTab() {
   }
   closePops();
   hideRowTip();
+  for (const n of [document.documentElement, document.body]) n.classList.toggle('sheets-on', cur === 'sheets'); // 시트 탭은 표가 남은 칸을 채우고 표 안에서만 움직인다
+  if (cur === 'sheets') SheetsView.show();
   if (!S) return;
   if (cur === 'overview') { drawOverviewChart(); drawItemChart(); }
   if (cur === 'stock') renderStock();
