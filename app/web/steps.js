@@ -2,10 +2,14 @@
    아직 재고를 한 번도 가져오지 않았으면 가운데 팝업으로 이끌고, [나중에 하기]로 닫으면 맨 위 띠로 남는다.
    가져온 적이 있는데 연결이 풀린 때는 팝업 없이 띠로만 알린다.
    기본 길은 따로 열리는 창에서 한 번 로그인하고, 그 뒤 가져올 때는 아무것도 띄우지 않는다.
-   평소 크롬 탭으로 읽는 길은 고른 사람만 쓴다. 고르면 ②에서 크롬 확장을 붙인다 */
+   평소 크롬 탭으로 읽는 길은 고른 사람만 쓴다. 고르면 ②에서 크롬 확장을 붙인다.
+   ④ 구글 시트는 팝업에서 재고까지 끝낸 사람에게만 이어서 보인다. [나중에 하기]로 넘길 수 있고, 띠로는 알리지 않는다 */
 'use strict';
 const Steps = (() => {
-  const NAMES = ['Claude 연결', '카페24 로그인', '재고'];
+  const NAMES = ['Claude 연결', '카페24 로그인', '재고', '구글 시트'];
+  /* 넷째 단계(구글 시트)가 남았나 */
+  const sheetsLeft = (st) => Boolean(st.sheets) && st.sheets.later !== true && st.sheets.state !== 'ready';
+  async function sheetsLater() { try { setStatus(await api('POST', '/api/sheets/later', { on: true })); } catch (e) { toast(e.message, true); } }
   let poll = null, closed = false, popupOn = false, chromeWas = null;
   const stop = () => { clearInterval(poll); poll = null; };
   const small = (text, fn) => el('button', { type: 'button', class: 'steps-skip', onclick: fn }, text);
@@ -31,6 +35,12 @@ const Steps = (() => {
   /* 지금 단계의 한 줄, 큰 단추, 작은 글 */
   function now(n, st) {
     const c = st.chrome ?? {};
+    if (n === 4) {
+      const s = st.sheets;
+      if (s.state === 'unknown') return { text: '구글 시트 연결을 확인하는 중이에요.' };
+      const left = [s.sheets !== 'connected' ? 'Google Sheets' : null, s.drive !== 'connected' ? 'Google Drive' : null].filter(Boolean).join('와 ');
+      return { text: `구글 시트도 여기서 보고 고칠 수 있어요. 단추를 누르면 Claude의 커넥터 화면이 열려요. ${left}를 이으면 저절로 넘어가요.`, main: stBtn('구글 연결 열기', () => SheetsView.connect(), 'on') };
+    }
     if (n === 1) {
       if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 저절로 다음으로 넘어가요.' };
       return {
@@ -60,20 +70,23 @@ const Steps = (() => {
 
   /* job: 위쪽 안내 줄에 보일 것(글과 단추). 팝업이 떠 있으면 팝업 안에 보이고 true를 돌려준다. 그때 위쪽 줄은 숨긴다 */
   function show(st, job = null) {
-    const n = stepOf(st), first = !st.last;
+    let n = stepOf(st);
+    const first = !st.last;
+    if (n === 0 && popupOn && sheetsLeft(st)) n = 4; // 재고까지 끝낸 팝업은 구글 시트로 이어 간다. 이미 끝난 사람에게 새로 띄우지는 않는다
+    if (n === 4 && st.sheets.state === 'unknown') SheetsView.check();
     if (popupOn && n === 0) {
       const items = st.last?.items;
-      setTimeout(() => toast(`처음 준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}`, false, undefined, 9000), 600);
+      setTimeout(() => toast(`처음 준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}${st.sheets?.state === 'ready' ? ' 구글 시트는 위쪽 [시트] 탭에서 열어요.' : ''}`, false, undefined, 9000), 600);
     }
     if (st.chrome?.use && chromeWas && chromeWas !== 'ready' && st.chrome.state === 'ready') toast('크롬과 연결했어요.');
     chromeWas = st.chrome?.state ?? null;
     // 고른 크롬 길의 확장을 기다리는 동안에는 사이사이 확인해 저절로 넘어간다
     if (n === 2 && st.chrome?.use && st.chrome.state !== 'ready') poll ??= setInterval(() => { if (!document.hidden) act('/api/chrome/check'); }, 4000); else stop();
 
-    popupOn = n !== 0 && first && !closed;
+    popupOn = n !== 0 && (first || n === 4) && !closed;
     const pop = $('#first-use'), strip = $('#steps');
     pop.hidden = !popupOn;
-    strip.hidden = n === 0 || popupOn;
+    strip.hidden = n === 0 || n === 4 || popupOn;
     document.body.classList.toggle('first-use-on', popupOn);
     if (n === 0) return false;
     const what = now(n, st);
@@ -82,7 +95,7 @@ const Steps = (() => {
         : [el('p', { class: 'first-use-text' }, what.text), el('div', { class: 'first-use-btns' }, what.main ?? null), what.more ? el('div', { class: 'first-use-more' }, what.more) : null];
       pop.firstElementChild.replaceChildren(
         el('h2', { id: 'first-use-title' }, '처음 한 번만 준비해요'), row(n), ...body.filter(Boolean),
-        el('div', { class: 'first-use-foot' }, small('나중에 하기', () => { closed = true; setStatus(STATUS_NOW); })));
+        el('div', { class: 'first-use-foot' }, small('나중에 하기', n === 4 ? sheetsLater : () => { closed = true; setStatus(STATUS_NOW); })));
       return Boolean(job);
     }
     strip.replaceChildren(row(n), el('div', { class: 'steps-now' },
