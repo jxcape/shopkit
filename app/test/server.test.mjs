@@ -176,41 +176,55 @@ test('채팅: 멈춤, 겹쳐 보내기', async (t) => {
   assert.ok(!events.includes('error'));
 });
 
-test('평소 크롬으로 읽기: 알려 주지 않는 Claude Code면 쓰지 않고, [나중에]는 남는다', async (t) => {
+test('평소 크롬 탭으로 읽기는 고른 때만: 알려 주지 않는 Claude Code면 쓰지 않고, 고른 것은 남는다', async (t) => {
   const s = await start(t);
-  assert.deepEqual((await s.status()).chrome, { state: 'unknown', later: false, browser: null });
+  assert.deepEqual((await s.status()).chrome, { state: 'unknown', use: false, had: false, browser: null });
   assert.equal((await s.post('/api/chrome/check')).json().chrome.state, 'off'); // 가짜 Claude Code는 크롬 상태를 모른다
-  assert.equal((await s.post('/api/chrome/later')).json().chrome.later, true);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/chrome.json'), 'utf8')).later, true);
+  assert.equal((await s.post('/api/chrome/use', { on: true })).json().chrome.use, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/chrome.json'), 'utf8')).use, true);
+  assert.equal((await s.post('/api/chrome/use', { on: false })).json().chrome.use, false);
 });
 
-test('평소 크롬과 이어져 있으면 [카페24 연결]이 크롬의 새 탭으로 가서 재고까지 가져오고, 위쪽은 연결됨으로 바뀐다', async (t) => {
-  const s = await start(t, {}, {
+test('크롬과 이어져 있어도 기본은 보통 창의 길이다. 크롬 길을 고르면 새 탭으로 가서 재고까지 가져오고, 되돌리면 다시 쓰지 않는다', async (t) => {
+  // 보통 창의 길은 브라우저를 띄우다 그대로 실패하게 둔다. 크롬 길을 탔는지만 본다
+  const s = await start(t, { SHOPKIT_BROWSER: path.join(os.tmpdir(), '없는-브라우저.exe') }, {
     login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }),
     'chrome.json': JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, loginAfter: 3, mall: 'testmall' }),
   });
   await until(async () => (await s.status()).claude === 'in');
+  const tabs = () => { try { return JSON.parse(fs.readFileSync(path.join(s.dir, 'chrome-state.json'), 'utf8')).tools; } catch { return []; } };
+  const opened = () => tabs().filter((n) => n === 'tabs_context_mcp' || n.startsWith('navigate')).length;
   const st = (await s.post('/api/chrome/check')).json();
-  assert.equal(st.chrome.state, 'ready');
-  assert.equal(st.cafe24, 'none');
+  assert.deepEqual([st.chrome.state, st.chrome.use, st.cafe24], ['ready', false, 'none']);
+  for (const url of ['/api/cafe24/connect', '/api/stock/fetch']) {
+    assert.equal((await s.post(url)).status, 200);
+    await until(async () => !(await s.status()).job, 40000);
+    assert.equal(opened(), 0, url); // 크롬 탭을 열지 않았다
+  }
+
+  assert.equal((await s.post('/api/chrome/use', { on: true })).json().chrome.use, true);
   assert.equal((await s.post('/api/cafe24/connect')).status, 200);
   await until(async () => (await s.status()).job?.phase === 'tab', 20000); // 로그인돼 있지 않아 열린 탭에서 로그인하라고 한다
   await until(async () => { const x = await s.status(); return !x.job && x.cafe24 === 'in' && x.last && x; }, 30000); // 연결되면 재고까지 저절로
-  const tabs = () => JSON.parse(fs.readFileSync(path.join(s.dir, 'chrome-state.json'), 'utf8')).tools;
   assert.ok(tabs().includes('navigate https://eclogin.cafe24.com/Shop/'), tabs().join());
   assert.ok(!fs.existsSync(path.join(s.dir, 'home/data/cafe24.json'))); // 보통 창의 길은 쓰지 않았다
   assert.ok(tabs().includes('navigate https://testmall.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=1'), tabs().join());
   assert.match(fs.readdirSync(path.join(s.dir, '매장/받은파일')).join(), /재고/);
-  // 확장이 끊기면 위쪽은 보통 창의 길 기준으로 돌아온다
-  s.put('chrome.json', JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: false }, linked: false }));
-  const off = (await s.post('/api/chrome/check')).json();
-  assert.equal(off.chrome.state, 'installed');
-  assert.equal(off.cafe24, 'none');
+
+  // 되돌리면 위쪽은 보통 창의 길 기준으로 돌아오고, 가져오기도 크롬 탭을 열지 않는다
+  const back = (await s.post('/api/chrome/use', { on: false })).json();
+  assert.deepEqual([back.chrome.use, back.chrome.had, back.cafe24], [false, true, 'none']);
+  const before = opened();
+  assert.equal((await s.post('/api/stock/fetch')).status, 200);
+  await until(async () => !(await s.status()).job, 40000);
+  assert.equal(opened(), before);
 });
 
-test('처음 켤 때: 크롬 확장이 이어지면 아무것도 누르지 않아도 카페24 연결과 재고 가져오기까지 간다', async (t) => {
+test('크롬 길을 골라 둔 PC를 켤 때: 확장이 이어지면 아무것도 누르지 않아도 카페24 연결과 재고 가져오기까지 간다', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-server-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'home/data/chrome.json'), JSON.stringify({ use: true }));
   fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
   fs.writeFileSync(path.join(dir, 'chrome.json'), JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, mall: 'testmall' }));
   const p = run(dir, {}, ['--open']); // 아이콘으로 켠 것처럼. 이미 카페24에 로그인된 크롬이다

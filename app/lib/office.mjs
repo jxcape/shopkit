@@ -39,7 +39,7 @@ export class Office {
     if (!b.st) throw new Say('아직 가져온 재고가 없어요. 먼저 [재고 가져오기]를 눌러 주세요.', 409);
     return b;
   }
-  last() { const s = this.#files().snapshots.at(-1); return s ? { date: s.date, at: s.mtime } : null; }
+  last() { const s = this.#files().snapshots.at(-1); return s ? { date: s.date, at: s.mtime, items: s.rows?.length ?? null } : null; }
 
   async fetchStock() {
     const { mall, rows } = await this.cafe24.fetchStock();

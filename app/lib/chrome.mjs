@@ -127,14 +127,16 @@ export class ChromeLink {
   constructor({ dir, find = findClaude, site, open = openSession, browsers = listBrowsers, launch = openIn, onChange = () => {}, loginTimeout = 10 * 60 * 1000, pollMs = 1000 }) {
     Object.assign(this, { dir, find, site, open, browsers, launch, onChange, loginTimeout, pollMs, state: 'unknown', job: null, checking: null });
     this.file = path.join(dir, 'chrome.json');
-    this.saved = readJson(this.file) ?? {}; // { later: 안내를 나중에로 미룸, browser: 웹스토어를 연 브라우저 }
+    this.saved = readJson(this.file) ?? {}; // { use: 사람이 크롬 길을 골랐나, browser: 웹스토어를 연 브라우저, mall: 크롬으로 연결한 쇼핑몰, signIn: 로그인 쪽을 열어 줬나 }
   }
   #set(state) { if (this.state !== state) { this.state = state; this.onChange(); } }
   #keep(more) { this.saved = { ...this.saved, ...more }; writeFileSafe(this.file, JSON.stringify(this.saved)); this.onChange(); }
-  get view() { return { state: this.state, later: this.saved.later === true, browser: this.saved.browser ?? null }; }
+  /* 크롬 길은 사람이 고른 때만 쓴다. 이어져 있다는 것만으로는 쓰지 않는다 */
+  get use() { return this.saved.use === true; }
+  choose(on) { this.#keep({ use: on === true }); if (on === true) this.check(); }
+  get view() { return { state: this.state, use: this.use, had: Boolean(this.mall), browser: this.saved.browser ?? null }; }
   /* 크롬 탭으로 연결한 쇼핑몰 */
   get mall() { return typeof this.saved.mall === 'string' && /^[a-z0-9-]+$/.test(this.saved.mall) ? this.saved.mall : null; }
-  later() { this.#keep({ later: true }); }
 
   #session(hosts) {
     const claude = this.find();
