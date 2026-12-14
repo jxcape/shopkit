@@ -2,6 +2,8 @@
 
 2026-12-14에 공식 문서를 읽고 적었다. 구글 계정으로 로그인하거나 클라우드 프로젝트를 만들어 보지 않았고, 코드는 아직 없다. **시험**이라고 붙은 줄은 써 볼 PC나 만드는 쪽의 구글 계정에서 확인해야 한다. 대괄호 번호는 맨 아래 출처다.
 
+같은 날 길 2(Claude 계정의 구글 커넥터)를 먼저 시험했고, 시험 시트로 1차 한 바퀴가 모델 없이 돌았다. 결과는 [커넥터 시험 결과](#커넥터-시험-결과)에 있다. 아래 결론은 시험 전에 문서만 보고 쓴 것이다.
+
 ## 결론
 
 1. **추천하는 길:** 만드는 쪽이 구글 OAuth 앱을 하나 만든다(데스크톱 앱 유형, 권한은 `drive.file` 하나). 사람은 구글의 데스크톱용 Picker에서 시트를 고르고, 대시보드 서버는 구글 공식 Sheets·Drive MCP 서버를 모델 없이 직접 부른다. 파일 끌어다 놓기는 구글 연결 없이 쓰는 보조 길로 같이 둔다.
@@ -10,6 +12,80 @@
 4. **1차로 만들 한 바퀴:** 시트 하나 고르기 → 가져오기 → '시트' 탭에서 보기 → 표에서 숫자 고치기 → 원본을 복사한 새 시트에 바꾼 칸만 적기. 채팅으로 고치기와 원래 시트 덮어쓰기는 그다음 바퀴다.
 5. **가장 큰 위험:** 구글의 새 약관(2027-02-01부터)이다. AI가 움직이는 도구는 구글 MCP를 써야 하고, 연결을 끊은 뒤에는 가져온 자료를 남기면 안 된다[42]. 구글 개발자 정책은 사용자 자료의 영구 사본을 금한다[43]. 그래서 가져온 시트를 `매장` 폴더에 얼마나 오래, 어떤 모양으로 둘지는 정책을 읽고 정해야 한다. 그다음 위험은 공개 저장소라 클라이언트 비밀값을 넣을 수 없다는 점이다. 문서에는 비밀값이 '선택'으로 나오지만 실제로 빼도 되는지 **시험**해야 한다[1].
 
+## 커넥터 시험 결과
+
+2026-12-14, 만드는 쪽 Mac(Claude Code 2.1.330, Agent SDK 0.3.330, 구독 로그인)에서 했다. 계정 주인이 Claude 계정에 Google Sheets와 Google Drive 커넥터를 미리 이어 두었다. 시험은 [tests/google/connector.mjs](../tests/google/connector.mjs)이고, 세션은 `app/lib/chrome.mjs`처럼 대화를 보내지 않고 도구를 `mcp_call`로 바로 부른다. 시험이 만든 시트만 만들고 읽고 고쳤다. 검색과 파일 목록 도구는 부르지 않았다.
+
+**판정: 이 길로 1차 목표가 된다.** 시험이 만든 시트로 주소로 열기 → 읽기 → 두 칸 고치기 → 새 시트로 저장 → 다시 읽기가 모델 없이, 승인 창 없이 14초에 돌았다. 아직 한 가지를 못 봤다. 사람이 구글 시트 화면에서 직접 만든 시트(커넥터가 만들지 않은 시트)를 열고 복사하는 것이다(아래 '남은 확인').
+
+### 시트 커넥터만으로 되는가
+
+| 일 | Google Sheets만 | Google Drive가 있어야 |
+|---|---|---|
+| 주소로 열기, 탭·합친 칸·식·서식 읽기 | 됨 | |
+| 칸 고치기 | 됨 | |
+| 새 시트(파일)로 저장 | 안 됨. Sheets 도구 아홉 개 가운데 파일을 만드는 것이 없다 | `copy_file`로 통째 복사하거나 `create_file`로 빈 시트 만들기 |
+| 이름으로 시트 찾기 | 안 됨 | `search_files`(대시보드는 쓰지 않는다. 주소 붙여넣기로 연다) |
+
+Sheets만으로 새 시트에 담으려면, 사람이 구글에서 빈 시트를 하나 만들어 그 주소도 주어야 한다. 대시보드는 그 시트에 탭을 옮겨 담는다(`copy_sheet_to_another_spreadsheet`). 이 길을 시험해 보니 탭 이름에 '의 사본'이 붙었다. 다른 탭을 가리키는 식(`=SUM('주문'!K2:K21)`)은 `#REF!`가 됐다. 탭 이름을 되돌리고 식을 같은 글로 다시 적으니 살아났다. 쓰는 사람의 손이 한 번 더 가고 대시보드가 식을 다시 적어야 하므로 Drive 커넥터도 같이 잇기를 권한다. 대시보드가 Drive에서 부르는 도구는 `copy_file` 하나다. 다만 권한은 커넥터를 이을 때 정해지므로, 부르는 도구를 줄여도 받는 권한은 같다.
+
+### 쓰는 사람이 하게 될 일
+
+| | 처음 쓸 때 | 다음 날 |
+|---|---|---|
+| claude.ai | **Customize > Connectors**에서 Google Sheets와 Google Drive를 하나씩 잇는다. 커넥터마다 구글 계정 고르기와 허용, 브라우저에 구글 로그인이 없으면 로그인 한 번. 이 화면은 계정 주인이 미리 이어 두어서 시험에서 보지 못했다 | 없음 |
+| 대시보드 | 시트 주소 붙여넣기, **가져오기** | **다시 가져오기** |
+| 저장 | **구글에 새 시트로 저장** 한 번 | 같음 |
+| 매번 뜨는 것 | 없음. 모델 없이 부르면 승인 물음이 오지 않고, 구글 쪽 확인도 오지 않았다 | 없음 |
+
+### 1~8 결과
+
+1. **세션에 들어오는가.** chrome.mjs와 같은 설정(대화 없음, `settingSources: []`, `mcpServers: {}`)에서는 'claude.ai Google Sheets'와 'claude.ai Google Drive'가 2초 안에 connected다. 서버 형식은 `claudeai-proxy`, scope는 `claudeai`. 이때 Claude Docs, Notion 같은 다른 claude.ai 커넥터도 같이 들어온다. chat.mjs 설정(`strictMcpConfig: true`)에서는 들어오지 않는다. 부르면 "MCP server not connected"다. 푸는 길은 둘이다. `strictMcpConfig`를 끄면 claude.ai 커넥터가 모두 들어온다. strict를 둔 채, 앞 세션의 `mcpServerStatus()`가 주는 그 커넥터의 설정(`{type: 'claudeai-proxy', url, id}`)을 `mcpServers`에 이름 그대로 넣으면 그 커넥터 하나만 1초 안에 connected다. 뒤엣것을 권한다. 다만 SDK 0.3.330은 이렇게 넣은 서버 설정이 Claude Code 명령줄로 넘어간다고 경고한다. 설정에는 주소와 id만 있고 비밀값은 없다.
+   - Google Sheets 도구(아홉): `get_values`(읽기), `get_spreadsheet`(읽기), `update_spreadsheet`, `update_values`, `update_formulas`, `insert_dimension`, `copy_sheet_to_another_spreadsheet`, `batch_clear_values`, `append_values`. 이름과 인자가 구글의 Sheets MCP 문서[31]와 같다.
+   - Google Drive 도구(열다섯): `copy_file`, `create_file`, `download_file_content`, `get_file_metadata`, `get_file_permissions`, `get_shared_drive_metadata`, `list_file_revisions`, `list_recent_files`, `list_shared_drives`, `read_file_content`, `request_access`, `search_files`, `share_file`, `trash_file`, `update_file`.
+   - 쓴 인자: `get_spreadsheet {spreadsheetId, ranges[], fields[], includeGridData}`, `get_values {spreadsheetId, range}`, `update_spreadsheet {spreadsheetId, requests[], writeControl.requiredRevisionId}`, `update_formulas {spreadsheetId, range, formulas[][]}`, `copy_sheet_to_another_spreadsheet {spreadsheetId, sheetId, destinationSpreadsheetId}`, `copy_file {fileId, title, parentId}`, `create_file {title, textContent, contentMimeType, parentId}`. 도구 이름은 `mcp__claude_ai_Google_Sheets__get_values`처럼 부른다.
+   - Sheets 도구의 대답은 `structuredContent`가 `{content: {...}}`로 한 겹 싸여 온다. Drive 도구는 싸지 않는다.
+2. **모델 없이 부를 수 있는가.** 된다. `mcp_call`(`result_not_for_model: true`)로 부르고, 한 번에 0.4~0.6초 걸렸다. 대화를 보내지 않는 세션이라 모델 차례가 없다. 견주어 보려고 모델로 한 번 읽어 보았다(Sheets 커넥터 하나만 넣은 채팅 설정, sonnet). 2차례 6.3초, 입력 약 2만 4천 토큰(대부분 캐시, 도구 설명이 큰 몫), 출력 385토큰이었다. 정가로 치면 0.054달러이고 구독에서는 사용량으로 잡힌다. 한 바퀴를 모두 모델로 하면 차례가 4~6번이라 입력이 5~8만 토큰쯤 될 것으로 본다(재지 않은 어림).
+3. **한 바퀴.** 시험 원본(12열 20줄 '주문' 탭, 식 한 칸과 합친 칸 하나가 든 '요약' 탭)을 주소로 열었다. 읽고, `주문!K3`(₩33,000 → 99000)와 `주문!K5`(₩24,000 → 1234)를 고쳤다. 새 시트로 저장하는 두 길을 해 보았다.
+   - Drive `copy_file`로 통째 복사 → Sheets `update_spreadsheet`의 `updateCells`(fields `userEnteredValue`) 한 번: 다시 읽으니 바뀐 칸은 그 두 칸과 식의 결과(`요약!B3` ₩730,000 → ₩773,234)뿐이다. 식, 합친 칸, 날짜·금액 서식이 그대로다.
+   - Drive `create_file`로 빈 시트 → 탭 옮겨 담기: 식이 `#REF!`가 됐다(위).
+   - 원본은 다시 읽어도 바뀐 칸이 없다. 복사본은 Sheets에서 0.5초 만에 보였다.
+4. **읽을 때 오는 것과 사라지는 것.**
+
+   | | `get_values` | `get_spreadsheet`(칸마다) |
+   |---|---|---|
+   | 값 | 화면에 보이는 글자만, 모두 문자열("1", "₩12,000") | 숫자(`effectiveValue`)와 보이는 글자(`formattedValue`) |
+   | 식 | 결과만 오고 식은 사라짐 | `userEnteredValue.formulaValue`로 식이 옴 |
+   | 서식 | 글자에 녹아 있음 | `numberFormat`(종류와 패턴) |
+   | 합친 칸 | 왼쪽 위 칸 값만 | `sheets.merges`로 범위가 옴 |
+   | 탭 | 범위에 탭 이름을 적어야 함 | 탭 이름과 `sheetId` |
+   | 날짜 | "2026. 12. 1" | 46357(일련번호)과 DATE `yyyy. m. d` |
+   | 금액 | "₩12,000" | 12000과 CURRENCY `₩#,##0` |
+
+   `get_values`에는 식이나 서식 없는 값으로 받는 선택이 없다. 그래서 표는 `get_spreadsheet`로 읽는다. 줄이 많을 때(12열): `get_values`는 5,000줄이 1.3초, 대답 약 140만 글자였다. `get_spreadsheet`로 보이는 글자만 읽으면 5,000줄이 5.1초, 약 700만 글자였다. 식·글자·서식을 같이 읽으면 1,000줄이 약 340만 글자, 2,000줄이 약 690만 글자였다. 5,000줄은 "MCP 서버가 너무 큰 메시지를 보냈다"로 끊겼다. 대답에는 같은 내용이 글과 구조로 두 번 실린다. 그래서 칸마다 읽을 때는 1,000줄씩 나눈다. 그 밖에 커넥터로 새로 만든 시트는 시간대가 America/Los_Angeles로 잡혔다(지역은 ko_KR). 만든 직후 1분 안쪽은 Sheets 쪽에 제목과 내용이 아직 없을 수 있다.
+5. **승인 물음.** `mcp_call`을 그대로 부르면 0번이다. 만들기·복사·쓰기 모두에서 구글 쪽 확인(MCP elicitation)도 오지 않았다. `check_permissions: true`를 붙이면 부를 때마다 `canUseTool`이 한 번 온다. 모양은 `{mcpServer: {name, source}, displayName: 'Get Values' 또는 'Update Values', suppressAlwaysAllowRule: true, toolUseID, requestId}`와 도구 입력(시트 id, 범위, 값)이다. 지금 채팅의 [네] [아니요] 상자로 받아 넘길 수 있는 모양이다. '항상 허용' 제안은 오지 않는다. 모델을 거칠 때는 `settings.permissions.allow`에 도구 이름을 넣어 두면 묻지 않았다(읽기 둘로 확인). 한 번 허락한 것은 대시보드가 이 목록을 들고 있으면 기억된다. Team·Enterprise 조직이 커넥터 도구를 '묻기'로 두면 매번 묻는다고 문서에 있다[28](시험 못 함).
+6. **껐다 켠 뒤.** 시험마다 Claude Code를 새로 띄웠다(열 번 넘게). 매번 2초 안에 connected였고 구글 로그인은 묻지 않았다. 연결은 claude.ai 쪽에 있어서 대시보드의 Claude 연결이 살아 있으면 이어진다. PC 재부팅과 다음 날은 해 보지 않았다.
+7. **주소로 열기.** 된다. 주소의 `/spreadsheets/d/…/`에서 id를 뽑아 `get_spreadsheet`를 부른다. Drive 없이 된다.
+8. **자료가 거치고 남는 곳.** claude.ai 커넥터는 Anthropic 서버에서 구글로 붙는다[28]. 세션의 서버 형식도 `claudeai-proxy`였다. 그래서 시트 내용은 구글 → Anthropic 서버 → 이 PC로 온다. 문서에는 "커넥터로 가져온 자료는 Anthropic 서버에 저장되고 그 대화와 함께 남으며, 대화를 지우면 지워진다"고 적혀 있다[26]. 모델 없이 부른 `mcp_call`(대화가 없다)이 Anthropic 쪽에 남는지는 문서에 없다. 학습에 대해서는 Gmail·Drive·Calendar 커넥터 자료로 학습하지 않는다고 하는데, Sheets 커넥터는 그 문장에 이름이 없다. 개인 요금제에서 학습 허용을 켜 두었다면 대화에 옮겨 적힌 내용은 학습에 쓰일 수 있다[26]. 이 PC에서는 모델 없이 부른 것이 `persistSession: false`라 Claude Code 세션 기록에 남지 않는다. 채팅으로 읽으면 그 대화 기록(지난 대화)에 시트 내용이 남는다. 이 커넥터들이 구글의 MCP 서버라서, Workspace AI Tools Addendum의 'AI가 움직이는 도구는 구글 MCP를 쓴다'는 요구[42]는 따로 챙길 것이 없다. 연결을 끊은 뒤 가져온 사본을 남기지 않는 일은 그대로 남는다(결정 필요).
+
+### 대시보드에 넣을 가장 작은 범위
+
+1. 연결 확인: 대화 없는 세션(chrome.mjs의 `openSession` 모양)에서 `mcpServerStatus()`로 두 커넥터가 connected인지 본다. 없거나 needs-auth면 claude.ai의 커넥터 화면으로 안내한다.
+2. 열기·읽기: 주소에서 id를 뽑아 `get_spreadsheet`로 탭과 합친 칸을 받고, 칸마다(식·값·서식)를 1,000줄씩 받아 `매장/시트`에 둔다.
+3. 고치기: 표에서 고친 칸을 `고친칸.csv`에 쌓고 식 칸은 잠근다. 구글로는 아직 보내지 않는다.
+4. 새 시트로 저장: Drive `copy_file` → Sheets `update_spreadsheet`(`updateCells`) 한 번 → 다시 읽어 바뀐 칸이 고친 칸과 식 결과뿐인지 본다. 모두 `mcp_call`이라 승인 창도 사용량도 없다.
+5. 채팅(2차): chat.mjs는 `strictMcpConfig`를 둔 채 Sheets 커넥터 설정 하나만 `mcpServers`에 더한다. guard.mjs는 지금 shop 도구 말고는 막으므로 그 커넥터 도구를 열어 준다. 읽기 둘은 미리 허락하고, 쓰기는 지금처럼 [네]를 받는다.
+
+### 남은 확인
+
+- 사람이 구글 시트 화면에서 직접 만든 시트를 주소로 열고 `copy_file`로 복사하는 것. Drive 커넥터는 자기가 만들지 않은 파일의 '바꾸기'(이름, 이동, 휴지통, 공유)를 거절할 수 있다고 스스로 안내한다. 복사는 원본을 바꾸지 않지만 이번에는 커넥터가 만든 시트로만 해 보았다. 계정 주인이 이름이 'shopkit 시험'으로 시작하는 시트를 하나 손으로 만들어 주소를 주면 `loop`로 바로 볼 수 있다.
+- 처음 이을 때 구글 동의 화면의 모습과 받는 권한 범위.
+- 윈도우 PC에서 같은지. 이번에는 만드는 쪽 Mac에서 했다.
+- 구글 MCP Standard Tier는 프로젝트·제품마다 하루 5,000번이다[42]. claude.ai 커넥터가 누구의 할당량을 쓰는지는 문서에서 찾지 못했다.
+- 원래 시트 덮어쓰기(1차 범위 밖). `update_spreadsheet`의 `writeControl.requiredRevisionId`로 그 사이에 바뀌었으면 거절하게 할 수 있을지.
+
+시험이 만든 시트 다섯 개는 지우지 않고 구글 드라이브에 남겼다. 이름은 모두 'shopkit 시험'으로 시작한다.
+
 ## 길 다섯 개 한눈에
 
 가벼운 것부터 놓았다.
@@ -17,7 +93,7 @@
 | 길 | 쓰는 사람 | 만드는 쪽 | 시트 읽기 | 새 시트 | 있는 시트 고치기 | 폴더 고르기 | 판단 |
 |---|---|---|---|---|---|---|---|
 | 1. 파일로 주고받기 | 내려받기·끌어다 놓기·올리기를 매번 손으로 | 없음 (xlsx 읽고 쓰는 부품 하나) | 사람이 받은 파일만 | 사람이 올리고 변환 | 안 됨 | 사람이 올릴 때 | 보조 길로 둔다 |
-| 2. Claude 계정의 구글 커넥터 | claude.ai에서 구글 커넥터 둘을 잇기 | 구글 쪽 준비 없음 | 됨 (탭마다 CSV) | 됨 | 됨 (도구 모양은 문서에 없음) | 폴더 만들기만 | 써 볼 PC에서 먼저 확인할 값어치는 있다 |
+| 2. Claude 계정의 구글 커넥터 | claude.ai에서 구글 커넥터 둘을 잇기 | 구글 쪽 준비 없음 | 됨 (식·서식·합친 칸까지) | 됨 (Drive 커넥터로) | 됨 | 폴더 만들기만 | 시험에서 한 바퀴가 돌았다(커넥터 시험 결과) |
 | 3. 만드는 쪽 OAuth 앱 + Picker | 구글 연결 한 번, 시트마다 고르기 | 클라우드 프로젝트, 심사 없음 | 됨 | 됨 | 됨 | Picker로 폴더 고르기 (**시험**) | 이 연결 방식을 쓴다 |
 | 4. 구글 공식 MCP·CLI | (사람이 직접 쓰려면) 클라우드 콘솔에서 개인 모드 설정 | 3과 같음 | 됨 | 됨 | 됨 | 됨 | 3의 통로로 쓴다 |
 | 5. 전용 브라우저 자리 | 구글 로그인 한 번 | 브라우저 조작 | 불안정 | 화면 조작 | 화면 조작 | 화면 조작 | 쓰지 않는다 |
@@ -41,8 +117,8 @@ claude.ai에는 Google Drive 커넥터와, 편집을 맡는 Google Sheets 커넥
 | 쓰는 사람이 하는 일 | claude.ai의 **Customize > Connectors**에서 Google Drive와 Google Sheets를 각각 연결한다. 구글 로그인과 허용이 두 번이다. Team·Enterprise 요금제면 관리자가 먼저 켜야 한다[26] |
 | 만드는 쪽이 준비할 것 | 구글 쪽은 없다. claude.ai로 로그인한 Claude Code는 커넥터를 저절로 받아 오고, Agent SDK 세션도 그렇다[28]. 대시보드는 이미 크롬 도구를 `mcp_call`로 모델 없이 부르고 있다. 같은 방법으로 커넥터 도구도 사용량 없이 부를 수 있다[29] |
 | 되는 것 | Drive 커넥터는 시트를 탭마다 CSV로 바꿔 읽는다. 내보내기는 약 10MB까지다[27]. 파일과 폴더 만들기, 시트 편집, 새 시트 만들기[26] |
-| 안 되는 것 | Claude가 만들지 않은 파일은 이동·공유·휴지통이 안 된다[26][27]. 고르는 화면(Picker)이 없어서 이름 검색이나 주소 붙여넣기로 찾는다. Drive 커넥터는 CSV라 식과 합친 칸이 사라진다 |
-| 깨질 수 있는 곳 | Sheets 커넥터 도구의 이름과 인자가 공개 문서에 없다. 바뀌어도 알 길이 없다. 지금 채팅은 `strictMcpConfig`를 켜고 장부 도구 말고는 막아 두어서 커넥터가 들어오는지 모른다(**시험**). 커넥터는 Anthropic 서버를 거쳐 구글에 붙는다[28]. 커넥터로 가져온 자료는 Anthropic 서버에 저장되고 대화와 같이 남는다고 적혀 있다[26]. 권한이 드라이브 전체다 |
+| 안 되는 것 | Claude가 만들지 않은 파일은 이동·공유·휴지통이 안 된다[26][27]. 고르는 화면(Picker)이 없어서 이름 검색이나 주소 붙여넣기로 찾는다. Drive 커넥터로 읽으면 CSV라 식과 합친 칸이 사라진다. Sheets 커넥터로 읽으면 남는다(커넥터 시험 결과) |
+| 깨질 수 있는 곳 | Sheets 커넥터는 구글의 Sheets MCP 서버이고, 도구 이름과 인자는 구글 문서[31]와 같았다(커넥터 시험 결과). 지금 채팅은 `strictMcpConfig` 때문에 커넥터가 들어오지 않는다. 커넥터 하나를 이름으로 넣어 풀 수 있다(커넥터 시험 결과). 커넥터는 Anthropic 서버를 거쳐 구글에 붙는다[28]. 커넥터로 가져온 자료는 Anthropic 서버에 저장되고 대화와 같이 남는다고 적혀 있다[26]. 권한이 드라이브 전체다 |
 
 ### 3. 만드는 쪽의 구글 OAuth 앱 (데스크톱, 127.0.0.1, PKCE, `drive.file`, Picker)
 
@@ -196,7 +272,7 @@ claude.ai에는 Google Drive 커넥터와, 편집을 맡는 Google Sheets 커넥
 | G1 | 쓰는 사람의 시트(또는 탭이 여럿이고 합친 칸, 식, 날짜, 금액이 든 비슷한 시트)를 **파일 > 다운로드 > xlsx**로 받는다 | 탭, 식, 합친 칸이 남았는지. 구글에만 있는 함수가 있으면 무엇으로 바뀌었는지 |
 | G2 | G1의 xlsx를 드라이브에 올리고 **파일 > Google Sheets로 저장** | 원래 시트와 식, 서식, 합친 칸이 같은지 |
 | G3 | 데스크톱용 Google Drive가 깔려 있으면 그 폴더에서 구글 시트를 찾아 본다 | 파일이 어떤 모양인지. 두 번 누르면 브라우저로 열리는지. xlsx를 그 폴더에 넣으면 드라이브에서 무엇으로 보이는지 |
-| G4 | claude.ai **Customize > Connectors**에서 Google Drive와 Google Sheets를 잇고, Claude 앱 Code에서 `/mcp`를 본다 | 두 커넥터가 목록에 있는지, 도구 이름이 무엇인지. 길 2를 판단하는 데 쓴다 |
+| G4 | claude.ai **Customize > Connectors**에서 Google Drive와 Google Sheets를 잇고, Claude 앱 Code에서 `/mcp`를 본다 | 두 커넥터가 목록에 있는지, 도구 이름이 무엇인지. 길 2를 판단하는 데 쓴다. 만드는 쪽 PC에서 했다(커넥터 시험 결과) |
 | G5 | 구글 계정이 회사 워크스페이스 계정인지, 2단계 인증이 어떤지 적는다 | 관리자가 외부 앱을 막을 수 있는지 |
 
 ### 나. 만드는 쪽 계정에서 (만들기 전에, 30분)
