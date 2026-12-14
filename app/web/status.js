@@ -35,7 +35,7 @@ function setStatus(st) {
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
   const job = $('#job');
-  let text = null, stop = null, more = null, hint = null, big = false;
+  let text = null, stop = null, more = null, big = false;
   if (st.job && st.job.phase === 'mall') {
     text = `지난번과 다른 쇼핑몰이에요(지난번 ${st.job.from}, 지금 ${st.job.to}). 이 쇼핑몰로 바꿀까요?`;
     more = stBtn('바꾸기', () => answerMall(true), 'on');
@@ -46,23 +46,24 @@ function setStatus(st) {
     text = st.job.via === 'chrome' ? (p === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
         : p === 'check' ? '크롬의 새 탭에서 카페24에 로그인돼 있는지 보는 중이에요.'
         : p === 'read' ? `크롬의 새 탭에서 카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 그 탭은 그대로 두세요.` : '크롬에 새 탭을 여는 중이에요.')
-      : p === 'plain' ? `열린 ${win}에서 카페24에 로그인해 주세요. 다 되면 그 창을 닫아 주세요.`
+      : p === 'plain' ? `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : ''}열린 ${win}에서 카페24에 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.`
       : p === 'closed' ? '로그인하지 않고 창을 닫았어요. 다시 열어서 로그인해 주세요.'
-      : p === 'check' ? '로그인이 됐는지 보는 중이에요.'
+      : p === 'check' ? '로그인을 확인하는 중이에요.'
       : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
       : !st.job.browser ? '카페24를 여는 중이에요.'
       : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
-      : `${f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 그 창을 닫아 주세요.`;
+      : `${f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.`;
     big = st.job.via !== 'chrome' && (p === 'plain' || p === 'closed') || st.job.via === 'chrome' && p === 'tab';
     stop = () => act('/api/cafe24/cancel');
-    if (p === 'plain') { more = [stBtn('창 앞으로', () => act('/api/cafe24/front'), 'on'), stBtn('닫았어요', () => act('/api/cafe24/closed'), 'ghost')]; hint = null; }
-    if (p === 'closed') more = stBtn('다시 열기', () => act('/api/cafe24/reopen'), 'on');
+    // 그 단계에서 할 일 하나만 크게(go). 창을 그냥 닫아도 저절로 넘어간다
+    if (p === 'plain') more = [stBtn('로그인 다 했어요', () => act('/api/cafe24/done'), 'go'), stBtn('창 앞으로', () => act('/api/cafe24/front'))];
+    if (p === 'closed') more = stBtn('다시 열기', () => act('/api/cafe24/reopen'), 'go');
   } else if (c === 'signing') {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
     stop = () => act('/api/claude/cancel');
   }
   // 처음 준비 팝업이 떠 있으면 이 안내도 팝업 안에 보인다. 같은 안내가 두 군데 겹치지 않게 위쪽 줄은 숨긴다
-  const body = text ? [el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop))] : null;
+  const body = text ? [el('span', null, text), el('span', { class: 'btns' }, more, stBtn('그만두기', stop))] : null;
   const inPopup = Steps.show(st, body);
   job.hidden = !text || inPopup;
   job.classList.toggle('big', big);

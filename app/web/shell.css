@@ -109,9 +109,13 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .ask-note { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
 .job { flex-wrap: wrap; }
 .job .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.job .hint { margin: 0; color: inherit; font-weight: 500; }
 .job.big { font-size: 17px; padding: 16px 18px; background: #fff4d6; color: var(--ink); border: 2px solid var(--notice-line); }
 .job.big .btn { font-size: 14px; padding: 8px 14px; }
+/* 안내 줄과 준비 팝업에서 그 단계에 할 일 하나: 가장 크고 눈에 띄게 */
+.btn.go, .job.big .btn.go { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 16px; font-weight: 700; padding: 10px 20px; min-height: 44px; }
+.btn.go:hover { background: var(--accent-ink); }
+.first-use-job .btn.go { flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 18px; }
+.job, .first-use-job { word-break: keep-all; }
 .chat-error { background: var(--alert-bg); border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
 .chat-error .btn { margin-top: 8px; }
 .chat-foot { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
