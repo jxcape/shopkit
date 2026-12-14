@@ -253,7 +253,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
   const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
   let last = null;
   const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
-  t.after(() => clearInterval(watching));
+  t.after(async () => { clearInterval(watching); m.c.cancel(); for (const w of opened) await w.end(); });
   const signIn = async (round) => {
     await until(() => m.c.job?.phase === 'plain' && opened.length === round, 600);
     m.asked.length = 0;
@@ -269,7 +269,8 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
       // 다른 창 뒤에 숨거나 내려가 있으면 [창 앞으로]
       windows(ids, 'minimize');
       assert.match(windows(ids, 'iconic'), /True/);
-      await m.c.front();
+      const other = m.c.job.other;
+      await m.c.front().catch((e) => { log(`앞으로 부르지 못함: ${other?.tried?.()} / 보이는 창: ${visibleWindows(b, m.profile).join(', ')}`); throw e; });
       assert.doesNotMatch(windows(ids, 'iconic'), /True/);
     }
     log('로그인됨. 창을 닫는다');
