@@ -73,6 +73,14 @@ jobs:
           Set-Location app
           ../package/node/node.exe --test "test/*.test.mjs"
 
+  chrome-probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - shell: powershell
+        run: ./tests/windows/chrome-probe.ps1
+
   claude-app:
     needs: package
     runs-on: windows-latest
