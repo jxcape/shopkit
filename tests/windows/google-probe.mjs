@@ -27,9 +27,11 @@ for (const b of (await listBrowsers()).filter((x) => ['chrome', 'edge'].includes
     const w = await openWindow({ exe, profile });
     const page = await w.page();
     await page.goto(URL);
-    await page.waitForSelector('input[type=email]', { timeout: 30000 });
-    await page.fill('input[type=email]', made());
-    await page.keyboard.press('Enter');
+    await sleep(6000);
+    await page.screenshot({ path: path.join(out, `${b.kind}-attached-first.png`) });
+    console.log(`${b.kind} attached first: ${page.url().split('?')[0]} | ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 200)}`);
+    const box = page.locator('input[type=email], #identifierId').first();
+    if (await box.count()) { await box.fill(made()); await page.keyboard.press('Enter'); } else console.log('  no address box');
     await sleep(8000);
     await page.screenshot({ path: path.join(out, `${b.kind}-attached.png`) });
     console.log(`${b.kind} attached: webdriver ${await page.evaluate(() => navigator.webdriver)}, ${page.url().split('?')[0]}, ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 300)}`);
@@ -40,7 +42,7 @@ for (const b of (await listBrowsers()).filter((x) => ['chrome', 'edge'].includes
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'g-'));
     const w = openPlain({ exe, profile, url: URL });
     for (let i = 0; i < 40 && w.state() !== 'open'; i++) await sleep(500);
-    await sleep(6000);
+    await sleep(8000);
     const env = { E: path.basename(exe), P: profile, T: made(), F: path.join(out, `${b.kind}-plain.png`) };
     console.log(`${b.kind} plain: ${w.state()} ` + ps(WIN + `[void][P.W]::ShowWindow($h, 9); [void][P.W]::SetForegroundWindow($h); Start-Sleep 1
 $s = New-Object -ComObject WScript.Shell; $s.SendKeys($env:T); Start-Sleep 1; $s.SendKeys('{ENTER}'); Start-Sleep 8
@@ -50,6 +52,19 @@ $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); $ok = [P.W]::PrintW
 $bmp.Save($env:F); "printed $ok $($r.Right - $r.Left)x$($r.Bottom - $r.Top)"
 $g2 = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top); $gg = [Drawing.Graphics]::FromImage($g2); $gg.CopyFromScreen($r.Left, $r.Top, 0, 0, $g2.Size); $g2.Save($env:F.Replace('.png', '-screen.png'))`, env));
     await w.end();
+  }
+}
+for (const b of (await listBrowsers()).filter((x) => ['chrome', 'edge'].includes(x.kind))) {
+  for (const headless of [false, true]) {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'c-'));
+    const w = await openWindow({ exe: runnable(b), profile, headless });
+    const page = await w.page();
+    const res = await page.goto('https://eclogin.cafe24.com/Shop/', { waitUntil: 'load', timeout: 60000 }).catch((e) => ({ status: () => e.message.split('\n')[0] }));
+    await sleep(3000);
+    const look = await page.evaluate(() => ({ title: document.title, inputs: document.querySelectorAll('input').length, text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 160), ua: navigator.userAgent }));
+    console.log(`cafe24 ${b.kind} headless=${headless}: status ${res?.status?.()} ${page.url().split('?')[0]} | ${JSON.stringify(look)}`);
+    await page.screenshot({ path: path.join(out, `cafe24-${b.kind}-${headless ? 'headless' : 'window'}.png`) });
+    await w.close();
   }
 }
 process.exit(0);

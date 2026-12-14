@@ -1,5 +1,6 @@
 // 카페24 재고 화면을 읽는다. 브라우저를 우리 전용 자리로 띄운다.
-// 로그인은 사람이 아무것도 붙이지 않은 보통 창에서 한다. 앱이 붙는 창은 로그인이 된 뒤 재고 화면을 읽을 때만 쓴다.
+// 로그인은 사람이 아무것도 붙이지 않은 보통 창에서 한다. 앱이 붙는 창은 로그인이 된 뒤 재고 화면을 읽을 때만 쓰고, 화면 없이(headless) 띄운다.
+// 그래서 사람 눈에 창이 보이는 것은 로그인할 때 한 번뿐이다.
 // 여는 화면은 로그인 화면과 재고 관리 화면뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -102,8 +103,9 @@ export class Cafe24 {
      dir: 브라우저들의 전용 자리를 두는 곳
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
+     headless: 앱이 붙는 창을 화면 없이 띄우나. 같은 전용 자리를 쓰므로 보통 창에서 한 로그인이 그대로 쓰인다
      hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다 */
-  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = false, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
+  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = true, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
     Object.assign(this, { dir, linkFile, site, browsers, headless, plain, lastMall, onChange, loginTimeout, hiddenMs, job: null });
     /* 남기는 것: mall 쇼핑몰, out 로그인이 풀렸나, exe 로그인한 브라우저, kept '이전 세션의 탭 열기'를 켜 둔 브라우저들 */
     this.link = readJson(linkFile, {}) ?? {};
@@ -222,13 +224,14 @@ export class Cafe24 {
       }
     }
   }
-  /* 재고를 읽을 붙은 창. 사람이 볼 일이 없어 작업 표시줄로 내려 둔다. 기본 브라우저가 그사이 바뀌었으면 새로 연다 */
+  /* 재고를 읽을 붙은 창. 사람이 볼 일이 없어 화면 없이 띄운다(화면이 있게 띄우는 시험에서는 작업 표시줄로 내려 둔다).
+     기본 브라우저가 그사이 바뀌었으면 새로 연다 */
   async #window() {
     const b = await this.#browser();
     if (this.#win && this.#win.browser.kind !== b.kind) await this.#close();
     if (!this.#win) {
       this.#win = await this.#attach();
-      await this.#win.window('minimized');
+      if (!this.headless) await this.#win.window('minimized');
     }
     return this.#win;
   }

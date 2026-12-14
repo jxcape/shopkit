@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import { chromium } from 'playwright-core';
 import { browserAt, listBrowsers } from '../lib/browser.mjs';
 import { Cafe24, SITE } from '../lib/cafe24.mjs';
@@ -22,11 +22,15 @@ async function browsers() {
   return fs.readdirSync(base).filter((n) => /^chromium-\d+$/.test(n)).sort().map((n) => path.join(base, n, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')).filter((p) => fs.existsSync(p)).slice(-1).map(browserAt);
 }
 const BROWSERS = await browsers();
-/* 브라우저마다 한 번씩 */
-function each(name, fn, { skip = false, timeout = 90000 } = {}) {
+/* 브라우저마다 한 번씩. 브라우저를 띄우는 시험이라 오래 걸려서 세 개씩 함께 돌린다(자리와 쇼핑몰은 시험마다 따로다) */
+const suites = BROWSERS.map((b) => ({ b, tests: [] }));
+function each(name, fn, { skip = false, timeout = 120000 } = {}) {
   if (!BROWSERS.length) test(name, { skip: '브라우저가 없음' });
-  for (const b of BROWSERS) test(`${b.label}: ${name}`, { skip, timeout }, (t) => fn(t, b));
+  for (const s of suites) s.tests.push([name, { skip, timeout }, fn]);
 }
+process.nextTick(() => {
+  for (const { b, tests } of suites) describe(b.label, { concurrency: 3 }, () => { for (const [name, o, fn] of tests) test(name, o, (t) => fn(t, b)); });
+});
 
 test('주소에서 몰 아이디 알아내기', () => {
   assert.equal(SITE.mallOf('https://testmall.cafe24.com/disp/admin/shop1/main/dashboard'), 'testmall');
@@ -233,8 +237,14 @@ function commandLines(b, profile) {
 /* 윈도우: 그 프로세스들의 창을 닫는다(사람이 X를 누르는 것과 같다), 내린다, 내려가 있는지 본다 */
 function windows(ids, what) {
   const script = `Add-Type -Namespace T -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
-    Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { switch ($env:WHAT) { 'close' { $_.CloseMainWindow() } 'minimize' { [T.W]::ShowWindow($_.MainWindowHandle, 6) } 'iconic' { [T.W]::IsIconic($_.MainWindowHandle) } } }`;
+    Get-Process -Id ($env:IDS -split ' ') | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $p = $_; switch ($env:WHAT) { 'close' { $p.CloseMainWindow() } 'minimize' { [T.W]::ShowWindow($p.MainWindowHandle, 6) } 'iconic' { [T.W]::IsIconic($p.MainWindowHandle) } } }`;
   return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, IDS: ids.join(' '), WHAT: what }, encoding: 'utf8' }).trim();
+}
+
+/* 윈도우: 우리 자리로 켜진 브라우저 가운데 사람 눈에 보이는 창이 있는 것 */
+function visibleWindows(b, profile) {
+  const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Id) $($_.MainWindowTitle)" }`;
+  return execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, P: profile, E: path.basename(b.exe) }, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
 }
 
 each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
@@ -271,9 +281,17 @@ each('진짜 보통 창: 아무것도 붙지 않고, 닫으면 읽기로 넘어�
     await signIn(round);
     assert.equal((await p).rows.length, 3);
     log(`${round}번째 다 읽음`);
-    // 대시보드를 껐다 켜도 다시 묻지 않는다: 세션 쿠키가 창을 닫고 다시 띄운 뒤에도 남는다
-    m.c = m.make({ plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
-    assert.equal((await m.c.fetchStock()).rows.length, 3);
+    // 대시보드를 껐다 켜도 다시 묻지 않는다: 세션 쿠키가 창을 닫고 다시 띄운 뒤에도 남는다.
+    // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도)
+    m.c = m.make({ headless: true, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
+    const reading = m.c.fetchStock();
+    const seen = new Set();
+    for (let done = false; !done;) {
+      done = await Promise.race([reading.then(() => true), new Promise((r) => setTimeout(r, 300, false))]);
+      for (const line of visibleWindows(b, m.profile)) seen.add(line);
+    }
+    assert.equal((await reading).rows.length, 3);
+    assert.deepEqual([...seen], []);
     assert.equal(opened.length, round);
     m.valid++; // 카페24 쪽 로그인이 풀린다
   }
@@ -315,7 +333,7 @@ each('엣지로만 연결하던 때의 기록이 있으면 기본 브라우저�
   await until(() => m.c.job?.phase === 'plain');
   assert.deepEqual([m.c.state, m.c.job.browser], ['out', b.label]);
   await p;
-  assert.deepEqual([m.saved().exe, m.saved().kept], [b.exe, b.kind === 'edge' ? ['edge'] : ['edge', b.kind]]);
+  assert.deepEqual([m.saved().exe, m.saved().kept ?? ['edge']], [b.exe, b.kind === 'edge' ? ['edge'] : ['edge', b.kind]]); // 엣지는 그때 이미 켜 두었다
 });
 
 each('읽은 수가 다르면 저장할 것을 주지 않는다', async (t, b) => {

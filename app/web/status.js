@@ -44,7 +44,7 @@ function setStatus(st) {
       : p === 'check' ? '로그인이 됐는지 보는 중이에요.'
       : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
       : !st.job.browser ? '카페24를 여는 중이에요.'
-      : f === 'in' ? `카페24 재고를 읽으려고 ${win}을 여는 중이에요.`
+      : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
       : `${f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 그 창을 닫아 주세요.`;
     big = p === 'plain' || p === 'closed';
     stop = () => act('/api/cafe24/cancel');
