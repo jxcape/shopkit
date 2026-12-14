@@ -1,4 +1,5 @@
 // 아무것도 붙이지 않은 보통 브라우저 창. 사람이 로그인하고 닫는다. 앱은 창이 닫혔는지만 본다.
+// 명령줄에도 자동화나 원격 조종에 쓰는 것을 넣지 않는다. 그래서 구글이 이 창의 로그인을 막지 않는다.
 import { execFile, spawn } from 'node:child_process';
 import path from 'node:path';
 import { POWERSHELL } from './browser.mjs';
@@ -38,7 +39,19 @@ function watch(exe, profile, tell) {
   return () => clearInterval(timer);
 }
 
-/* 창을 띄운다. { state(): 'start'|'open'|'hidden'|'none', end(): 남은 것을 끝낸다 } */
+/* 숨은 창을 앞으로 부른다: 내렸다가 다시 올린다. 윈도우는 뒤에 있는 프로그램이 창을 앞으로 가져오는 것을 막지만, 내렸던 창을 되살리면 앞으로 온다 */
+const FRONT = `
+Add-Type -Namespace ShopKit -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+foreach ($id in $env:SHOPKIT_IDS -split ' ') {
+  $h = (Get-Process -Id $id -ErrorAction SilentlyContinue).MainWindowHandle
+  if (-not $h -or $h -eq 0) { continue }
+  if (-not [ShopKit.Win]::IsIconic($h)) { [void][ShopKit.Win]::ShowWindow($h, 6) }
+  [void][ShopKit.Win]::ShowWindow($h, 9)
+  [void][ShopKit.Win]::SetForegroundWindow($h)
+  'ok'
+}`;
+
+/* 창을 띄운다. { state(): 'start'|'open'|'hidden'|'none', front(): 앞으로 부른다, end(): 남은 것을 끝낸다 } */
 export function openPlain({ exe, profile, url, args = [] }) {
   let state = 'start', ids = [];
   const stop = watch(exe, profile, (line) => {
@@ -51,6 +64,11 @@ export function openPlain({ exe, profile, url, args = [] }) {
   child.on('error', () => { state = 'none'; });
   return {
     state: () => state,
+    front() {
+      if (process.platform !== 'win32' || !ids.length) return Promise.resolve(false);
+      return new Promise((ok) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(FRONT, 'utf16le').toString('base64')],
+        { windowsHide: true, timeout: 20000, env: { ...process.env, SHOPKIT_IDS: ids.join(' ') } }, (e, out) => ok(/ok/.test(out ?? ''))));
+    },
     async end() {
       // 먼저 창을 닫아 달라고 하고(그래야 로그인이 저장된다), 그래도 남아 있으면 끝낸다
       for (const force of [false, true]) {

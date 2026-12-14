@@ -81,6 +81,8 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .job { flex-wrap: wrap; }
 .job .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .job .hint { margin: 0; color: inherit; font-weight: 500; }
+.job.big { font-size: 17px; padding: 16px 18px; background: #fff4d6; color: var(--ink); border: 2px solid var(--notice-line); }
+.job.big .btn { font-size: 14px; padding: 8px 14px; }
 .chat-error { background: var(--alert-bg); border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
 .chat-error .btn { margin-top: 8px; }
 .chat-foot { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
