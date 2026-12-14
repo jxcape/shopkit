@@ -31,29 +31,31 @@ function setStatus(st) {
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
   const job = $('#job');
-  let text = null, stop = null, more = null, hint = null;
+  let text = null, stop = null, more = null, hint = null, big = false;
   if (st.job && st.job.phase === 'mall') {
     text = `지난번과 다른 쇼핑몰이에요(지난번 ${st.job.from}, 지금 ${st.job.to}). 이 쇼핑몰로 바꿀까요?`;
     more = stBtn('바꾸기', () => answerMall(true), 'on');
     stop = () => answerMall(false);
   } else if (st.job) {
-    // 평소 쓰는 창과 따로 열리고 그 안에서는 로그인이 안 되어 있어 놀라기 쉽다. 무슨 창인지, 왜 또 로그인하는지 말해 준다
-    const win = st.job.browser ? `${st.job.browser} 창` : '창';
-    text = st.job.phase === 'login' ? `${f === 'out' ? `카페24 로그인이 풀렸어요. 따로 열린 ${win}에서 다시 로그인해 주세요.` : `따로 열린 ${win}에서 카페24에 로그인해 주세요. 평소 쓰는 창과 따로라서 처음 한 번은 로그인해야 해요.`} 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.`
-      : st.job.phase === 'plain' ? `새로 열린 ${win}에서 카페24에 로그인해 주세요. 로그인한 뒤 그 창을 닫아 주세요.`
-      : st.job.phase === 'check' ? '로그인이 됐는지 보는 중이에요. 조금 걸릴 수 있어요.'
-      : st.job.phase === 'dialog' ? `열린 ${win}에 뜬 물음에 답해 주세요. 그러면 알아서 이어져요.`
-      : st.job.phase === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 열린 창은 그대로 두세요.`
-      : !st.job.browser || f === 'in' ? `${win}을 여는 중이에요.`
-      : `${win}이 따로 하나 열려요. ${f === 'out' ? '카페24에 다시 로그인해 주세요.' : '처음 한 번만 카페24에 로그인해 주세요.'}`;
+    // 로그인은 따로 뜨는 보통 창에서 한다. 그 창이 대시보드를 덮으므로, 뜨기 전에 할 일을 먼저 말해 둔다
+    const win = st.job.browser ? `${st.job.browser} 창` : '창', p = st.job.phase;
+    text = p === 'plain' ? `열린 ${win}에서 카페24에 로그인해 주세요. 다 되면 그 창을 닫아 주세요.`
+      : p === 'closed' ? '로그인하지 않고 창을 닫았어요. 다시 열어서 로그인해 주세요.'
+      : p === 'check' ? '로그인이 됐는지 보는 중이에요.'
+      : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
+      : !st.job.browser ? '카페24를 여는 중이에요.'
+      : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
+      : `${f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 그 창을 닫아 주세요.`;
+    big = p === 'plain' || p === 'closed';
     stop = () => act('/api/cafe24/cancel');
-    if (st.job.phase === 'login') { hint = '구글 로그인이 막히나요?'; more = stBtn('다른 창으로 로그인', () => act('/api/cafe24/other')); }
-    if (st.job.phase === 'plain') { hint = '닫았는데 그대로인가요?'; more = stBtn('닫았어요', () => act('/api/cafe24/closed')); }
+    if (p === 'plain') { more = [stBtn('창 앞으로', () => act('/api/cafe24/front'), 'on'), stBtn('닫았어요', () => act('/api/cafe24/closed'), 'ghost')]; hint = null; }
+    if (p === 'closed') more = stBtn('다시 열기', () => act('/api/cafe24/reopen'), 'on');
   } else if (c === 'signing') {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
     stop = () => act('/api/claude/cancel');
   }
   job.hidden = !text;
+  job.classList.toggle('big', big);
   if (text) job.replaceChildren(el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop)));
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
