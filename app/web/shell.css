@@ -13,6 +13,7 @@ textarea { font: inherit; }
 .st > i { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
 .st.ok > i { background: #1a9c5b; }
 .st.last { color: var(--muted); }
+.st.lead { color: var(--accent-ink); font-weight: 600; white-space: normal; }
 .btn.primary { justify-content: center; }
 .btn.fetch { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.fetch:hover:enabled { background: var(--accent-ink); }

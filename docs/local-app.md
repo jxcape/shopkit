@@ -29,7 +29,7 @@
 - `GET /api/health`는 token 없이 `{ok:true, version}`을 준다.
 - Claude Code는 공식 설치본을 고치지 않고 쓴다. 자리는 `%USERPROFILE%\.local\bin\claude.exe`, 없으면 PATH, 시험할 때는 `SHOPKIT_CLAUDE`.
 - 바탕화면 아이콘은 설치가 만들고, 앱이 처음 켜질 때 바탕화면과 시작 메뉴의 아이콘을 한 번 챙긴다. 그 뒤에 사람이 지운 것은 다시 만들지 않는다. 만드는 것은 `windows/icon.js`, 만든 자리는 `data/icon.json`에 있다.
-- 카페24를 평소 크롬의 새 탭으로 읽는 길: 크롬 확장 Claude in Chrome이 Claude Code와 이어져 있으면, 앱이 Claude Code를 `--chrome`으로 띄우고 크롬 도구만 바로 부른다(`mcp_call`). 모델에게 묻지 않아 사용량이 들지 않는다. 카페24 주소만 열고 글만 읽는다. 이어져 있지 않으면 따로 띄우는 창의 길로 간다(`app/lib/chrome.mjs`).
+- 카페24를 평소 크롬의 새 탭으로 읽는 길: 크롬 확장 Claude in Chrome이 Claude Code와 이어져 있으면, 앱이 Claude Code를 `--chrome`으로 띄우고 크롬 도구만 바로 부른다(`mcp_call`). 모델에게 묻지 않아 사용량이 들지 않는다. 카페24 주소만 열고 글만 읽는다. [카페24 연결]과 [재고 가져오기]가 모두 이 길을 먼저 쓰고, 이어져 있지 않으면 따로 띄우는 창의 길로 간다. 이 길로 연결한 쇼핑몰은 `data/chrome.json`에 둔다(`app/lib/chrome.mjs`).
 - 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`, `app/`(node_modules 포함), `windows/`(켜기와 지우기)가 들어 있다. Claude Code 실행 파일은 넣지 않는다.
 
 ## 안전

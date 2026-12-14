@@ -181,6 +181,31 @@ test('평소 크롬으로 읽기: 알려 주지 않는 Claude Code면 쓰지 않
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/chrome.json'), 'utf8')).later, true);
 });
 
+test('평소 크롬과 이어져 있으면 [카페24 연결]과 재고 가져오기가 크롬의 새 탭으로 가고, 위쪽은 연결됨으로 바뀐다', async (t) => {
+  const s = await start(t);
+  s.put('login', JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
+  s.put('chrome.json', JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, loginAfter: 3, mall: 'testmall' }));
+  await until(async () => (await s.status()).claude === 'in');
+  const st = (await s.post('/api/chrome/check')).json();
+  assert.equal(st.chrome.state, 'ready');
+  assert.equal(st.cafe24, 'none');
+  assert.equal((await s.post('/api/cafe24/connect')).status, 200);
+  await until(async () => (await s.status()).job?.phase === 'tab', 20000); // 로그인돼 있지 않아 열린 탭에서 로그인하라고 한다
+  await until(async () => { const x = await s.status(); return !x.job && x.cafe24 === 'in' && x; }, 30000);
+  const tabs = () => JSON.parse(fs.readFileSync(path.join(s.dir, 'chrome-state.json'), 'utf8')).tools;
+  assert.ok(tabs().includes('navigate https://eclogin.cafe24.com/Shop/'), tabs().join());
+  assert.ok(!fs.existsSync(path.join(s.dir, 'home/data/cafe24.json'))); // 보통 창의 길은 쓰지 않았다
+  assert.equal((await s.post('/api/stock/fetch')).status, 200);
+  await until(async () => (await s.status()).last, 30000);
+  assert.ok(tabs().includes('navigate https://testmall.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=1'), tabs().join());
+  assert.match(fs.readdirSync(path.join(s.dir, '매장/받은파일')).join(), /재고/);
+  // 확장이 끊기면 위쪽은 보통 창의 길 기준으로 돌아온다
+  s.put('chrome.json', JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: false }, linked: false }));
+  const off = (await s.post('/api/chrome/check')).json();
+  assert.equal(off.chrome.state, 'installed');
+  assert.equal(off.cafe24, 'none');
+});
+
 test('Claude Code가 없을 때', async (t) => {
   const s = await start(t, { SHOPKIT_CLAUDE: '/없는/claude' });
   await until(async () => (await s.status()).claude === 'missing');

@@ -121,6 +121,29 @@ test('쇼핑몰을 모르면 로그인 화면을 열고 로그인한 쇼핑몰�
   assert.equal((await c.fetchStock(null)).mall, 'testmall');
 });
 
+test('[카페24 연결]: 로그인돼 있으면 바로 연결되고, 아니면 열린 탭에서 로그인하기를 기다린다', async (t) => {
+  const signed = fakeChrome();
+  const a = link(t, signed);
+  await a.c.check();
+  assert.equal(await a.c.connect('testmall'), 'testmall');
+  assert.deepEqual(a.phases, ['open', 'check']);
+  assert.equal(signed.closed, 1);
+  assert.equal(a.c.mall, 'testmall');
+  assert.equal(new ChromeLink({ dir: a.dir, site: SITE }).mall, 'testmall'); // 껐다 켜도 남는다
+
+  const out = fakeChrome({ loginAfter: 10 });
+  const b = link(t, out);
+  await b.c.check();
+  assert.equal(await b.c.connect(null), 'testmall'); // 쇼핑몰을 모르면 로그인 화면에서
+  assert.deepEqual(b.phases, ['open', 'tab']);
+  assert.equal(out.calls.filter((n) => n === 'navigate').length, 1);
+
+  const c = link(t, fakeChrome({ linked: false }));
+  c.c.state = 'ready';
+  assert.equal(await c.c.connect('testmall'), null); // 이어져 있지 않으면 보통 창으로
+  assert.equal(c.c.mall, null);
+});
+
 test('이어져 있지 않으면 null을 주고 다른 길로 가게 한다', async (t) => {
   const f = fakeChrome({ linked: false });
   const { c } = link(t, f);
