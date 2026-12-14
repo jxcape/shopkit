@@ -73,13 +73,18 @@ jobs:
           Set-Location app
           ../package/node/node.exe --test "test/*.test.mjs"
 
-  chrome-probe:
+  chrome:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - shell: powershell
-        run: ./tests/windows/chrome-probe.ps1
+      - name: Claude in Chrome on a PC with no sign-in and no extension
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          irm https://claude.ai/install.ps1 | iex
+          Push-Location app; npm ci --omit=optional --no-audit --no-fund; Pop-Location
+          node tests/windows/chrome-check.mjs "$env:USERPROFILE\.local\bin\claude.exe"
 
   claude-app:
     needs: package
@@ -96,7 +101,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [test, app, claude-app]
+    needs: [test, app, claude-app, chrome]
     runs-on: ubuntu-latest
     permissions:
       contents: write

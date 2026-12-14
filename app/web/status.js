@@ -39,7 +39,9 @@ function setStatus(st) {
   } else if (st.job) {
     // 평소 쓰는 창과 따로 열리고 그 안에서는 로그인이 안 되어 있어 놀라기 쉽다. 무슨 창인지, 왜 또 로그인하는지 말해 준다
     const win = st.job.browser ? `${st.job.browser} 창` : '창';
-    text = st.job.phase === 'login' ? `${f === 'out' ? `카페24 로그인이 풀렸어요. 따로 열린 ${win}에서 다시 로그인해 주세요.` : `따로 열린 ${win}에서 카페24에 로그인해 주세요. 평소 쓰는 창과 따로라서 처음 한 번은 로그인해야 해요.`} 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.`
+    text = st.job.via === 'chrome' ? (st.job.phase === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
+      : st.job.phase === 'read' ? `크롬의 새 탭에서 카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 그 탭은 그대로 두세요.` : '크롬에 새 탭을 여는 중이에요.')
+      : st.job.phase === 'login' ? `${f === 'out' ? `카페24 로그인이 풀렸어요. 따로 열린 ${win}에서 다시 로그인해 주세요.` : `따로 열린 ${win}에서 카페24에 로그인해 주세요. 평소 쓰는 창과 따로라서 처음 한 번은 로그인해야 해요.`} 로그인하면 알아서 이어져요. 창이 안 보이면 화면 맨 아래 작업 표시줄에서 찾아 주세요.`
       : st.job.phase === 'plain' ? `새로 열린 ${win}에서 카페24에 로그인해 주세요. 로그인한 뒤 그 창을 닫아 주세요.`
       : st.job.phase === 'check' ? '로그인이 됐는지 보는 중이에요. 조금 걸릴 수 있어요.'
       : st.job.phase === 'dialog' ? `열린 ${win}에 뜬 물음에 답해 주세요. 그러면 알아서 이어져요.`
@@ -58,6 +60,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true);
+  ChromeSetup.show(st);
   Chat.onStatus(st);
 }
 

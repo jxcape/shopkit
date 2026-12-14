@@ -173,6 +173,14 @@ test('채팅: 멈춤, 겹쳐 보내기', async (t) => {
   assert.ok(!events.includes('error'));
 });
 
+test('평소 크롬으로 읽기: 알려 주지 않는 Claude Code면 쓰지 않고, [나중에]는 남는다', async (t) => {
+  const s = await start(t);
+  assert.deepEqual((await s.status()).chrome, { state: 'unknown', later: false, browser: null });
+  assert.equal((await s.post('/api/chrome/check')).json().chrome.state, 'off'); // 가짜 Claude Code는 크롬 상태를 모른다
+  assert.equal((await s.post('/api/chrome/later')).json().chrome.later, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/chrome.json'), 'utf8')).later, true);
+});
+
 test('Claude Code가 없을 때', async (t) => {
   const s = await start(t, { SHOPKIT_CLAUDE: '/없는/claude' });
   await until(async () => (await s.status()).claude === 'missing');
