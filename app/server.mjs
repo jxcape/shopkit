@@ -67,7 +67,8 @@ async function main() {
 
   const { ensureShop, signature } = await import('./lib/shop.mjs');
   const { ClaudeLink } = await import('./lib/claude.mjs');
-  const { Cafe24 } = await import('./lib/cafe24.mjs');
+  const { Cafe24, SITE } = await import('./lib/cafe24.mjs');
+  const { ChromeLink } = await import('./lib/chrome.mjs');
   const { Office } = await import('./lib/office.mjs');
   const { Chat } = await import('./lib/chat.mjs');
   const { Icon } = await import('./lib/icon.mjs');
@@ -82,7 +83,9 @@ async function main() {
   const tellStatus = () => tell('status', status());
   const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
 
-  const claude = new ClaudeLink({ onChange: tellStatus });
+  // 크롬 확장 확인은 Claude에 연결된 뒤에. 시험처럼 --open 없이 켤 때는 저절로 하지 않는다
+  const claude = new ClaudeLink({ onChange: () => { tellStatus(); if (wantOpen && claude.state === 'in' && ['unknown', 'off'].includes(chrome.state)) chrome.check(); } });
+  const chrome = new ChromeLink({ dir: P.data, site: SITE, onChange: tellStatus });
   let mall = null;
   const cafe24 = new Cafe24({
     dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(),
@@ -90,7 +93,10 @@ async function main() {
   });
   mall = cafe24.mall;
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
-  const office = new Office({ shop, cafe24, onChange: () => tellData() });
+  // 크롬 확장과 이어져 있으면 평소 크롬의 새 탭으로 읽고, 아니면 따로 띄우는 창으로 읽는다
+  const reader = { get mall() { return cafe24.mall; }, fetchStock: async () => (await chrome.fetchStock(cafe24.mall ?? office.lastMall())) ?? cafe24.fetchStock() };
+  const office = new Office({ shop, cafe24: reader, onChange: () => tellData() });
+  const working = () => cafe24.job ?? chrome.job;
   const chat = new Chat({
     shop,
     work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a) },
@@ -99,7 +105,7 @@ async function main() {
   });
 
   function status() {
-    return { claude: claude.state, cafe24: cafe24.state, job: cafe24.job && { phase: cafe24.job.phase, page: cafe24.job.page, from: cafe24.job.from, to: cafe24.job.to, browser: cafe24.job.browser }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint };
+    return { claude: claude.state, cafe24: cafe24.state, job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -114,14 +120,14 @@ async function main() {
     tell('bye');
     const s = readJson(P.serverFile);
     if (s && s.pid === process.pid) fs.rmSync(P.serverFile, { force: true });
-    cafe24.cancel(); claude.cancelLogin(); chat.stop();
+    cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop();
     app.server.close();
-    for (let i = 0; i < 25 && (cafe24.job || (chat.turn && !chat.turn.done)); i++) await sleep(200);
+    for (let i = 0; i < 25 && (working() || (chat.turn && !chat.turn.done)); i++) await sleep(200);
     process.exit(0);
   }
   let idleSince = Date.now();
   setInterval(() => {
-    if (live.size || cafe24.job || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
+    if (live.size || working() || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
     else if (Date.now() - idleSince > IDLE_MS) quit();
   }, Math.min(5000, IDLE_MS / 2));
 
@@ -151,11 +157,14 @@ async function main() {
     'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
-    'POST /api/cafe24/connect': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect(), () => '카페24에 연결했어요.'); },
-    'POST /api/stock/fetch': () => { if (cafe24.job) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
-    'POST /api/cafe24/cancel': () => { cafe24.cancel(); },
+    'POST /api/cafe24/connect': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); background(cafe24.connect(), () => '카페24에 연결했어요.'); },
+    'POST /api/stock/fetch': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
+    'POST /api/cafe24/cancel': () => { cafe24.cancel(); chrome.cancel(); },
     'POST /api/cafe24/front': async () => { await cafe24.front(); },
     'POST /api/cafe24/reopen': () => { cafe24.reopen(); },
+    'POST /api/chrome/check': async () => { await chrome.check(); return status(); },
+    'POST /api/chrome/store': () => chrome.openStore(),
+    'POST /api/chrome/later': () => { chrome.later(); return status(); },
     'POST /api/cafe24/closed': () => { cafe24.otherWindowClosed(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },
 

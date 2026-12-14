@@ -37,16 +37,18 @@ function setStatus(st) {
     more = stBtn('바꾸기', () => answerMall(true), 'on');
     stop = () => answerMall(false);
   } else if (st.job) {
-    // 로그인은 따로 뜨는 보통 창에서 한다. 그 창이 대시보드를 덮으므로, 뜨기 전에 할 일을 먼저 말해 둔다
+    // 크롬 확장으로 읽을 때는 평소 크롬의 새 탭을 쓴다. 아니면 로그인은 따로 뜨는 보통 창에서 하고, 그 창이 대시보드를 덮으므로 뜨기 전에 할 일을 먼저 말해 둔다
     const win = st.job.browser ? `${st.job.browser} 창` : '창', p = st.job.phase;
-    text = p === 'plain' ? `열린 ${win}에서 카페24에 로그인해 주세요. 다 되면 그 창을 닫아 주세요.`
+    text = st.job.via === 'chrome' ? (p === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
+        : p === 'read' ? `크롬의 새 탭에서 카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 그 탭은 그대로 두세요.` : '크롬에 새 탭을 여는 중이에요.')
+      : p === 'plain' ? `열린 ${win}에서 카페24에 로그인해 주세요. 다 되면 그 창을 닫아 주세요.`
       : p === 'closed' ? '로그인하지 않고 창을 닫았어요. 다시 열어서 로그인해 주세요.'
       : p === 'check' ? '로그인이 됐는지 보는 중이에요.'
       : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
       : !st.job.browser ? '카페24를 여는 중이에요.'
       : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
       : `${f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 그 창을 닫아 주세요.`;
-    big = p === 'plain' || p === 'closed';
+    big = st.job.via !== 'chrome' && (p === 'plain' || p === 'closed') || st.job.via === 'chrome' && p === 'tab';
     stop = () => act('/api/cafe24/cancel');
     if (p === 'plain') { more = [stBtn('창 앞으로', () => act('/api/cafe24/front'), 'on'), stBtn('닫았어요', () => act('/api/cafe24/closed'), 'ghost')]; hint = null; }
     if (p === 'closed') more = stBtn('다시 열기', () => act('/api/cafe24/reopen'), 'on');
@@ -60,6 +62,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true);
+  ChromeSetup.show(st);
   Chat.onStatus(st);
 }
 
