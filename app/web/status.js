@@ -24,11 +24,13 @@ function setStatus(st) {
         : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
           : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
             : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
-  // 처음 쓰는 동안에는 아래 단계 띠가 이끈다. 위쪽 단추는 그대로 두되 띠의 단추만 눈에 띄게 한다
+  // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 위쪽 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
   const guided = Steps.stepOf(st) !== 0;
   const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = working;
-  $('#status').replaceChildren(claude, cafe, el('span', { class: 'st last' }, lastText(st.last)),
+  // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
+  const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: working, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
+  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), el('span', { class: 'st last' }, lastText(st.last)),
     el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
@@ -59,13 +61,15 @@ function setStatus(st) {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
     stop = () => act('/api/claude/cancel');
   }
-  job.hidden = !text;
+  // 처음 준비 팝업이 떠 있으면 이 안내도 팝업 안에 보인다. 같은 안내가 두 군데 겹치지 않게 위쪽 줄은 숨긴다
+  const body = text ? [el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop))] : null;
+  const inPopup = Steps.show(st, body);
+  job.hidden = !text || inPopup;
   job.classList.toggle('big', big);
-  if (text) job.replaceChildren(el('span', null, text), el('span', { class: 'btns' }, hint ? el('span', { class: 'hint' }, hint) : null, more, stBtn('그만두기', stop)));
+  if (text && !inPopup) job.replaceChildren(...body);
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
-  showIconHint(st.icon === true);
-  Steps.show(st);
+  showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);
 }
 

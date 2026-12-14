@@ -6,9 +6,9 @@
 <title>매장 대시보드 설치</title>
 <meta name="description" content="윈도우 PC에 매장 대시보드를 설치합니다.">
 <style>
-  :root { color-scheme: light dark; --text: #1c1f1e; --soft: #5c6562; --line: #d9dedc; --back: #fff; --main: #1f6b52; --on-main: #fff; }
+  :root { color-scheme: light dark; --text: #1c1f1e; --soft: #5c6562; --line: #d9dedc; --back: #fff; --main: #1f6b52; --on-main: #fff; --note: #e3f1ea; }
   @media (prefers-color-scheme: dark) {
-    :root { --text: #eceeed; --soft: #a3aca9; --line: #3a413f; --back: #161918; --main: #6cc3a3; --on-main: #10241d; }
+    :root { --text: #eceeed; --soft: #a3aca9; --line: #3a413f; --back: #161918; --main: #6cc3a3; --on-main: #10241d; --note: #1d3a2f; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--back); color: var(--text); font: 18px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; }
@@ -16,7 +16,8 @@
   h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.3; }
   p { margin: 0; }
   .soft { color: var(--soft); }
-  .install { display: block; margin: 32px 0; padding: 18px; border-radius: 10px; background: var(--main); color: var(--on-main); font-size: 22px; font-weight: bold; text-align: center; text-decoration: none; }
+  .install { display: block; margin: 32px 0 12px; padding: 18px; border-radius: 10px; background: var(--main); color: var(--on-main); font-size: 22px; font-weight: bold; text-align: center; text-decoration: none; }
+  .enter { margin: 0 0 28px; padding: 12px 14px; border-radius: 10px; background: var(--note); font-size: 19px; font-weight: bold; text-align: center; }
   ol { margin: 0; padding-left: 1.4em; }
   li + li { margin-top: 6px; }
   a { color: var(--main); }
@@ -42,11 +43,12 @@
 
   <div class="pc-only">
     <a class="install" href="claude://code/new?q=%EB%A7%A4%EC%9E%A5%20%EB%8C%80%EC%8B%9C%EB%B3%B4%EB%93%9C%EB%A5%BC%20%EC%9D%B4%20PC%EC%97%90%20%EC%84%A4%EC%B9%98%ED%95%B4%EC%A4%98.%20%EC%84%A4%EC%B9%98%20%EC%8A%A4%ED%81%AC%EB%A6%BD%ED%8A%B8%EB%A5%BC%20%EB%A8%BC%EC%A0%80%20%EC%9D%BD%EC%96%B4%20%EB%B3%B4%EA%B3%A0%2C%20%EC%9D%B4%EC%83%81%EC%9D%B4%20%EC%97%86%EC%9C%BC%EB%A9%B4%20%EB%8B%A4%EC%8B%9C%20%EB%AC%BB%EC%A7%80%20%EB%A7%90%EA%B3%A0%20%EB%B0%94%EB%A1%9C%20%EC%8B%A4%ED%96%89%ED%95%B4%EC%A4%98.%20PowerShell%20%EB%AA%85%EB%A0%B9%EC%9D%80%20irm%20https%3A%2F%2Fraw.githubusercontent.com%2Fjxcape%2Fshopkit%2Fmain%2Finstall.ps1%20%7C%20iex%20%EC%9D%B4%EA%B3%A0%20%EC%84%A4%EB%AA%85%EC%9D%80%20https%3A%2F%2Fgithub.com%2Fjxcape%2Fshopkit%20%EC%97%90%20%EC%9E%88%EC%96%B4.&amp;folder=C%3A%5CUsers%5CPublic">설치</a>
+    <p class="enter">Claude 앱이 열리면 문장이 채워져 있어요. <b>Enter</b>를 한 번 눌러 보내 주세요.</p>
 
     <ol>
       <li><a href="https://claude.com/download">Claude 앱</a>을 깔고 로그인합니다. Pro 요금제부터 됩니다.</li>
       <li>위의 [설치]를 누르면 Claude 앱이 열립니다. 폴더를 써도 되는지 물으면 확인합니다.</li>
-      <li>채워져 있는 문장을 그대로 보내고, 실행해도 되는지 물으면 허용합니다.</li>
+      <li>실행해도 되는지 물으면 허용합니다.</li>
       <li>바탕화면에 '매장 대시보드'가 생기면 끝입니다.</li>
     </ol>
 

@@ -83,10 +83,10 @@ async function main() {
   const tellStatus = () => tell('status', status());
   const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
 
-  // 크롬 확장 확인은 Claude에 연결된 뒤에. 시험처럼 --open 없이 켤 때는 저절로 하지 않는다
-  const claude = new ClaudeLink({ onChange: () => { tellStatus(); if (wantOpen && claude.state === 'in' && ['unknown', 'off'].includes(chrome.state)) chrome.check(); } });
-  // 크롬 확장과 이어져 있으면 평소 크롬의 새 탭으로 연결하고 읽는다. 아니면 따로 띄우는 창으로
-  const viaChrome = () => chrome.state === 'ready';
+  // 크롬 확장 확인은 크롬 길을 고른 사람만, Claude에 연결된 뒤에. 시험처럼 --open 없이 켤 때는 저절로 하지 않는다
+  const claude = new ClaudeLink({ onChange: () => { tellStatus(); if (wantOpen && chrome.use && claude.state === 'in' && ['unknown', 'off'].includes(chrome.state)) chrome.check(); } });
+  // 기본은 따로 띄우는 보통 창에서 한 번 로그인하고, 그 뒤에는 보이지 않게 읽는다. 크롬 길(평소 크롬의 새 탭)은 사람이 고르고 이어져 있을 때만
+  const viaChrome = () => chrome.use && chrome.state === 'ready';
   const mallNow = () => (viaChrome() && chrome.mall) || cafe24.mall;
   let mall = null;
   const mallChanged = () => { if (mallNow() === mall) tellStatus(); else { mall = mallNow(); tellData(); } }; // 쇼핑몰이 바뀌면 화면의 숫자도 바뀐다
@@ -94,7 +94,7 @@ async function main() {
   let wasReady = false;
   const chromeChanged = () => {
     mallChanged();
-    // 크롬 확장이 막 이어졌고 카페24는 아직이면, 카페24 연결과 재고 가져오기까지 저절로 한다
+    // 고른 크롬 확장이 막 이어졌고 카페24는 아직이면, 카페24 연결과 재고 가져오기까지 저절로 한다
     if (viaChrome() && !wasReady && wantOpen && claude.state === 'in' && cafe24Shown() !== 'in' && !working()) setTimeout(startConnect, 0);
     wasReady = viaChrome();
   };
@@ -102,14 +102,14 @@ async function main() {
   const cafe24 = new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
   mall = mallNow();
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
-  const reader = { get mall() { return mallNow(); }, fetchStock: async () => (await chrome.fetchStock(mallNow() ?? office.lastMall())) ?? cafe24.fetchStock() };
+  const reader = { get mall() { return mallNow(); }, fetchStock: async () => (chrome.use ? await chrome.fetchStock(mallNow() ?? office.lastMall()) : null) ?? cafe24.fetchStock() };
   const office = new Office({ shop, cafe24: reader, onChange: () => tellData() });
   const working = () => cafe24.job ?? chrome.job;
-  /* 카페24 연결: 평소 크롬의 새 탭으로, 안 되면 보통 창으로. 연결되면 재고까지 한 번 가져온다 */
+  /* 카페24 연결: 보통 창으로(크롬 길을 골랐으면 평소 크롬의 새 탭으로, 안 되면 보통 창으로). 창을 닫아 연결되면 재고까지 한 번 가져온다 */
   const startConnect = () => {
     if (working()) return;
     background((async () => {
-      if ((await chrome.connect(mallNow() ?? office.lastMall())) === null) await cafe24.connect();
+      if (!chrome.use || (await chrome.connect(mallNow() ?? office.lastMall())) === null) await cafe24.connect();
       return office.fetchStock();
     })(), (n) => `카페24에 연결하고 재고를 가져왔어요. 품목 ${n}개예요.`);
   };
@@ -166,7 +166,7 @@ async function main() {
       res.on('close', () => { live.delete(res); idleSince = Date.now(); });
       claude.check();
       checkFiles();
-      if (wantOpen && claude.state === 'in') chrome.check(); // 그사이 크롬 확장을 끄거나 켰을 수 있다
+      if (wantOpen && chrome.use && claude.state === 'in') chrome.check(); // 그사이 크롬 확장을 끄거나 켰을 수 있다
     },
     'POST /api/quit': () => { setTimeout(quit, 50); return { ok: true }; },
 
@@ -182,7 +182,7 @@ async function main() {
     'POST /api/chrome/check': async () => { await chrome.check(); return status(); },
     'POST /api/chrome/store': () => chrome.openStore(),
     'POST /api/chrome/signin': () => chrome.openSignIn(),
-    'POST /api/chrome/later': () => { chrome.later(); return status(); },
+    'POST /api/chrome/use': ({ body }) => { chrome.choose(body.on === true); return status(); },
     'POST /api/cafe24/closed': () => { cafe24.otherWindowClosed(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },
 

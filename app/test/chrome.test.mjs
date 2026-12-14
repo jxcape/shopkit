@@ -164,7 +164,7 @@ test('기다리다 그만둘 수 있다', async (t) => {
   assert.equal(f.closed, 1);
 });
 
-test('웹스토어는 크롬이나 엣지로 열고, [나중에]는 남는다', async (t) => {
+test('웹스토어는 크롬이나 엣지로 열고, 크롬 길을 고른 것은 남는다', async (t) => {
   const opened = [];
   const f = fakeChrome();
   const make = (list) => link(t, f, { browsers: async () => list, launch: (exe, url) => opened.push([exe, url]) });
@@ -174,8 +174,9 @@ test('웹스토어는 크롬이나 엣지로 열고, [나중에]는 남는다', 
   assert.deepEqual(opened.at(-1), [chrome.exe, STORE]);
   assert.deepEqual(await make([edge, chrome]).c.openStore(), { browser: 'edge' });
   await assert.rejects(make([whale]).c.openStore(), { message: /크롬을 찾지 못했어요/ });
-  c.later();
-  assert.equal(new ChromeLink({ dir, site: SITE }).view.later, true);
+  assert.equal(c.use, false); // 고르기 전에는 쓰지 않는다
+  c.choose(true);
+  assert.equal(new ChromeLink({ dir, site: SITE }).view.use, true);
 });
 
 test('우리가 연 웹스토어에서 확장을 깔면 확장의 로그인 쪽을 한 번 열어 준다', async (t) => {
