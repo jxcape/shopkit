@@ -8,6 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="loft.css">
 </head>
 <body>
 <header class="top">
@@ -23,6 +24,7 @@
     <a href="#overview" role="tab" data-tab="overview">개요</a>
     <a href="#stock" role="tab" data-tab="stock">재고</a>
     <a href="#records" role="tab" data-tab="records">기록</a>
+    <a href="#sheets" role="tab" data-tab="sheets" hidden>시트</a>
   </nav>
 </header>
 
@@ -95,6 +97,9 @@
     <div class="card-top"><h2>기록 <span id="rec-count" class="unit"></span></h2></div>
     <ul id="rec-list" class="rec-list"></ul>
   </section>
+
+  <!-- 시트 (배치 견본에서만 보인다) -->
+  <section id="view-sheets" class="view" role="tabpanel" hidden></section>
 </main>
 
 <aside id="chat" class="chat" aria-label="채팅">
@@ -129,5 +134,6 @@
 <script src="chat.js"></script>
 <script src="steps.js"></script>
 <script src="status.js"></script>
+<script src="loft.js"></script>
 </body>
 </html>

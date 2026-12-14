@@ -1,0 +1,85 @@
+/* 화면 배치 견본(임시). loft.js가 html에 .lo(견본), .shell(1~4번), .side(오른쪽 칸), .bottom(아래 줄)을 붙일 때만 듣는다 */
+
+/* 그림에서 스크롤 막대가 어디 생기는지 보이게: 윈도우처럼 늘 보이는 막대 */
+html.lo::-webkit-scrollbar, html.lo ::-webkit-scrollbar { width: 12px; height: 12px; }
+html.lo::-webkit-scrollbar-track, html.lo ::-webkit-scrollbar-track { background: #efefeb; }
+html.lo::-webkit-scrollbar-thumb, html.lo ::-webkit-scrollbar-thumb { background: #b4b3ab; border-radius: 6px; border: 3px solid #efefeb; }
+html.lo::-webkit-scrollbar-corner, html.lo ::-webkit-scrollbar-corner { background: #efefeb; }
+html.lo #first-use, html.lo #steps, html.lo #icon-hint { display: none !important; }
+
+/* 날짜 줄 */
+.day-line { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+.day-line::before, .day-line::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+.day-more { text-align: center; font-size: 12px; color: var(--muted); }
+html.shell #chat-past, html.shell #chat-new, html.shell .chat-list { display: none !important; }
+
+/* 시트 탭 */
+.gs-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 14px; }
+.gs-bar .card-note { margin-top: 2px; }
+.gs { font-size: 13px; }
+.gs th, .gs td { padding: 7px 10px; border-right: 1px solid var(--grid); }
+.gs th { background: var(--surface-2); color: var(--ink-2); }
+.gs .rn { position: sticky; left: 0; z-index: 1; width: 40px; min-width: 40px; text-align: center; color: var(--muted); background: var(--surface-2); font-size: 12px; }
+.gs th.rn { z-index: 3; }
+.gs .frz { position: sticky; left: 40px; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--axis); font-weight: 600; }
+.gs th.frz { z-index: 3; background: var(--surface-2); }
+.gs td.edited { background: var(--input-bg); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 700; }
+.gs tbody tr:hover td { background: #fafaf8; }
+
+/* ===== 1~4번 공통: 창은 움직이지 않는다. 머리줄은 고정, 본문과 대화는 자기 칸 안에서만 움직인다 ===== */
+html.shell, html.shell body { height: 100%; overflow: hidden; }
+html.shell body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "main"; padding-right: 0 !important; }
+html.shell .top { grid-area: top; position: relative; top: 0; }
+/* 본문이 자기 칸에서 움직인다. 막대는 본문 칸의 오른쪽 끝에 붙고, 글은 가운데 1180px 안에 둔다 */
+html.shell main { grid-area: main; min-height: 0; max-width: none; margin: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding-left: max(16px, calc((100% - 1148px) / 2)); padding-right: max(16px, calc((100% - 1148px) / 2)); }
+/* 시트 탭에서는 본문이 움직이지 않고 표가 칸을 채워 위아래·옆으로 움직인다(머리줄과 상품 열 고정) */
+html.shell body[data-tab="sheets"] main { overflow: hidden; display: flex; flex-direction: column; padding-left: 16px; padding-right: 16px; }
+html.shell body[data-tab="sheets"] #view-sheets { flex: 1; min-height: 0; }
+html.shell #view-sheets { gap: 10px; }
+html.shell .gs-wrap { flex: 1; min-height: 0; overflow: auto; }
+
+/* 대화 머리줄의 견본 단추: 쓰는 배치에서만 보인다 */
+.grip, .peek, .loft-toggle, .loft-fold, .new-pill { display: none; }
+.peek .new-pill { margin-right: 8px; padding: 0 7px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11.5px; line-height: 18px; }
+html.has-new .peek .new-pill { display: inline-block; }
+.chat-open .new-badge { display: none; }
+html.has-new .chat-open .new-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: #fff; color: var(--accent-ink); font-size: 12px; font-weight: 700; line-height: 18px; }
+html.has-new .chat-open { box-shadow: 0 0 0 4px rgba(42, 120, 214, .22), var(--shadow); }
+html.lo .chat-open { align-items: center; }
+
+/* ===== side: 넓은 창에서 오른쪽 대화 칸(1·2번, 4번을 편 때). 좁은 창은 지금처럼 서랍 ===== */
+html.side .chat-head { padding-top: 13px; padding-bottom: 12px; }
+@media (min-width: 1080px) {
+  html.side body { grid-template-columns: minmax(0, 1fr) var(--chat); grid-template-areas: "top chat" "main chat"; }
+  html.side .chat { grid-area: chat; position: relative; inset: auto; width: auto; min-height: 0; }
+  html.side .toast, html.side .sheet { left: calc((100% - var(--chat)) / 2); }
+  html.side.can-fold .loft-fold { display: inline-flex; }
+  /* 2번: 접으면 본문이 창 전체 폭을 쓰고 아래 구석에 단추 */
+  html.side.folded body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+  html.side.folded .chat { display: none; }
+  html.side.folded .chat-open { display: inline-flex; }
+  html.side.folded .toast, html.side.folded .sheet { left: 50%; }
+  html.side.folded main { padding-bottom: 90px; }
+  html.side.folded body[data-tab="sheets"] main { padding-bottom: 78px; }
+}
+
+/* ===== bottom: 아래 입력줄과 아래에서 올라오는 대화 판(3번, 4번을 접은 때와 좁은 창) ===== */
+html.bottom body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top" "main" "chat"; }
+html.bottom main { padding-bottom: 24px; }
+html.bottom body[data-tab="sheets"] main { padding-bottom: 12px; }
+html.bottom .chat { grid-area: chat; position: relative; inset: auto; width: auto; transform: none; visibility: visible; transition: none; border-left: 0; border-top: 1px solid var(--line-2); box-shadow: 0 -8px 24px rgba(20, 20, 19, .07); z-index: 22; }
+html.bottom .chat-open, html.bottom #chat-close, html.bottom .chat-back { display: none !important; }
+/* 판이 넓어도 글은 읽기 좋은 폭(760px) 안에. 막대는 판의 오른쪽 끝 */
+html.bottom .chat-head, html.bottom .chat-log, html.bottom .chat-foot { padding-left: max(16px, calc((100% - 760px) / 2)); padding-right: max(16px, calc((100% - 760px) / 2)); }
+html.bottom .chat-head { position: relative; gap: 12px; padding-top: 12px; padding-bottom: 8px; cursor: ns-resize; touch-action: none; user-select: none; }
+html.bottom .chat-head h2 { font-size: 14px; }
+html.bottom .grip { display: block; position: absolute; top: 4px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--axis); }
+html.bottom .loft-toggle { display: inline-flex; cursor: pointer; }
+html.bottom.down .peek { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-2); }
+/* 판의 높이: 처음엔 창의 절반쯤, 머리줄을 끌어 바꾼다 */
+html.bottom .chat-log { flex: none; height: var(--panel, calc(50vh - 150px)); }
+html.bottom.down .chat-log, html.bottom.down .chat-quick { display: none; }
+html.bottom .chat-foot { background: var(--surface); }
+/* 4번 넓은 창에서 접은 때: 머리줄을 누르면 옆으로 편다 */
+@media (min-width: 1080px) { html.L4.bottom .chat-head { cursor: pointer; } }
