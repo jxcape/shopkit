@@ -170,14 +170,15 @@ test('좁은 창에서도 표가 남은 칸을 채운다', { skip: !exe && '브�
   const m = await measure();
   assert.equal(m.y, 0, '창이 움직이지 않는다');
   assert.ok(m.right >= 8, `표가 오른쪽 끝을 넘는다 ${JSON.stringify(m)}`);
-  assert.ok(m.grid > 300 && m.bottom >= 0, JSON.stringify(m));
+  // 표의 아래 끝이 창 아래(채팅 단추 자리 76px과 여백)까지 내려와 남은 칸을 채운다. 글꼴에 따라 위쪽 높이가 달라서 높이 자체는 넉넉히 본다
+  assert.ok(m.grid > 200 && m.bottom >= 0 && m.bottom <= 100, JSON.stringify(m));
   // 넓은 창에서 좁은 창으로 줄여도
   await page.setViewportSize({ width: 1280, height: 800 });
   await sleep(200);
   await page.setViewportSize({ width: 390, height: 780 });
   await sleep(200);
   const m2 = await measure();
-  assert.ok(m2.y === 0 && m2.right >= 8 && m2.bottom >= 0, JSON.stringify(m2));
+  assert.ok(m2.y === 0 && m2.right >= 8 && m2.bottom >= 0 && m2.bottom <= 100, JSON.stringify(m2));
   assert.deepEqual(errors, []);
 });
 
