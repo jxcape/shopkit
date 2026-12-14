@@ -90,13 +90,29 @@ async function main() {
   const mallNow = () => (viaChrome() && chrome.mall) || cafe24.mall;
   let mall = null;
   const mallChanged = () => { if (mallNow() === mall) tellStatus(); else { mall = mallNow(); tellData(); } }; // 쇼핑몰이 바뀌면 화면의 숫자도 바뀐다
-  const chrome = new ChromeLink({ dir: P.data, site: SITE, onChange: mallChanged });
+  const cafe24Shown = () => (viaChrome() && chrome.mall ? 'in' : cafe24.state);
+  let wasReady = false;
+  const chromeChanged = () => {
+    mallChanged();
+    // 크롬 확장이 막 이어졌고 카페24는 아직이면, 카페24 연결과 재고 가져오기까지 저절로 한다
+    if (viaChrome() && !wasReady && wantOpen && claude.state === 'in' && cafe24Shown() !== 'in' && !working()) setTimeout(startConnect, 0);
+    wasReady = viaChrome();
+  };
+  const chrome = new ChromeLink({ dir: P.data, site: SITE, onChange: chromeChanged });
   const cafe24 = new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
   mall = mallNow();
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
   const reader = { get mall() { return mallNow(); }, fetchStock: async () => (await chrome.fetchStock(mallNow() ?? office.lastMall())) ?? cafe24.fetchStock() };
   const office = new Office({ shop, cafe24: reader, onChange: () => tellData() });
   const working = () => cafe24.job ?? chrome.job;
+  /* 카페24 연결: 평소 크롬의 새 탭으로, 안 되면 보통 창으로. 연결되면 재고까지 한 번 가져온다 */
+  const startConnect = () => {
+    if (working()) return;
+    background((async () => {
+      if ((await chrome.connect(mallNow() ?? office.lastMall())) === null) await cafe24.connect();
+      return office.fetchStock();
+    })(), (n) => `카페24에 연결하고 재고를 가져왔어요. 품목 ${n}개예요.`);
+  };
   const chat = new Chat({
     shop,
     work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a) },
@@ -105,7 +121,7 @@ async function main() {
   });
 
   function status() {
-    return { claude: claude.state, cafe24: viaChrome() && chrome.mall ? 'in' : cafe24.state, job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view };
+    return { claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -158,16 +174,14 @@ async function main() {
     'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
-    'POST /api/cafe24/connect': () => {
-      if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409);
-      background((async () => (await chrome.connect(mallNow() ?? office.lastMall())) ?? cafe24.connect())(), () => '카페24에 연결했어요.');
-    },
+    'POST /api/cafe24/connect': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); startConnect(); },
     'POST /api/stock/fetch': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); chrome.cancel(); },
     'POST /api/cafe24/front': async () => { await cafe24.front(); },
     'POST /api/cafe24/reopen': () => { cafe24.reopen(); },
     'POST /api/chrome/check': async () => { await chrome.check(); return status(); },
     'POST /api/chrome/store': () => chrome.openStore(),
+    'POST /api/chrome/signin': () => chrome.openSignIn(),
     'POST /api/chrome/later': () => { chrome.later(); return status(); },
     'POST /api/cafe24/closed': () => { cafe24.otherWindowClosed(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },

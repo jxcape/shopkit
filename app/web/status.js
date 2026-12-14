@@ -24,11 +24,11 @@ function setStatus(st) {
         : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
           : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
             : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
-  // 크롬 연결 칸이 떠 있으면 그것을 먼저 하게 이끈다. 단추는 그대로 두어 건너뛸 수도 있다
-  const first = f !== 'in' && ChromeSetup.wanted(st);
-  const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), first ? '' : 'on');
+  // 처음 쓰는 동안에는 아래 단계 띠가 이끈다. 위쪽 단추는 그대로 두되 띠의 단추만 눈에 띄게 한다
+  const guided = Steps.stepOf(st) !== 0;
+  const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = working;
-  $('#status').replaceChildren(claude, cafe, ...(first ? [el('span', { class: 'st lead' }, '먼저 아래 크롬 연결을 하면 창이 따로 안 떠요')] : []), el('span', { class: 'st last' }, lastText(st.last)),
+  $('#status').replaceChildren(claude, cafe, el('span', { class: 'st last' }, lastText(st.last)),
     el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
@@ -65,7 +65,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true);
-  ChromeSetup.show(st);
+  Steps.show(st);
   Chat.onStatus(st);
 }
 

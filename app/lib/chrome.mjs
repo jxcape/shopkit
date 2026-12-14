@@ -13,6 +13,8 @@ import { PageError, readAllPages } from './stockpage.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const STORE = 'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn';
+/* 확장에서 Claude로 로그인하고 Claude Code와 잇는 쪽. Claude Code의 /chrome이 [Reconnect extension]으로 여는 곳이다 */
+export const SIGN_IN = 'https://clau.de/chrome/reconnect';
 const TOOL = 'mcp__claude-in-chrome__';
 const CAFE24 = /(^|\.)cafe24\.com$/;
 
@@ -159,7 +161,10 @@ export class ChromeLink {
       else {
         let linked = false;
         try { linked = !UNLINKED.test(await s.call('list_connected_browsers', {}, 20000)); } catch { /* 이어지지 않음 */ }
+        const before = this.state;
         this.#set(linked ? 'ready' : 'installed');
+        // 우리가 연 웹스토어에서 방금 깔았다. 확장의 로그인 쪽을 바로 열어 퍼즐 단추를 찾지 않게 한다. 한 번만
+        if (before === 'none' && !linked && this.saved.browser && !this.saved.signIn) await this.openSignIn(d.urls?.reconnect).catch(() => {});
       }
     } catch (e) {
       if (!(e instanceof Unlinked)) console.error('크롬 확장 확인:', String(e?.message ?? e).slice(0, 200));
@@ -174,6 +179,15 @@ export class ChromeLink {
     if (!b) throw new Say('크롬을 찾지 못했어요. 크롬을 깔고 다시 눌러 주세요.', 404);
     this.launch(b.exe, STORE);
     this.#keep({ browser: b.kind });
+    return { browser: b.kind };
+  }
+  /* 확장에서 Claude로 로그인하는 쪽을 웹스토어를 연 브라우저로 연다 */
+  async openSignIn(url = SIGN_IN) {
+    const list = await this.browsers();
+    const b = list.find((x) => x.kind === this.saved.browser) ?? list.find((x) => x.kind === 'chrome' || x.kind === 'edge');
+    if (!b) throw new Say('크롬을 찾지 못했어요.', 404);
+    this.launch(b.exe, url || SIGN_IN);
+    this.#keep({ signIn: true });
     return { browser: b.kind };
   }
 

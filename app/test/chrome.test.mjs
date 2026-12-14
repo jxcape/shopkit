@@ -7,7 +7,7 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { browserAt, listBrowsers } from '../lib/browser.mjs';
 import { SITE } from '../lib/cafe24.mjs';
-import { ChromeLink, GRAB, LOOK, STORE, allowTool, tabsIn, textOf, unmark } from '../lib/chrome.mjs';
+import { ChromeLink, GRAB, LOOK, SIGN_IN, STORE, allowTool, tabsIn, textOf, unmark } from '../lib/chrome.mjs';
 import { readStockPage } from '../lib/stockpage.mjs';
 
 const fixture = fs.readFileSync(new URL('./fixture/stock-page-fixture.html', import.meta.url), 'utf8');
@@ -176,6 +176,25 @@ test('웹스토어는 크롬이나 엣지로 열고, [나중에]는 남는다', 
   await assert.rejects(make([whale]).c.openStore(), { message: /크롬을 찾지 못했어요/ });
   c.later();
   assert.equal(new ChromeLink({ dir, site: SITE }).view.later, true);
+});
+
+test('우리가 연 웹스토어에서 확장을 깔면 확장의 로그인 쪽을 한 번 열어 준다', async (t) => {
+  const opened = [];
+  let installed = false;
+  const f = fakeChrome();
+  const base = f.open;
+  f.open = () => ({ ...base(), dialog: async () => ({ allowed: true, subscriber: true, wsl: false, installed, connected: false }), call: async (name) => { if (name === 'list_connected_browsers') throw new Error('No browsers are connected'); return ''; } });
+  const chrome = browserAt('C:\\Google\\chrome.exe');
+  const { c } = link(t, f, { browsers: async () => [chrome], launch: (exe, url) => opened.push(url) });
+  assert.equal(await c.check(), 'none');
+  await c.openStore();
+  installed = true;
+  assert.equal(await c.check(), 'installed');
+  assert.deepEqual(opened, [STORE, SIGN_IN]);
+  await c.check();
+  assert.deepEqual(opened, [STORE, SIGN_IN]); // 한 번만
+  await c.openSignIn(); // [로그인 화면 열기]
+  assert.deepEqual(opened.at(-1), SIGN_IN);
 });
 
 /* 쪽에서 도는 GRAB이 덜어 낸 글을 읽어도 원래 쪽과 같은 품목이 나와야 한다 */
