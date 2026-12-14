@@ -100,3 +100,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "& (Join-Path ([Environme
 - [로컬 대시보드의 짜임](docs/local-app.md)
 - [카페24에서 얻는 것](docs/cafe24.md)
 - [윈도우에서 시험하는 순서](docs/test.md)
+- [구글 시트·드라이브 잇기 (설계 초안)](docs/google.md)
