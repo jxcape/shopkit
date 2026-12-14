@@ -14,7 +14,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 10000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('기다리다 지쳤다: ' + fn); await sleep(50); } }
 
 function run(dir, extra = {}, args = []) {
-  const env = { ...process.env, SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir, ANTHROPIC_API_KEY: 'should-be-removed', CLAUDE_CODE_OAUTH_TOKEN: 'should-be-removed', ...extra };
+  // 늘 쓰는 자리(47811)는 이 PC에 켜 둔 대시보드가 차지하고 있을 수 있다. 그러면 켤 때마다 3초를 기다린다
+  const env = { ...process.env, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir, ANTHROPIC_API_KEY: 'should-be-removed', CLAUDE_CODE_OAUTH_TOKEN: 'should-be-removed', ...extra };
   delete env.CLAUDE_CONFIG_DIR;
   const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs'), ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   p.log = '';
@@ -22,8 +23,10 @@ function run(dir, extra = {}, args = []) {
   p.done = new Promise((r) => p.on('exit', r));
   return p;
 }
-async function start(t, extra) {
+/* files: 켜기 전에 FAKE_DIR에 둘 것. 켤 때 한 번 하는 확인(Claude 로그인 같은)이 볼 것은 여기에 둔다. 켠 뒤에 두면 그 확인과 앞뒤를 다툰다 */
+async function start(t, extra, files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-server-'));
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   const p = run(dir, extra);
   const file = path.join(dir, 'home/data/server.json');
   t.after(async () => { p.kill('SIGKILL'); await p.done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
@@ -182,9 +185,10 @@ test('평소 크롬으로 읽기: 알려 주지 않는 Claude Code면 쓰지 않
 });
 
 test('평소 크롬과 이어져 있으면 [카페24 연결]이 크롬의 새 탭으로 가서 재고까지 가져오고, 위쪽은 연결됨으로 바뀐다', async (t) => {
-  const s = await start(t);
-  s.put('login', JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
-  s.put('chrome.json', JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, loginAfter: 3, mall: 'testmall' }));
+  const s = await start(t, {}, {
+    login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }),
+    'chrome.json': JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, loginAfter: 3, mall: 'testmall' }),
+  });
   await until(async () => (await s.status()).claude === 'in');
   const st = (await s.post('/api/chrome/check')).json();
   assert.equal(st.chrome.state, 'ready');
@@ -337,11 +341,12 @@ test('채팅: 매장 폴더에 든 설정 파일을 쓰지 않는다', async (t)
 
 test('아이콘을 두 번 눌러 거의 같이 켜져도 하나만 남는다', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-twice-'));
-  const two = [run(dir), run(dir)];
+  // 늘 쓰는 자리 대신 지금 비어 있는 자리 하나를 둘이 함께 쓰게 한다
+  const free = await new Promise((ok) => { const x = net.createServer().listen(0, '127.0.0.1', () => { const { port } = x.address(); x.close(() => ok(port)); }); });
+  const two = [run(dir, { SHOPKIT_PORT: String(free) }), run(dir, { SHOPKIT_PORT: String(free) })];
   t.after(async () => { for (const p of two) { p.kill('SIGKILL'); await p.done; } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
-  // 다른 프로그램이 늘 쓰는 자리를 먼저 차지하고 있으면 둘 다 빈 자리로 갈 수 있어 이 시험이 뜻이 없다
   const s = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); } catch { return null; } });
-  if (s.port !== 47811) return t.skip('늘 쓰는 자리가 차 있음');
+  assert.equal(s.port, free);
   await until(() => two.filter((p) => p.exitCode === null).length === 1);
   assert.equal(two.find((p) => p.exitCode !== null).exitCode, 0);
 });
