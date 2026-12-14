@@ -105,38 +105,3 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes ''
           fi
-
-  probe:
-    needs: package
-    runs-on: windows-latest
-    timeout-minutes: 30
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: package
-      - name: Google sign-in, attached and ordinary windows (temporary)
-        shell: pwsh
-        run: |
-          Expand-Archive shopkit-win-x64.zip package
-          Copy-Item package/app/node_modules app/node_modules -Recurse
-          package/node/node.exe tests/windows/google-probe.mjs "$PWD/probe"
-      - name: Whale (temporary)
-        shell: pwsh
-        run: |
-          Invoke-WebRequest https://installer-whale.pstatic.net/downloads/sa_installers/WhaleSetupX64.exe -OutFile WhaleSetupX64.exe
-          Start-Process .\WhaleSetupX64.exe '/silent'
-          $whale = $null
-          for ($i = 0; $i -lt 60 -and -not $whale; $i++) { Start-Sleep 3; $whale = Get-ChildItem "$env:ProgramFiles\Naver" -Recurse -Filter whale.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
-          Start-Sleep 15
-          "whale: $whale"
-          Set-Location app
-          $env:SHOPKIT_TEST_BROWSER = "$env:ProgramFiles\Naver\Naver Whale\Application\whale.exe"
-          ../package/node/node.exe --test --test-name-pattern "진짜 보통 창|처음부터 보통 창|로그인이 풀렸으면" "test/cafe24.test.mjs"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: probe
-          path: probe
-          if-no-files-found: warn
