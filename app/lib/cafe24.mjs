@@ -50,6 +50,7 @@ export const SITE = {
 };
 
 const IN_USE = /ProcessSingleton|existing browser session|user data directory is already in use/i;
+const EXTRA_TRIES = 3; // 상품 목록과 월별 매출을 못 읽었을 때 하루에 다시 읽는 횟수(처음 포함)
 const NOT_YET = '로그인했는데도 재고 화면이 열리지 않아요. 카페24에 로그인한 사람이 재고를 볼 수 있는지 확인해 주세요.';
 /* 대답이 늦으면(다른 쪽으로 넘어가는 중) null */
 function quick(promise, ms = 3000) {
@@ -186,10 +187,12 @@ export class Cafe24 {
         try {
           const rows = await readAllPages(getPage, { onPage: () => this.#check() });
           this.#save({ out: false });
-          // 상품 목록과 월별 매출은 하루에 한 번만 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null
-          if (this.link.extrasOn === localDate()) return { mall, rows, goods: null, monthly: null };
+          // 상품 목록과 월별 매출은 하루에 한 번 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null.
+          // 못 읽었으면 그날 다음 가져오기에서 다시 읽되 하루 세 번까지(화면이 바뀌어 늘 못 읽을 때 가져오기마다 길어지지 않게)
+          const today = localDate(), was = this.link.extras?.on === today ? this.link.extras : { tries: 0 };
+          if (was.ok || was.tries >= EXTRA_TRIES) return { mall, rows, goods: null, monthly: null };
           const goods = await this.#goods(mall), monthly = await this.#monthly(mall);
-          this.#save({ extrasOn: localDate() });
+          this.#save({ extras: { on: today, ok: (goods !== null || !this.site.goods) && (monthly !== null || !this.site.monthly), tries: was.tries + 1 } });
           return { mall, rows, goods, monthly };
         } catch (e) {
           if (e instanceof MallChanged) continue;
