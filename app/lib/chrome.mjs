@@ -205,7 +205,7 @@ export class ChromeLink {
   fetchStock(mall) {
     return this.#work(mall, async (s, tab) => {
       mall ??= await this.#signIn(s, tab);
-      const rows = await readAllPages((n) => this.#stockPage(s, tab, mall, n), { onPage: () => this.#check() });
+      const rows = await readAllPages((n, size) => this.#stockPage(s, tab, mall, n, 'read', size), { onPage: () => this.#check() });
       this.#keep({ mall });
       return { mall, rows };
     });
@@ -283,8 +283,8 @@ export class ChromeLink {
   }
 
   /* 재고 화면 한 쪽의 글 */
-  async #stockPage(s, tab, mall, n, phase = 'read') {
-    const url = this.site.stock(mall, n), want = new URL(url);
+  async #stockPage(s, tab, mall, n, phase = 'read', size = null) {
+    const url = this.site.stock(mall, n, size), want = new URL(url);
     this.#phase(phase, n);
     await s.call('navigate', { url, tabId: tab }, 60000);
     let away = 0;

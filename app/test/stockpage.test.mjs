@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { PageError, readAllPages, readStockPage, toStockCells } from '../lib/stockpage.mjs';
+import { PageError, readAllPages, readGoodsPage, readStockPage, toStockCells } from '../lib/stockpage.mjs';
 
 const fixture = (name) => fs.readFileSync(new URL(`./fixture/${name}`, import.meta.url), 'utf8');
 const real = fixture('stock-page-fixture.html');
@@ -28,7 +28,7 @@ test('시험 쇼핑몰의 실제 표', () => {
 
 test('빈 쪽', () => {
   const r = readStockPage(fixture('stock-page-empty.html'));
-  assert.deepEqual(r, { total: 2, rows: [] });
+  assert.deepEqual(r, { total: 2, rows: [], size: null });
 });
 
 test('한 상품에 품목이 여럿이면 합쳐진 칸을 푼다', () => {
@@ -82,4 +82,17 @@ test('여러 쪽을 이어 읽고 수를 맞춘다', async () => {
   // 읽는 사이에 품목이 늘면 멈춘다
   await assert.rejects(readAllPages(async (n) => (n === 1 ? pages[0] : page(4, one(103)))), PageError);
   await assert.rejects(readAllPages(async () => page('x', one(101))), PageError);
+});
+
+test('N개씩보기: 첫 쪽에 골라져 있던 수를 둘째 쪽부터 그대로 넘긴다(쓰는 사람의 기억값을 바꾸지 않게)', async () => {
+  const one = (i) => `<tr>${product(1, 'P0000' + i, '상품' + i, 1)}${optionCells(`P0000${i}000A`, '-', { stock: i })}${tail('1')}</tr>`;
+  const select = (size) => `<select class="fSelect" name="limit">${[10, 20, 30, 50, 100].map((v) => `<option value="${v}"${v === size ? ' selected="selected"' : ''}>${v}개씩보기</option>`).join('')}</select>`;
+  assert.equal(readStockPage(select(20) + page(1, one(101))).size, 20);
+  assert.equal(readStockPage(page(1, one(101))).size, null, '고르는 칸이 없으면 모른다');
+  const asked = [];
+  const rows = await readAllPages(async (n, size) => { asked.push([n, size]); return select(30) + page(3, n === 1 ? one(101) + one(102) : one(103)); });
+  assert.deepEqual([rows.length, asked], [3, [[1, null], [2, 30]]]);
+  // 상품 목록도 같다. 진짜 화면에는 20개씩보기가 골라져 있었다
+  const real = fs.readFileSync(new URL('./fixture/goods-list-fixture.html', import.meta.url), 'utf8');
+  assert.equal(readGoodsPage(real).size, 20);
 });

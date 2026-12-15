@@ -208,7 +208,8 @@ test('크롬과 이어져 있어도 기본은 보통 창의 길이다. 크롬 �
   await until(async () => { const x = await s.status(); return !x.job && x.cafe24 === 'in' && x.last && x; }, 30000); // 연결되면 재고까지 저절로
   assert.ok(tabs().includes('navigate https://eclogin.cafe24.com/Shop/'), tabs().join());
   assert.ok(!fs.existsSync(path.join(s.dir, 'home/data/cafe24.json'))); // 보통 창의 길은 쓰지 않았다
-  assert.ok(tabs().includes('navigate https://testmall.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=1'), tabs().join());
+  assert.ok(tabs().includes('navigate https://testmall.cafe24.com/disp/admin/shop1/product/ManageStockManage'), tabs().join()); // N개씩보기를 바꾸지 않게 첫 쪽은 아무것도 붙이지 않는다
+  assert.ok(!tabs().some((x) => /limit=/.test(x)), tabs().join());
   assert.match(fs.readdirSync(path.join(s.dir, '매장/받은파일')).join(), /재고/);
   // Claude 연결, 카페24 로그인, 재고 한 번 가져오기가 모두 됐으니 처음 준비를 끝낸 것으로 적는다
   assert.equal((await s.status()).onboarded, true);
