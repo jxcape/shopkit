@@ -85,10 +85,12 @@ function Send-Request([string]$path) {
 }
 function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
 # The once-a-day task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it.
+# Task Scheduler's collections count from 1 and do not enumerate the same way in Windows PowerShell and PowerShell 7.
+function Get-Items($collection) { for ($i = 1; $i -le $collection.Count; $i++) { $collection.Item($i) } }
 function Get-Daily {
     $service = New-Object -ComObject Schedule.Service
     $service.Connect()
-    @(@($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$(@($_.Definition.Actions)[0].Arguments)".Contains("$base\windows\start.js") } catch { $false } })
+    @(Get-Items ($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$((Get-Items ($_.Definition.Actions) | Select-Object -First 1).Arguments)".Contains("$base\windows\start.js") } catch { $false } })
 }
 function Get-DailyLog {
     $file = Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
@@ -181,8 +183,8 @@ Check 'the installer tells Claude to say so' ($run.Text.Contains('하루 한 번
 if ($tasks.Count -eq 1) {
     $task = $tasks[0]
     $definition = $task.Definition
-    $triggers = @($definition.Triggers | ForEach-Object { $_.Type })
-    $action = @($definition.Actions)[0]
+    $triggers = @(Get-Items ($definition.Triggers) | ForEach-Object { $_.Type })
+    $action = Get-Items ($definition.Actions) | Select-Object -First 1
     Write-Output "        $($task.Name): triggers $($triggers -join ','), $($action.Path) $($action.Arguments)"
     Check 'Task Scheduler shows a name the owner knows' ($task.Name -eq '매장 대시보드 재고 가져오기') $task.Name
     Check 'it runs as the owner only while signed in, with no password kept' ($definition.Principal.LogonType -eq 3 -and $definition.Principal.RunLevel -eq 0) "$($definition.Principal.LogonType) $($definition.Principal.RunLevel)"

@@ -92,10 +92,12 @@ function Get-Desktop {
     [pscustomobject]@{ Path = $folder.Self.Path; Names = @($folder.Items() | ForEach-Object { $_.Name }) }
 }
 # The once-a-day task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it.
+# Task Scheduler's collections count from 1 and do not enumerate the same way in Windows PowerShell and PowerShell 7.
+function Get-Items($collection) { for ($i = 1; $i -le $collection.Count; $i++) { $collection.Item($i) } }
 function Get-Daily {
     $service = New-Object -ComObject Schedule.Service
     $service.Connect()
-    @(@($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$(@($_.Definition.Actions)[0].Arguments)".Contains("$base\windows\start.js") } catch { $false } })
+    @(Get-Items ($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$((Get-Items ($_.Definition.Actions) | Select-Object -First 1).Arguments)".Contains("$base\windows\start.js") } catch { $false } })
 }
 function Get-DailyLog {
     $file = Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
@@ -139,7 +141,7 @@ Write-Output "`n[2b] the once-a-day task, from inside the app and run by Task Sc
 $tasks = Get-Daily
 Check 'one task is registered' ($tasks.Count -eq 1) "$(Get-Content "$base\data\logs\scheduled-task.log" -Encoding UTF8 -ErrorAction SilentlyContinue)"
 if ($tasks.Count -eq 1) {
-    Write-Output "        $($tasks[0].Name): $(@($tasks[0].Definition.Actions)[0].Arguments)"
+    Write-Output "        $($tasks[0].Name): $((Get-Items ($tasks[0].Definition.Actions) | Select-Object -First 1).Arguments)"
     $run = Invoke-Daily
     Check 'Task Scheduler runs it while the dashboard is on' $run.Ran $run.Log
     Check 'it hands the run to the dashboard and ends' ($run.Ended -and $run.Log.Contains('켜져 있는 대시보드에 맡김')) "$($run.Log) result $($run.Result)"
