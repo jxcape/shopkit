@@ -1,4 +1,4 @@
-// 처음 준비 팝업과 단계 띠. 서버와 화면을 실제로 띄우고, 상태는 가짜로 넣어 화면이 어떻게 바뀌는지 본다.
+// 처음 준비 팝업과 단계 띠, 대화의 첫 말. 서버와 화면을 실제로 띄우고, 상태는 가짜로 넣어 화면이 어떻게 바뀌는지 본다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,8 +21,10 @@ async function testBrowser() {
 }
 const exe = await testBrowser();
 
-async function open(t) {
+/* files: 켜기 전에 둘 것 { 'home/data/onboard.json': '…' } */
+async function open(t, files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-firstuse-'));
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); }
   const env = { ...process.env, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir };
   const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env, stdio: 'ignore' });
   const done = new Promise((r) => p.on('exit', r));
@@ -36,81 +38,119 @@ async function open(t) {
   await page.goto(`http://127.0.0.1:${info.port}/?token=${info.token}`);
   await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null);
   await sleep(1500); // 켤 때의 확인이 끝나 서버가 더 알려 올 것이 없게
-  const base = { claude: 'out', cafe24: 'none', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null } };
+  const base = { onboarded: false, claude: 'out', cafe24: 'none', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'off', later: true } };
   const set = (more) => page.evaluate((st) => setStatus(st), { ...base, ...more });
   const text = (sel) => page.locator(sel).innerText();
   const shown = (sel) => page.locator(sel).isVisible();
-  return { page, set, text, shown, errors };
+  /* 뒤의 대시보드가 막혔나: 눌리지 않고(inert), 팝업 바탕이 비치지 않는다 */
+  const blocked = () => page.evaluate(() => {
+    const tab = document.querySelector('.tabs a'), r = tab.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const bg = getComputedStyle(document.querySelector('#first-use')).backgroundColor;
+    return { inert: ['main', 'header', '#chat', '#chat-rail'].every((q) => document.querySelector(q).inert), hit: Boolean(hit?.closest('#first-use')), opaque: !/rgba\(.*,\s*0?\.\d+\)$/.test(bg) && bg !== 'transparent' };
+  });
+  return { page, set, text, shown, errors, blocked, dir };
 }
+const LAST = { date: '2026-12-14', at: Date.now(), items: 3 };
 
-test('처음 준비: 팝업이 단계를 따라 바뀌고, 나중에 하기로 띠가 되고, 다 끝나면 닫힌다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
-  const { page, set, text, shown, errors } = await open(t);
-
+test('처음 준비: 닫을 수 없는 팝업이 뒤를 막고, 단계를 따라 넘어가고, 끝나면 대시보드가 나타난다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
+  const { page, set, text, shown, errors, blocked } = await open(t);
   await set({});
   assert.ok(await shown('#first-use'));
+  assert.deepEqual(await blocked(), { inert: true, hit: true, opaque: true });
   assert.ok(!(await shown('#steps')));
-  assert.match(await text('#first-use'), /Claude 앱의 로그인은 앱 안에서만 쓰여서/);
-  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /Claude 연결/);
+  assert.equal(await page.getByRole('button', { name: '나중에 하기' }).count(), 0); // 닫을 수 없다
+  assert.equal(await page.getByRole('button', { name: '크게 보기' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '평소 크롬 탭으로 하기' }).count(), 0); // 곁길은 처음 준비에 없다
+  assert.match(await text('#first-use'), /Claude에 연결해 주세요/);
+  assert.equal(await page.locator('#first-use .first-use-btns button').count(), 1); // 큰 단추 하나
 
-  await set({ claude: 'signing' }); // 브라우저에서 로그인하는 동안의 안내도 팝업 안에
+  await set({ claude: 'signing' }); // 브라우저에서 로그인하는 동안
   assert.match(await text('#first-use'), /열린 브라우저에서 Claude에 로그인해 주세요/);
   assert.ok(!(await shown('#job')));
-
-  await set({ claude: 'in' }); // 브라우저에서 돌아오면 이미 다음 단계
+  await set({ claude: 'in' }); // 돌아오면 이미 다음 단계
   assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /카페24 로그인/);
-  assert.ok(await page.getByRole('button', { name: '카페24 로그인' }).isVisible());
-  assert.ok(await page.getByRole('button', { name: '평소 크롬 탭으로 하기' }).isVisible()); // 크롬 길은 작게
-
   await set({ claude: 'in', job: { phase: 'plain', browser: '크롬', via: null } }); // 보통 창 안내는 팝업 안에서만
-  assert.match(await text('#first-use'), /열린 크롬 창에서 카페24에 로그인한 뒤 \[로그인 다 했어요\]를 눌러 주세요/);
-  const done = page.locator('#first-use').getByRole('button', { name: '로그인 다 했어요' });
-  const front = page.locator('#first-use').getByRole('button', { name: '창 앞으로' });
-  assert.ok(await done.isVisible() && await front.isVisible());
-  assert.equal(await page.locator('#first-use').getByRole('button', { name: '닫았어요' }).count(), 0);
-  const [big, small] = [await done.boundingBox(), await front.boundingBox()]; // 그 단계에서 가장 큰 단추
-  assert.ok(big.width * big.height > 2 * small.width * small.height);
+  assert.match(await text('#first-use'), /열린 크롬 창에서 카페24에 로그인한 뒤/);
+  assert.ok(await page.locator('#first-use').getByRole('button', { name: '로그인 다 했어요' }).isVisible());
   assert.ok(!(await shown('#job')));
-  await set({ claude: 'in', job: { phase: 'plain', browser: '크롬', via: null, notYet: true } });
-  assert.match(await text('#first-use'), /아직 로그인이 안 됐어요\. 열린 크롬 창에서/);
-  await set({ claude: 'in', job: { phase: 'check', browser: '크롬', via: null } });
-  assert.match(await text('#first-use'), /로그인을 확인하는 중이에요/);
-
   await set({ claude: 'in', cafe24: 'in', job: { phase: 'read', page: 1, via: null } });
   assert.match(await text('#first-use'), /재고를 읽는 중이에요/);
+  assert.deepEqual(await blocked(), { inert: true, hit: true, opaque: true });
 
-  await page.getByRole('button', { name: '나중에 하기' }).click();
-  assert.ok(!(await shown('#first-use')));
-  assert.ok(await shown('#steps'));
-  assert.ok(await shown('#job')); // 팝업을 닫으면 위쪽 줄에 다시 보인다
-  await set({ claude: 'in', cafe24: 'in' });
-  await page.getByRole('button', { name: '크게 보기' }).click();
-  assert.ok(await shown('#first-use'));
-  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /재고/);
-
-  await set({ claude: 'in', cafe24: 'in', last: { date: '2026-12-14', at: Date.now(), items: 3 } });
+  await set({ onboarded: true, claude: 'in', cafe24: 'in', last: LAST });
   assert.ok(!(await shown('#first-use')));
   assert.ok(!(await shown('#steps')));
+  assert.equal((await blocked()).inert, false); // 대시보드가 나타난다
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('재고 품목 3개'));
   assert.deepEqual(errors, []);
 });
 
-test('가져온 적이 있으면 팝업 없이 띠로만 알린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
-  const { page, set, text, shown, errors } = await open(t);
-  const last = { date: '2026-12-14', at: Date.now(), items: 3 };
-  await set({ claude: 'in', cafe24: 'out', last });
+test('실패하면 팝업 안에 [다시 하기], 같은 단계에서 두 번 넘게 실패해야 둘러보기 글이 나온다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { page, set, text, shown, errors, blocked } = await open(t);
+  await set({ claude: 'in' });
+  const browse = () => page.getByRole('button', { name: '예시 숫자로 먼저 둘러보기' }).count();
+  for (let i = 1; i <= 3; i++) {
+    await page.evaluate(() => Steps.failed('카페24 창을 열지 못했어요. 다시 눌러 주세요.'));
+    assert.match(await text('#first-use'), /카페24 창을 열지 못했어요/);
+    assert.ok(await page.getByRole('button', { name: '다시 하기' }).isVisible());
+    assert.equal(await browse(), i > 2 ? 1 : 0, `${i}번째`);
+  }
+  await page.getByRole('button', { name: '예시 숫자로 먼저 둘러보기' }).click();
+  assert.ok(!(await shown('#first-use')));
+  assert.ok(await shown('#steps')); // 띠가 남는다
+  assert.equal((await blocked()).inert, false);
+  await page.getByRole('button', { name: '처음 준비 이어서 하기' }).click();
+  assert.ok(await shown('#first-use'));
+  assert.deepEqual(errors, []);
+});
+
+test('끝낸 뒤 연결이 풀리면 닫을 수 있는 팝업. 닫으면 띠로 남는다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { page, set, text, shown, errors, blocked } = await open(t);
+  await set({ onboarded: true, claude: 'in', cafe24: 'out', last: LAST });
+  assert.ok(await shown('#first-use'));
+  assert.match(await text('#first-use'), /카페24 로그인이 풀렸어요/);
+  assert.equal((await blocked()).inert, false); // 막지는 않는다
+  await page.getByRole('button', { name: '나중에 하기' }).click();
   assert.ok(!(await shown('#first-use')));
   assert.match(await text('#steps'), /카페24 로그인이 풀렸어요/);
-  await set({ claude: 'in', cafe24: 'out', last, job: { phase: 'plain', browser: '엣지', via: null } }); // 위쪽 줄도 팝업과 같은 단추
-  assert.match(await text('#job'), /열린 엣지 창에서 카페24에 로그인한 뒤 \[로그인 다 했어요\]를 눌러 주세요/);
-  assert.deepEqual(await page.locator('#job button').allInnerTexts(), ['로그인 다 했어요', '창 앞으로', '그만두기']);
-  assert.match(await page.locator('#job button').first().getAttribute('class'), /\bgo\b/);
-  await set({ claude: 'in', cafe24: 'out', last });
-  await set({ claude: 'in', cafe24: 'none', last, chrome: { state: 'unknown', use: false, had: true, browser: 'chrome' } }); // 크롬 탭으로 쓰던 PC가 새 판으로
-  assert.match(await text('#steps'), /이제부터는 재고를 가져올 때 창이 뜨지 않아요/);
-  await set({ claude: 'in', cafe24: 'in', last });
-  assert.ok(!(await shown('#steps')));
-  assert.match(await text('#status'), /평소 크롬 탭으로 읽기/); // 다 연결한 뒤에도 바꿀 수 있는 자리
-  await set({ claude: 'in', cafe24: 'in', last, chrome: { state: 'none', use: true, had: false, browser: null } });
-  assert.match(await text('#steps'), /Claude 확장을 추가해요/); // 고르면 확장 안내가 그때 나온다
+  await set({ onboarded: true, claude: 'checking', cafe24: 'in', last: LAST }); // 끝낸 PC는 켤 때 확인하는 동안 아무것도 띄우지 않는다
+  assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
+  await set({ onboarded: true, claude: 'in', cafe24: 'in', last: LAST });
+  assert.match(await text('#status'), /평소 크롬 탭으로 읽기/); // 곁길은 다 끝난 뒤 위쪽 줄에
   assert.deepEqual(errors, []);
+});
+
+test('예전에 가져온 재고가 있어도 처음 준비를 끝낸 표시가 없고 연결이 안 돼 있으면 막는 팝업', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { set, shown, errors, blocked } = await open(t);
+  await set({ onboarded: false, claude: 'in', cafe24: 'none', last: LAST, chrome: { state: 'unknown', use: false, had: true, browser: 'chrome' } });
+  assert.ok(await shown('#first-use'));
+  assert.equal((await blocked()).inert, true);
+  assert.deepEqual(errors, []);
+});
+
+test('대화의 첫 말: 처음 준비를 끝냈으면 정해진 글, 설치할 때 나눈 말은 접어서', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const note = '# 설치 쪽지\n판: 0.3.11\n## 주인이 한 말\n- 다음 주에 겨울 신상 올릴 거라 그때 재고 같이 봐 줘\n## 있었던 일\n- 백신이 한 번 물어서 허용했다\n';
+  const { page, errors } = await open(t, { 'home/data/onboard.json': JSON.stringify({ done: true }), 'home/data/install-note.md': note, login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }) });
+  await page.waitForSelector('#chat-log .welcome');
+  const first = await page.locator('#chat-log .welcome').innerText();
+  assert.match(first, /설치와 연결이 끝났어요/);
+  assert.match(first, /이번 주 뭐 팔렸어\?/);
+  assert.match(first, /설치할 때 나눈 말/);
+  assert.ok(!(await page.locator('.install-said p').isVisible())); // 접혀 있다
+  await page.getByRole('button', { name: '나중에 하기' }).click(); // 카페24는 이 시험에서 이어 두지 않았다. 끝낸 PC라 닫을 수 있다
+  await page.locator('.install-said summary').click();
+  assert.match(await page.locator('.install-said p').innerText(), /겨울 신상 올릴 거라/);
+  assert.ok(!first.includes('백신')); // 주인이 한 말만 보인다
+  assert.deepEqual(errors, []);
+});
+
+test('대화의 첫 말: 쪽지가 없어도 보이고, 처음 준비 전에는 보이지 않는다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const a = await open(t, { 'home/data/onboard.json': JSON.stringify({ done: true }), login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }) });
+  await a.page.waitForSelector('#chat-log .welcome');
+  assert.equal(await a.page.locator('.install-said').count(), 0);
+  const b = await open(t);
+  await sleep(500);
+  assert.equal(await b.page.locator('#chat-log .welcome').count(), 0);
+  assert.deepEqual([...a.errors, ...b.errors], []);
 });

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { KINDS } from './book.mjs';
 import { findClaude } from './claude.mjs';
 import { planEdit } from './edits.mjs';
-import { localDate } from './env.mjs';
+import { localDate, readJson, writeFileSafe } from './env.mjs';
 import { FILE_TOOLS, SHOP_TOOLS, checkTool } from './guard.mjs';
 import { Say } from './http.mjs';
 import { clock } from './korean.mjs';
@@ -191,11 +191,28 @@ ${tail.map((m) => `${m.who === 'me' ? '주인' : 'Claude'}: ${cut(m.text)}`).joi
 </지난대화>`;
 }
 
+/* 대시보드가 연 대화 세션의 장부. 같은 매장 폴더에서 사람이 따로 연 Claude Code 세션이나 Claude 앱 세션이
+   대화에 끼어 이어 쓰이거나 화면에 보이지 않게 한다. 장부를 처음 만든 때(since)보다 먼저 생긴 세션은
+   장부가 없던 옛 판의 대시보드가 연 것으로 본다 */
+export class SessionBook {
+  constructor(file, now = Date.now()) {
+    this.file = file;
+    const saved = readJson(file);
+    this.data = saved && Number.isFinite(saved.since) && Array.isArray(saved.ids) ? saved : { since: now, ids: [] };
+    if (this.data !== saved) this.#save();
+  }
+  #save() { writeFileSafe(this.file, JSON.stringify(this.data)); }
+  mine(s) { return s.created < this.data.since || this.data.ids.includes(s.id); }
+  add(id) { if (SESSION_ID.test(id) && !this.data.ids.includes(id)) { this.data.ids.push(id); this.#save(); } }
+}
+
 /* work: { fetchStock, compareStock, planRecord, saveRecord, sheets } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply)
+   book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
+   firstNote: 첫 세션(앞 대화가 없을 때)의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
 export class Chat {
-  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES }) {
-    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, turn: null });
+  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, firstNote = () => '' }) {
+    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, firstNote, turn: null });
   }
 
   /* 어느 세션에 이어 쓸지는 서버가 정한다. 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 여기서 막히므로 그사이에 넘어가지 않는다 */
@@ -311,12 +328,13 @@ export class Chat {
     else if (out.kind) this.#fail(turn, out.kind === 'gone' ? 'unknown' : out.kind, out.resetsAt);
   }
 
-  /* 이 매장 폴더에서 연 세션들. 새것부터 */
+  /* 이 매장 폴더에서 대시보드가 연 세션들. 새것부터 */
   async #sessions() {
     const same = (p) => path.resolve(p).normalize('NFC').toLowerCase();
     const all = await this.store.list(this.shop);
     return all.filter((s) => !s.cwd || same(s.cwd) === same(this.shop))
       .map((s) => ({ id: s.sessionId, created: s.createdAt ?? s.lastModified, modified: s.lastModified, size: s.fileSize ?? 0 }))
+      .filter((s) => !this.book || this.book.mine(s))
       .sort((a, b) => b.created - a.created || b.modified - a.modified);
   }
 
@@ -326,6 +344,8 @@ export class Chat {
     const { resume, from } = gone ? { resume: null, from: all[0] ?? null } : pickSession(all, { today: this.today(), rollBytes: this.rollBytes });
     let carry = '';
     if (from) { try { carry = carryText(toHistory(await this.store.messages(from.id, this.shop))); } catch { /* 못 읽으면 붙이지 않는다 */ } }
+    // 앞 대화가 하나도 없는 첫 세션에는 설치할 때의 쪽지를 붙인다. 이어 쓰는 첫 세션에도 시작할 때와 같은 것을 붙인다
+    if (!from && !all.some((s) => s.id !== resume)) { try { carry += this.firstNote() || ''; } catch { /* 없어도 된다 */ } }
     return { resume, carry };
   }
 
@@ -408,6 +428,7 @@ export class Chat {
       for await (const m of turn.query) {
         if (m.type === 'system' && m.subtype === 'init') {
           turn.sessionId = m.session_id;
+          this.book?.add(m.session_id);
           turn.emit({ t: 'session', id: m.session_id });
         } else if (m.type === 'system' && m.subtype === 'api_retry') {
           retries++;

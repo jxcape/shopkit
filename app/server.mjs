@@ -70,7 +70,8 @@ async function main() {
   const { Cafe24, SITE } = await import('./lib/cafe24.mjs');
   const { ChromeLink } = await import('./lib/chrome.mjs');
   const { Office } = await import('./lib/office.mjs');
-  const { Chat } = await import('./lib/chat.mjs');
+  const { Chat, SessionBook } = await import('./lib/chat.mjs');
+  const { Onboard, noteForPrompt, readNote } = await import('./lib/onboard.mjs');
   const { Icon } = await import('./lib/icon.mjs');
   const { Sheets } = await import('./lib/sheets.mjs');
   fs.mkdirSync(P.data, { recursive: true });
@@ -118,15 +119,20 @@ async function main() {
       return office.fetchStock();
     })(), (n) => `카페24에 연결하고 재고를 가져왔어요. 품목 ${n}개예요.`);
   };
+  const onboard = new Onboard({ dir: P.data });
   const chat = new Chat({
     shop,
+    book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
+    firstNote: () => noteForPrompt(readNote(P.data)),
     work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), sheets: sheetWork },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });
 
   function status() {
-    return { claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true }, last: office.last(), busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
+    const last = office.last();
+    onboard.see({ claude: claude.state, cafe24: cafe24Shown(), last });
+    return { onboarded: onboard.done, claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true }, last, busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -207,6 +213,8 @@ async function main() {
 
     // 대화는 한 줄로 이어 보인다. before가 없으면 가장 새 세션, 있으면 그 앞 세션 하나
     'GET /api/chats/feed': async ({ url }) => chat.feed(url.searchParams.get('before') || null),
+    // 대화 칸 맨 위의 첫 말(모델을 부르지 않는 정해진 글)에 쓸 것. said: 설치할 때 주인이 따로 한 말(쪽지에 있으면)
+    'GET /api/chats/welcome': () => ({ onboarded: onboard.done, items: office.last()?.items ?? null, said: readNote(P.data)?.said ?? null }),
     'POST /api/chat': ({ body }) => { const t = chat.send(body.text); tellStatus(); return { turn: t.id }; },
     'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, text: chat.turn.text } : { turn: null }),
     'GET /api/chat/turn': async ({ req, res, url }) => {

@@ -63,6 +63,7 @@ function setStatus(st) {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
     stop = () => act('/api/claude/cancel');
   }
+  if (before && before.claude === 'signing' && c === 'out' && !Steps.failed('Claude 로그인이 끝나지 않았어요.', false)) toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   // 처음 준비 팝업이 떠 있으면 이 안내도 팝업 안에 보인다. 같은 안내가 두 군데 겹치지 않게 위쪽 줄은 숨긴다
   const body = text ? [el('span', null, text), el('span', { class: 'btns' }, more, stBtn('그만두기', stop))] : null;
   const inPopup = Steps.show(st, body);
@@ -70,7 +71,6 @@ function setStatus(st) {
   job.classList.toggle('big', big);
   if (text && !inPopup) job.replaceChildren(...body);
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
-  if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);
   Google.onStatus(st);
@@ -102,7 +102,8 @@ async function turnOff() {
   const gone = () => { if (!bye) turnOffScreen('대시보드가 꺼져 있어요. 바탕화면의 매장 대시보드 아이콘을 눌러 다시 켜 주세요.'); };
   live.addEventListener('status', (ev) => { setStatus(JSON.parse(ev.data)); });
   live.addEventListener('data', () => { reload().catch(() => {}); });
-  live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); toast(d.s, d.bad, undefined, 7000); });
+  // 처음 준비 팝업이 떠 있을 때의 실패는 팝업 안에 [다시 하기]와 함께 보인다
+  live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); if (!(d.bad && Steps.failed(d.s))) toast(d.s, d.bad, undefined, 7000); });
   live.addEventListener('bye', () => { bye = true; live.close(); turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.'); });
   live.addEventListener('open', () => {
     if (lost) { clearTimeout(lost); lost = null; reload().catch(() => {}); Chat.resume(); }
