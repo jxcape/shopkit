@@ -154,3 +154,66 @@ test('대화의 첫 말: 쪽지가 없어도 보이고, 처음 준비 전에는 
   assert.equal(await b.page.locator('#chat-log .welcome').count(), 0);
   assert.deepEqual([...a.errors, ...b.errors], []);
 });
+
+/* 저절로 가져오기를 끝낸 PC의 상태 */
+const AUTO = { on: true, why: null, running: null, joined: false, fails: 0, next: null, lost: null };
+const READY = { onboarded: true, claude: 'in', cafe24: 'in', last: { ...LAST, at: new Date().setHours(15, 12) }, auto: AUTO };
+
+test('위쪽 상태: 마지막으로 확인한 때와 저절로 가져오기 스위치. 저절로 가져오는 동안에는 안내를 띄우지 않고 [재고 가져오기]도 눌린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { page, set, text, shown, errors, dir } = await open(t);
+  const sw = page.getByRole('switch', { name: '저절로' });
+  await set(READY);
+  assert.match(await text('#status'), /오늘 오후 3:12 확인/);
+  assert.equal(await sw.getAttribute('aria-checked'), 'true');
+  await set({ ...READY, auto: { ...AUTO, on: false } });
+  assert.equal(await sw.getAttribute('aria-checked'), 'false');
+  await set({ ...READY, auto: { ...AUTO, running: 'every' }, job: { phase: 'read', page: 1, quiet: true } });
+  assert.match(await text('#status'), /카페24 확인하는 중/);
+  assert.ok(!(await shown('#job')) && !(await shown('#first-use')));
+  assert.ok(await page.getByRole('button', { name: '재고 가져오기' }).isEnabled()); // 누르면 그 일에 얹는다
+  await set({ ...READY, auto: { ...AUTO, fails: 2, next: new Date().setHours(16, 40) } });
+  assert.match(await text('#status'), /못 가져옴 · 오후 4:40에 다시/);
+  await set({ ...READY, chrome: { state: 'ready', use: true, had: true, browser: 'chrome' }, auto: { ...AUTO, why: 'chrome' } });
+  assert.match(await text('#status'), /크롬 탭으로 읽을 때는 쉬어요/);
+  await set({ ...READY, onboarded: false, auto: { ...AUTO, why: 'first' } }); // 처음 준비 중에는 스위치를 보이지 않는다
+  assert.equal(await sw.count(), 0);
+  // 스위치를 누르면 서버에 남는다
+  await set(READY);
+  await sw.click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('껐어요'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'home/data/auto.json'), 'utf8')).on, false);
+  assert.deepEqual(errors, []);
+});
+
+test('켜 둔 동안 저절로 가져오다 로그인이 풀린 것을 알면 팝업 없이 위쪽에만. 열 때 알았거나 다시 열면 팝업으로 한 번', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { page, set, text, shown, errors } = await open(t);
+  await set(READY);
+  await set({ ...READY, cafe24: 'out', job: { phase: 'read', page: 1, quiet: true }, auto: { ...AUTO, why: 'out', running: 'every' } });
+  await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
+  assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
+  assert.match(await text('#status'), /로그인이 풀려 쉬는 중/);
+  assert.ok(await page.getByRole('button', { name: '카페24 다시 연결' }).isVisible());
+  await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } }); // 다음 상태가 와도 그대로
+  assert.ok(!(await shown('#first-use')));
+  // 사람이 다시 연결하면 그 안내는 보인다
+  await set({ ...READY, cafe24: 'out', job: { phase: 'plain', browser: '크롬', via: null }, auto: { ...AUTO, why: 'out', lost: 'every' } });
+  assert.match(await text('#first-use'), /로그인 다 했어요/);
+  await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
+  assert.ok(!(await shown('#first-use')));
+  // 다시 연 것과 같다(처음 받는 상태가 이미 풀림)
+  await page.reload();
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null);
+  await sleep(1500);
+  await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
+  assert.ok(await shown('#first-use'));
+  assert.match(await text('#first-use'), /카페24 로그인이 풀렸어요/);
+  // 열 때(open) 해 본 가져오기에서 알았으면 그 자리에서 한 번 알린다
+  await page.getByRole('button', { name: '나중에 하기' }).click();
+  await page.reload();
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null);
+  await sleep(1500);
+  await set(READY);
+  await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'open' } });
+  assert.ok(await shown('#first-use'));
+  assert.deepEqual(errors, []);
+});

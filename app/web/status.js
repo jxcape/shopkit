@@ -8,16 +8,38 @@ async function act(url) {
 async function answerMall(yes) { try { await api('POST', '/api/cafe24/mall', { yes }); } catch (e) { toast(e.message, true); } }
 const dotPill = (text, ok) => el('span', { class: 'st' + (ok ? ' ok' : '') }, el('i', null), text);
 const stBtn = (text, fn, cls) => el('button', { type: 'button', class: 'btn' + (cls ? ' ' + cls : ''), onclick: fn }, text);
+const hm = (d) => `${d.getHours() < 12 ? '오전' : '오후'} ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/* 마지막으로 카페24를 확인한 때. 숫자가 같아서 새 파일을 만들지 않은 확인도 들어간다 */
 function lastText(last) {
   if (!last) return '아직 가져온 적 없음';
-  const d = new Date(last.at), p = (n) => String(n).padStart(2, '0');
-  const sameDay = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` === last.date;
-  return `${DATE_KO(last.date)}${sameDay ? ` ${d.getHours() < 12 ? '오전' : '오후'} ${d.getHours() % 12 || 12}:${p(d.getMinutes())}` : ''}에 가져옴`;
+  const d = new Date(last.at), day = dayOf(d);
+  return `${day === todayStr() ? '오늘' : DATE_KO(day)} ${hm(d)} 확인`;
+}
+async function turnAuto(on) {
+  try { setStatus(await api('POST', '/api/auto', { on })); toast(on ? '대시보드를 켜 둔 동안 3시간마다 저절로 가져와요.' : '저절로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.'); } catch (e) { toast(e.message, true); }
+}
+/* 마지막으로 확인한 때와 저절로 가져오기 스위치. 처음 준비를 끝내기 전에는 확인한 때만 */
+function autoPart(st) {
+  const a = st.auto, when = el('span', { class: 'st last' }, lastText(st.last));
+  if (!a || a.why === 'first') return [when];
+  let note = null;
+  if (a.running) when.replaceChildren(el('i', { class: 'spin' }), '카페24 확인하는 중');
+  else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인이 풀려 쉬는 중');
+  else if (a.on && a.why === 'chrome') note = el('span', { class: 'st auto-note' }, '크롬 탭으로 읽을 때는 쉬어요');
+  else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '카페24를 읽지 못했어요. 이어서 실패하면 다음까지 더 오래 기다려요' }, `못 가져옴 · ${hm(new Date(a.next))}에 다시`);
+  const sw = el('button', {
+    type: 'button', class: 'auto-sw', role: 'switch', 'aria-checked': a.on ? 'true' : 'false',
+    title: a.on ? '켜 두면 대시보드를 열 때(1시간이 지났으면)와 켜 둔 동안 3시간마다 카페24 재고를 저절로 가져와요. 창은 뜨지 않아요' : '누르면 다시 저절로 가져와요',
+    onclick: () => turnAuto(!a.on),
+  }, el('i', { 'aria-hidden': 'true' }), '저절로');
+  return [el('span', { class: 'auto' }, when, note, sw)];
 }
 function setStatus(st) {
   const before = STATUS_NOW;
   STATUS_NOW = st;
-  const c = st.claude, f = st.cafe24, working = Boolean(st.job);
+  // 저절로 가져오는 일(quiet)은 화면에 안내를 띄우지 않고, [재고 가져오기]도 막지 않는다(누르면 그 일에 얹는다)
+  const c = st.claude, f = st.cafe24, busy = Boolean(st.job), working = busy && !st.job.quiet;
   const claude = c === 'in' ? dotPill('Claude 연결됨', true)
     : c === 'checking' ? dotPill('Claude 확인 중')
       : c === 'signing' ? dotPill('Claude 로그인 기다리는 중')
@@ -27,11 +49,11 @@ function setStatus(st) {
   // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 위쪽 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
   const guided = Steps.stepOf(st) !== 0;
   const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
-  if (cafe.tagName === 'BUTTON') cafe.disabled = working;
+  if (cafe.tagName === 'BUTTON') cafe.disabled = busy;
   // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
-  const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: working, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
+  const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
   const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
-  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), ...(google ? [google] : []), el('span', { class: 'st last' }, lastText(st.last)),
+  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), ...(google ? [google] : []), ...autoPart(st),
     el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
@@ -41,7 +63,7 @@ function setStatus(st) {
     text = `지난번과 다른 쇼핑몰이에요(지난번 ${st.job.from}, 지금 ${st.job.to}). 이 쇼핑몰로 바꿀까요?`;
     more = stBtn('바꾸기', () => answerMall(true), 'on');
     stop = () => answerMall(false);
-  } else if (st.job) {
+  } else if (st.job && !st.job.quiet) {
     // 크롬 확장으로 읽을 때는 평소 크롬의 새 탭을 쓴다. 아니면 로그인은 따로 뜨는 보통 창에서 하고, 그 창이 대시보드를 덮으므로 뜨기 전에 할 일을 먼저 말해 둔다
     const win = st.job.browser ? `${st.job.browser} 창` : '창', p = st.job.phase;
     text = st.job.via === 'chrome' ? (p === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
