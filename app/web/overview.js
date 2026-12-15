@@ -51,9 +51,9 @@ const Overview = (() => {
   const won = (n) => fmtManWon(Math.round(n));
   const signPct = (x) => (x == null ? null : `${x > 0 ? '+' : ''}${Math.round(x * 100)}%`);
   function renderProfit() {
-    const p = calc().profit, money = p.priced;
+    const p = calc().profit, money = p.money, own = p.bars.some((b) => b.source === 'own');
     const head = $('#profit-head'), foot = [];
-    $('#profit-tag').hidden = !money || p.mode === 'wait';
+    $('#profit-tag').hidden = !p.priced || p.mode === 'wait' || !own;
     $('#profit-note').textContent = p.mode === 'month' ? (money ? '달마다 쇼핑몰에서 팔린 것이에요. 막대 전체가 매출, 진한 부분이 마진이에요' : '달마다 쇼핑몰에서 팔린 수예요')
       : p.mode === 'week' ? '판매가 모인 지 한 달이 안 돼서 7일씩 보여요. 한 달이 차면 달마다로 바뀌어요' : '';
     const big = (label, v, unit) => el('div', { class: 'pfig' }, el('span', { class: 'label' }, label), el('b', null, v, el('small', null, unit)));
@@ -61,26 +61,31 @@ const Overview = (() => {
     if (p.mode === 'wait') {
       const so = p.sofar;
       head.replaceChildren(el('p', { class: 'plain' }, p.covered
-        ? `판매가 쌓이는 중이에요. 지금까지 ${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${money ? `, 매출 ${won(so.revenue)}원쯤` : ''} 팔렸어요. 7일이 차면 그래프가 나와요.`
+        ? `판매가 쌓이는 중이에요. 지금까지 ${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${p.priced ? `, 매출 ${won(so.revenue)}원쯤` : ''} 팔렸어요. 7일이 차면 그래프가 나와요.`
         : '판매가 쌓이는 중이에요. 다른 날 재고를 또 가져오면 그 사이 팔린 것이 여기에 쌓여요.'));
     } else {
-      const when = p.mode === 'month' ? `${last.label}${last.current ? ` (진행 중, ${last.lastDay}일까지)` : ''}` : '최근 7일';
+      const ext = last.source === 'cafe24';
+      const when = p.mode === 'month' ? `${last.label}${last.current ? ` (진행 중, ${last.lastDay}일까지)` : ''}${ext ? ' · 카페24 집계' : ''}` : '최근 7일';
       const ch = last.change, vs = p.mode === 'week' ? '그 전 7일보다' : last.current ? '지난달 같은 기간보다' : '지난달보다';
       const delta = (x) => (x == null ? null : el('span', { class: 'delta ' + (x > 0 ? 'up' : x < 0 ? 'down' : '') }, signPct(x)));
-      const change = ch && (money ? ch.revenue : ch.qty) != null ? el('p', { class: 'pchange' }, `${vs} `, money ? ['매출 ', delta(ch.revenue), ch.margin != null ? [' · 마진 ', delta(ch.margin)] : null] : ['팔린 수 ', delta(ch.qty)])
-        : el('p', { class: 'pchange dim' }, last.partial ? '앞 달 자료가 일부라 견주지 않았어요' : p.bars.length < 2 ? '견줄 앞 기간이 아직 없어요' : '앞 기간 자료가 일부라 견주지 않았어요');
+      const change = ch && (money ? ch.revenue : ch.qty) != null ? el('p', { class: 'pchange' }, `${vs} `, money ? [ext ? '순매출 ' : '매출 ', delta(ch.revenue), ch.margin != null ? [' · 마진 ', delta(ch.margin)] : null] : ['팔린 수 ', delta(ch.qty)])
+        : el('p', { class: 'pchange dim' }, last.crossSource ? '앞 달은 셈이 달라(카페24 집계와 판매가 기준 어림) 견주지 않았어요' : ext && last.current ? '카페24 집계는 달마다라 진행 중인 달은 견주지 않았어요'
+          : last.partial ? '앞 달 자료가 일부라 견주지 않았어요' : p.bars.length < 2 ? '견줄 앞 기간이 아직 없어요' : '앞 기간 자료가 일부라 견주지 않았어요');
       head.replaceChildren(el('p', { class: 'pwhen' }, when),
-        el('div', { class: 'pfigs' }, money ? [big('매출', won(last.revenue), '원'), big('마진', won(last.margin), '원')] : null, big('팔린 수', fmtInt(Math.round(last.qty)), '장')), change);
+        el('div', { class: 'pfigs' }, ext ? [big('순매출', won(last.revenue), '원'), big('주문', fmtInt(last.cafe24.orders), '건')]
+          : [money ? [big('매출', won(last.revenue), '원'), big('마진', won(last.margin), '원')] : null, big('팔린 수', fmtInt(Math.round(last.qty)), '장')]), change);
     }
     if (!money && p.mode !== 'wait') foot.push('판매가를 아직 몰라서 팔린 수로 보여요. 채팅에 판매가를 알려 주면 매출과 마진으로 바뀌어요.');
-    if (money && p.noPrice) foot.push(`판매가를 모르는 상품 ${p.noPrice}개는 매출에 넣지 못했어요.`);
-    if (money && p.noCost) foot.push(`원가를 모르는 상품 ${p.noCost}개는 매출에만 넣었어요. 채팅에 원가를 알려 주면 마진에도 들어가요.`);
-    if (money) foot.push('판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.');
-    const ask = !S.example && (!money || p.noPrice || p.noCost) ? el('button', { type: 'button', class: 'btn', onclick: () => Chat.prefill(!money || p.noPrice ? '판매가와 원가를 알려 줄게. ' : '원가를 모르는 상품 알려 줘') }, !money || p.noPrice ? '판매가 알려 주기' : '원가 알려 주기') : null;
+    if (p.priced && p.noPrice) foot.push(`판매가를 모르는 상품 ${p.noPrice}개는 매출에 넣지 못했어요.`);
+    if (p.priced && p.noCost) foot.push(`원가를 모르는 상품 ${p.noCost}개는 매출에만 넣었어요. 채팅에 원가를 알려 주면 마진에도 들어가요.`);
+    if (p.priced && own) foot.push('판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.');
+    if (p.bars.some((b) => b.source === 'cafe24')) foot.push('회색 막대는 카페24 월별 매출의 순매출(결제합계 − 환불합계)이에요. 할인, 쿠폰, 배송비가 들어 있어 판매가 기준 어림과 셈이 달라요. 그달 처음부터 우리가 다 센 달은 마진까지 있는 우리 셈을 보이고, 카페24 숫자는 막대에 올리면 같이 보여요.');
+    const ask = !S.example && (!p.priced || p.noPrice || p.noCost) ? el('button', { type: 'button', class: 'btn', onclick: () => Chat.prefill(!p.priced || p.noPrice ? '판매가와 원가를 알려 줄게. ' : '원가를 모르는 상품 알려 줘') }, !p.priced || p.noPrice ? '판매가 알려 주기' : '원가 알려 주기') : null;
     $('#profit-foot').replaceChildren(...foot.map((t) => el('span', { class: 'pline' }, t)), ...(ask ? [ask] : []));
     $('#profit-legend').replaceChildren(...(p.mode === 'wait' ? [] : [
-      money ? el('span', null, el('i', { class: 'box p-rev' }), '매출') : el('span', null, el('i', { class: 'box p-rev' }), '팔린 수'),
-      money ? el('span', null, el('i', { class: 'box p-mar' }), '마진') : null,
+      own ? (money ? el('span', null, el('i', { class: 'box p-rev' }), '매출(판매가 기준 어림)') : el('span', null, el('i', { class: 'box p-rev' }), '팔린 수')) : null,
+      own && p.priced ? el('span', null, el('i', { class: 'box p-mar' }), '마진') : null,
+      p.bars.some((b) => b.source === 'cafe24') ? el('span', null, el('i', { class: 'box p-ext' }), '카페24 집계(순매출)') : null,
       p.bars.some((b) => b.current) ? el('span', null, el('i', { class: 'box p-now' }), '진행 중') : null,
       p.bars.some((b) => b.partial) ? el('span', null, el('i', { class: 'box p-part' }), '자료가 일부인 달') : null].filter(Boolean)));
     drawProfit();
@@ -92,7 +97,7 @@ const Overview = (() => {
     tip.hidden = true;
     wrap.querySelectorAll(':scope > svg, :scope > .empty').forEach((n) => n.remove());
     if (p.mode === 'wait') return;
-    const money = p.priced, bars = p.bars, val = (b) => (money ? b.revenue : b.qty);
+    const money = p.money, bars = p.bars, val = (b) => (money ? b.revenue : b.qty);
     const maxV = Math.max(1, ...bars.map(val));
     const { top, step } = niceScale(maxV, money && maxV >= 10000 ? 10000 : 1);
     const fmtY = money ? fmtMan : fmtInt;
@@ -107,7 +112,8 @@ const Overview = (() => {
       g.append(svg('text', { x: m.left - 6, y: y(v), 'text-anchor': 'end', 'dominant-baseline': 'middle' }, fmtY(v)));
     }
     bars.forEach((b, i) => {
-      const cx = m.left + band * (i + 0.5), x0 = cx - bw / 2, cls = b.current ? ' now' : b.partial ? ' part' : '';
+      const ext = b.source === 'cafe24';
+      const cx = m.left + band * (i + 0.5), x0 = cx - bw / 2, cls = (ext ? ' ext' : '') + (b.current ? ' now' : b.partial ? ' part' : '');
       const hTop = y(val(b));
       g.append(svg('rect', { x: x0, y: hTop, width: bw, height: Math.max(0, y(0) - hTop), rx: 3, class: 'p-rev' + cls }));
       if (money && b.margin > 0) g.append(svg('rect', { x: x0, y: y(b.margin), width: bw, height: Math.max(0, y(0) - y(b.margin)), rx: 3, class: 'p-mar' + cls }));
@@ -118,10 +124,14 @@ const Overview = (() => {
       const hit = svg('rect', { x: m.left + band * i, y: m.top, width: band, height: ph + 26, class: 'hit' });
       const show = (ev) => {
         const r = g.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
-        const rows = [money ? ['#9cc0ec', `${fmtInt(Math.round(b.revenue))}원`, '매출'] : null, money ? ['#1c5cab', `${fmtInt(Math.round(b.margin))}원`, '마진'] : null, ['', `${fmtInt(Math.round(b.qty))}장`, '팔린 수'],
-          b.change && (money ? b.change.revenue : b.change.qty) != null ? ['', signPct(money ? b.change.revenue : b.change.qty), p.mode === 'week' ? '그 전 7일보다' : b.current ? '지난달 같은 기간보다' : '지난달보다'] : null].filter(Boolean);
-        const title = p.mode === 'week' ? `${b.label}` : `${b.year}년 ${b.label}${b.current ? ` (진행 중, ${b.lastDay}일까지)` : b.partial ? ` (${b.firstDay}일부터)` : ''}`;
-        tip.replaceChildren(el('div', { class: 't' }, title), ...rows.map(([c, v, name]) => el('div', { class: 'row' }, c ? el('i', { style: `background:${c}` }) : el('i', { class: 'none' }), el('b', null, v), el('span', null, name))));
+        const c = b.cafe24 || b.ext;
+        const wonRow = (color, v, name) => [color, `${fmtInt(Math.round(v))}원`, name];
+        const rows = (ext ? [wonRow('#b9bdc4', c.net, '순매출(카페24)'), wonRow('', c.paid, '결제합계'), wonRow('', c.refund, '환불합계'), wonRow('', c.discount + c.coupon, '할인·쿠폰'), ['', `${fmtInt(c.orders)}건`, '주문']]
+          : [money ? wonRow('#9cc0ec', b.revenue, '매출(어림)') : null, money ? wonRow('#1c5cab', b.margin, '마진') : null, ['', `${fmtInt(Math.round(b.qty))}장`, '팔린 수'],
+            c ? wonRow('#b9bdc4', c.net, '카페24 집계 순매출') : null]).filter(Boolean);
+        if (b.change && (money ? b.change.revenue : b.change.qty) != null) rows.push(['', signPct(money ? b.change.revenue : b.change.qty), p.mode === 'week' ? '그 전 7일보다' : b.current ? '지난달 같은 기간보다' : '지난달보다']);
+        const title = p.mode === 'week' ? `${b.label}` : `${b.year}년 ${b.label}${b.current ? ` (진행 중, ${b.lastDay}일까지)` : b.partial ? ` (${b.firstDay}일부터)` : ''}${ext ? ' · 카페24 집계' : ''}`;
+        tip.replaceChildren(el('div', { class: 't' }, title), ...rows.map(([cl, v, name]) => el('div', { class: 'row' }, cl ? el('i', { style: `background:${cl}` }) : el('i', { class: 'none' }), el('b', null, v), el('span', null, name))));
         placeTip(tip, wrap, r.left - wr.left + ((cx + bw / 2) / W) * r.width, ev.clientY - wr.top);
       };
       hit.addEventListener('pointermove', show);

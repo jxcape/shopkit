@@ -91,8 +91,9 @@ export function soldSince(records, id) {
 }
 
 /* snapshots: shop.readSnapshots()의 것, book: 장부 줄, counts: 실재고 줄, info: {name, reorderDays},
-   goods: Map(상품코드 → {price, cost, category}) 판매가·원가·분류(goods.mjs가 합친 것) */
-export function build({ snapshots, book = [], counts = [], info = {}, goods = new Map() }) {
+   goods: Map(상품코드 → {price, cost, category}) 판매가·원가·분류(goods.mjs가 합친 것),
+   monthly: 카페24 월별 매출 { date: 읽은 날, rows } (shop.readMonthlyFile의 것, 없으면 null) */
+export function build({ snapshots, book = [], counts = [], info = {}, goods = new Map(), monthly = null }) {
   if (!snapshots.length) return null;
   const first = snapshots[0], last = snapshots.at(-1);
   const chains = new Map(), seen = new Set();
@@ -199,6 +200,7 @@ export function build({ snapshots, book = [], counts = [], info = {}, goods = ne
     options, records, cards,
     start: first.date, last: { id: last.id, date: last.date, at: last.mtime }, prev: prev && { id: prev.id, date: prev.date },
     lastSold: prev && [...soldSince(records, prev.id).values()].reduce((a, b) => a + b, 0),
+    monthly,
     unused: [...last.rows.values()].filter(isUnused).length,
     unusedNames: [...new Set([...last.rows.values()].filter(isUnused).map((r) => labelOf({ item: r.상품명 || r.상품코드, ...Object.fromEntries(['color', 'size'].map((k, i) => [k, splitOption(r.품목명)[i]])) })))].slice(0, 10),
     unread: [...last.rows].filter(([code, row]) => chains.get(code)?.id !== last.id && !isUnused(row)).length,

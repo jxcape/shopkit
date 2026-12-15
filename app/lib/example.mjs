@@ -48,6 +48,28 @@ export function example(today) {
   const info = new Map(GOODS.map((g, gi) => ['EX' + (gi + 1), { price: g.price, cost: g.cost, category: g.category }]));
   const st = build({ snapshots, book, counts: [], info: { name: '매장', reorderDays: 21 }, goods: info });
   st.settings.categories = [...new Set(GOODS.map((g) => g.category))];
+  st.monthly = { date: today, rows: monthly(st, today) };
   st.settings.notice = '지금 보이는 상품과 숫자는 모두 예시예요. 위의 [재고 가져오기]를 누르면 우리 가게 숫자로 바뀌어요.';
   return { ...st, example: true, cards: [] };
+}
+
+/* 카페24 월별 매출(예시): 이번 달까지 일곱 달. 예시 판매가 있는 달은 판매가 기준 어림의 92%쯤(할인·쿠폰), 그 앞 달들은 지어낸 숫자 */
+function monthly(st, today) {
+  const price = new Map(GOODS.map((g, gi) => ['EX' + (gi + 1), g.price]));
+  // 화면의 수익 셈처럼 판매를 지난번 다음 날부터 그날까지 고르게 나눠 달마다 모은다
+  const own = new Map();
+  for (const r of st.records) {
+    if (r.src !== 'cafe24' || (r.type !== '판매' && r.type !== '환불') || !r.from) continue;
+    const won = (r.type === '판매' ? 1 : -1) * r.qty * price.get(r.code.split('-')[0]);
+    const from = Date.parse(r.from), to = Date.parse(r.date), n = Math.round((to - from) / DAY);
+    for (let i = 1; i <= n; i++) { const k = new Date(from + i * DAY).toISOString().slice(0, 7); own.set(k, (own.get(k) ?? 0) + won / n); }
+  }
+  const [y, m] = today.split('-').map(Number);
+  const base = Math.max(...own.values());
+  return Array.from({ length: 7 }, (_, k) => {
+    const d = new Date(Date.UTC(y, m - 1 - (6 - k), 1)), month = d.toISOString().slice(0, 7);
+    const net = Math.round(((own.get(month) ?? 0) > base * 0.5 ? own.get(month) * 0.92 : base * [0.55, 0.62, 0.7, 0.78, 0.85, 0.9, 0.95][k]) / 1000) * 1000;
+    const refund = Math.round(net * 0.03 / 1000) * 1000, goods = Math.round(net * 1.07 / 1000) * 1000;
+    return { month, orders: Math.round(net / 85000), items: Math.round(net / 60000), goods, shipping: Math.round(net / 85000) * 3000, discount: Math.round(goods * 0.05 / 1000) * 1000, coupon: Math.round(goods * 0.02 / 1000) * 1000, paid: net + refund, refund, net };
+  });
 }

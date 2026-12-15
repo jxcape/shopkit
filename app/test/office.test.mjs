@@ -93,3 +93,26 @@ test('가져오기: 상품 목록(판매가·공급가·분류)은 재고와 따
   await office.fetch();
   assert.deepEqual([files(/_상품/), office.state().options[0].price], [2, 199000]);
 });
+
+test('가져오기: 카페24 월별 매출도 바뀌었을 때만 받은파일에 두고, 화면 자료에 읽은 날과 함께 들어간다', async (t) => {
+  const row = { itemCode: 'P1A', code: 'P1', name: '코트', option: 'M', use: '사용함', basis: '결제기준', stock: '3', safe: '0', sold: '2' };
+  const month = (m, net) => ({ month: m, orders: net ? 1 : 0, items: net ? 1 : 0, goods: net, shipping: 0, discount: 0, coupon: 0, paid: net, refund: 0, net });
+  const cafe24 = { mall: 'mall', next: null, fetchStock: async () => cafe24.next };
+  const { shop } = make(t, cafe24);
+  let clock = Date.parse('2026-12-15T01:00:00Z');
+  const office = new Office({ shop, cafe24, now: () => (clock += 61000) });
+  const files = () => fs.readdirSync(path.join(shop, '받은파일')).filter((n) => /_월매출/.test(n.normalize('NFC'))).length;
+  cafe24.next = { mall: 'mall', rows: [row], monthly: [month('2026-11', 192000), month('2026-12', 0)] };
+  await office.fetch();
+  await office.fetch();
+  assert.equal(files(), 1);
+  const st = office.state();
+  assert.deepEqual([st.monthly.date, st.monthly.rows.map((r) => [r.month, r.net])], ['2026-12-15', [['2026-11', 192000], ['2026-12', 0]]]);
+  cafe24.next = { mall: 'mall', rows: [row], monthly: [month('2026-11', 192000), month('2026-12', 50000)] };
+  await office.fetch();
+  assert.equal(files(), 2);
+  assert.equal(office.state().monthly.rows[1].net, 50000);
+  cafe24.next = { mall: 'mall', rows: [row], monthly: null };
+  await office.fetch();
+  assert.deepEqual([files(), office.state().monthly.rows[1].net], [2, 50000], '못 읽었으면 지난번 것');
+});

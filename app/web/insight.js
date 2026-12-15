@@ -139,37 +139,45 @@
     return out;
   }
 
-  /* 판매가 기준 어림 수익. 달마다(판매가 모인 날이 28일 넘으면), 모자라면 7일씩, 7일도 안 되면 쌓이는 중.
-     돌려주는 것: { mode: 'month'|'week'|'wait', bars: [{key, label, qty, revenue, margin, partial, current, change}], priced, noPrice, noCost } */
+  /* 판매가 기준 어림 수익. 달마다(판매가 모인 날이 28일 넘거나 카페24 월별 매출이 있으면), 모자라면 7일씩, 7일도 안 되면 쌓이는 중.
+     카페24 월별 매출(S.monthly)이 있으면 우리가 다 세지 못한 달을 그것으로 채운다(source: 'cafe24', 순매출 = 결제합계 − 환불합계).
+     우리가 다 센 달(그달 1일부터 자료가 있고 팔린 상품의 판매가를 모두 앎)은 마진까지 있는 우리 셈을 보이고, 카페24 순매출은 말풍선에만 붙인다.
+     증감은 같은 셈끼리만 견준다.
+     돌려주는 것: { mode: 'month'|'week'|'wait', bars: [{key, label, source, qty, revenue, margin, partial, current, change, ext}], priced, noPrice, noCost, money, hasExt } */
   function profit(S, D = days(S)) {
     const opts = S.options.map((o, i) => ({ o, i, price: o.price == null ? null : Number(o.price), cost: o.cost == null ? null : Number(o.cost) }));
     const soldEver = (i) => { for (let d = 1; d < D.n; d++) if (D.daily[i][d]) return true; return false; };
     const products = (pred) => new Set(opts.filter((x) => !x.o.gone && soldEver(x.i) && pred(x)).map((x) => x.o.product || x.o.item)).size;
     const priced = opts.some((x) => x.price != null);
     const noPrice = products((x) => x.price == null), noCost = products((x) => x.price != null && x.cost == null);
+    // 카페24 월별 매출: 매출이 처음 있던 달부터
+    const extAll = (S.monthly && S.monthly.rows) || [];
+    const firstSale = extAll.findIndex((r) => r.net || r.paid || r.orders);
+    const ext = firstSale < 0 ? [] : extAll.slice(firstSale);
+    const hasExt = ext.length > 0;
     const dayVal = (d) => {
-      let qty = 0, revenue = 0, margin = 0;
+      let qty = 0, revenue = 0, margin = 0, unpriced = 0;
       for (const x of opts) {
         const q = D.daily[x.i][d];
         if (!q) continue;
         qty += q;
-        if (x.price != null) revenue += q * x.price;
+        if (x.price != null) revenue += q * x.price; else unpriced += q;
         if (x.price != null && x.cost != null) margin += q * (x.price - x.cost);
       }
-      return { qty, revenue, margin };
+      return { qty, revenue, margin, unpriced };
     };
     const add = (bar, d) => { const v = dayVal(d); bar.qty += v.qty; bar.revenue += v.revenue; bar.margin += v.margin; };
-    const base = { priced, noPrice, noCost, covered: D.covered };
-    if (D.covered < RULES.minDays) {
+    const base = { priced, noPrice, noCost, covered: D.covered, money: priced || hasExt, hasExt };
+    if (D.covered < RULES.minDays && !hasExt) {
       const bar = { qty: 0, revenue: 0, margin: 0 };
       for (let d = 1; d < D.n; d++) add(bar, d);
       return { mode: 'wait', bars: [], sofar: bar, ...base };
     }
     const date = (d) => new Date(D.start + d * DAY);
-    if (D.covered < RULES.monthlyFrom) {
+    if (D.covered < RULES.monthlyFrom && !hasExt) {
       const bars = [];
       for (let k = Math.floor(D.covered / 7) - 1; k >= 0; k--) {
-        const hi = D.n - 1 - 7 * k, lo = hi - 6, bar = { key: 'w' + k, qty: 0, revenue: 0, margin: 0, partial: false, current: false, from: date(lo), to: date(hi) };
+        const hi = D.n - 1 - 7 * k, lo = hi - 6, bar = { key: 'w' + k, source: 'own', qty: 0, revenue: 0, margin: 0, partial: false, current: false, from: date(lo), to: date(hi) };
         for (let d = lo; d <= hi; d++) add(bar, d);
         bar.label = `${bar.from.getUTCMonth() + 1}/${bar.from.getUTCDate()}~${bar.to.getUTCMonth() + 1}/${bar.to.getUTCDate()}`;
         bars.push(bar);
@@ -177,31 +185,46 @@
       bars.forEach((b, i) => { b.change = i ? changeOf(b, bars[i - 1]) : null; });
       return { mode: 'week', bars, ...base };
     }
-    // 달마다. 판매를 아는 첫날이 1일이 아니면 그달은 '일부'. 마지막 달이 그달 끝까지 차지 않았으면 '진행 중'
-    const months = new Map();
+    // 우리 셈의 달. 판매를 아는 첫날이 1일이 아니면 그달은 '일부'. 마지막 달이 그달 끝까지 차지 않았으면 '진행 중'
+    const endOf = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const own = new Map();
     for (let d = 1; d < D.n; d++) {
       const t = date(d), key = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
-      if (!months.has(key)) months.set(key, { key, label: `${t.getUTCMonth() + 1}월`, year: t.getUTCFullYear(), qty: 0, revenue: 0, margin: 0, firstDay: t.getUTCDate(), lastDay: t.getUTCDate(), daily: [] });
-      const m = months.get(key);
+      if (!own.has(key)) own.set(key, { key, label: `${t.getUTCMonth() + 1}월`, year: t.getUTCFullYear(), source: 'own', qty: 0, revenue: 0, margin: 0, unpriced: 0, firstDay: t.getUTCDate(), lastDay: t.getUTCDate(), daily: [] });
+      const m = own.get(key);
       m.lastDay = t.getUTCDate();
       const v = dayVal(d);
-      m.qty += v.qty; m.revenue += v.revenue; m.margin += v.margin;
+      m.qty += v.qty; m.revenue += v.revenue; m.margin += v.margin; m.unpriced += v.unpriced;
       m.daily[t.getUTCDate()] = v;
     }
-    const bars = [...months.values()];
-    const endOfMonth = (m) => new Date(Date.UTC(m.year, Number(m.key.slice(5)), 0)).getUTCDate();
-    for (const m of bars) { m.partial = m.firstDay > 1; m.current = m.lastDay < endOfMonth(m); }
+    for (const m of own.values()) { m.partial = m.firstDay > 1; m.current = m.lastDay < endOf(m.year, Number(m.key.slice(5))); }
+    // 카페24의 달. 읽은 날이 든 달은 그날까지라 '진행 중'
+    const read = S.monthly && S.monthly.date ? S.monthly.date : null;
+    const extBy = new Map(ext.map((r) => {
+      const [y, mo] = r.month.split('-').map(Number);
+      const upTo = read && read.slice(0, 7) === r.month ? Number(read.slice(8, 10)) : null;
+      return [r.month, { key: r.month, label: `${mo}월`, year: y, source: 'cafe24', qty: null, revenue: r.net, margin: null, partial: false, current: upTo != null && upTo < endOf(y, mo), firstDay: 1, lastDay: upTo ?? endOf(y, mo), cafe24: r }];
+    }));
+    const keys = [...new Set([...own.keys(), ...extBy.keys()])].sort();
+    const bars = keys.map((key) => {
+      const o = own.get(key), e = extBy.get(key);
+      const whole = o && !o.partial && priced && o.unpriced === 0;
+      if (o && (whole || !e)) { o.ext = e ? e.cafe24 : null; return o; }
+      return e;
+    }).slice(-12);
     bars.forEach((m, i) => {
       const p = bars[i - 1];
       m.change = null;
       if (!p || p.partial || m.partial) return;
+      if (p.source !== m.source) { m.crossSource = true; return; }
+      if (m.source === 'cafe24') { if (!m.current) m.change = { qty: null, revenue: p.revenue ? (m.revenue - p.revenue) / p.revenue : null, margin: null }; return; }
       if (!m.current) { m.change = changeOf(m, p); return; }
       // 진행 중인 달은 지난달의 같은 날짜까지와 견준다
       const same = { qty: 0, revenue: 0, margin: 0 };
-      for (let day = 1; day <= Math.min(m.lastDay, endOfMonth(p)); day++) { const v = p.daily[day]; if (v) { same.qty += v.qty; same.revenue += v.revenue; same.margin += v.margin; } }
+      for (let day = 1; day <= Math.min(m.lastDay, endOf(p.year, Number(p.key.slice(5)))); day++) { const v = p.daily[day]; if (v) { same.qty += v.qty; same.revenue += v.revenue; same.margin += v.margin; } }
       m.change = { ...changeOf(m, same), sameDays: m.lastDay };
     });
-    for (const m of bars) delete m.daily;
+    for (const m of bars) { delete m.daily; delete m.unpriced; }
     return { mode: 'month', bars, ...base };
   }
   const changeOf = (a, b) => ({ qty: b.qty ? (a.qty - b.qty) / b.qty : null, revenue: b.revenue ? (a.revenue - b.revenue) / b.revenue : null, margin: b.margin ? (a.margin - b.margin) / b.margin : null });

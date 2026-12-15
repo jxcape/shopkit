@@ -35,8 +35,12 @@ export function ensureShop(shop, template = TEMPLATE) {
 const listNames = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
 const STOCK_FILE = /^(\d{4}-\d{2}-\d{2})_재고(?:_(\d{4}(?:\d{2})?))?\.csv$/;
 const GOODS_FILE = /^(\d{4}-\d{2}-\d{2})_상품(?:_(\d{4}(?:\d{2})?))?\.csv$/;
+const MONTHLY_FILE = /^(\d{4}-\d{2}-\d{2})_월매출(?:_(\d{4}(?:\d{2})?))?\.csv$/;
 /* 카페24 상품 목록에서 읽은 판매가·공급가·분류를 둘 때의 칸 */
 export const GOODS_COLUMNS = ['몰아이디', '상품코드', '상품명', '판매가', '공급가', '분류'];
+/* 카페24 월별 매출 화면의 달마다 숫자를 둘 때의 칸 */
+export const MONTHLY_COLUMNS = ['몰아이디', '월', '주문수', '품목수', '상품구매금액', '배송비', '할인', '쿠폰', '결제합계', '환불합계', '순매출'];
+const RECEIVED = { 재고: [STOCK_FILE, COLUMNS], 상품: [GOODS_FILE, GOODS_COLUMNS], 월매출: [MONTHLY_FILE, MONTHLY_COLUMNS] };
 
 /* 받은 재고 파일을 오래된 것부터: [{ id: '2026-03-09' 또는 '2026-03-09 1530', date, file, mtime }] */
 export const stockFiles = (shop) => receivedFiles(shop, STOCK_FILE);
@@ -79,22 +83,22 @@ export function readSnapshots(shop, mall = null) {
   const all = [], uncounted = [];
   const files = stockFiles(shop), known = new Set(files.map((f) => path.basename(f.file)));
   for (const f of files) { const stock = readCached(f); if (stock) all.push({ ...f, ...stock }); else uncounted.push(path.basename(f.file)); }
-  for (const n of listNames(inShop(shop, '받은파일'))) if (/^[^.].*\.csv$/i.test(n) && !known.has(n) && !GOODS_FILE.test(n.normalize('NFC'))) uncounted.push(n);
+  for (const n of listNames(inShop(shop, '받은파일'))) if (/^[^.].*\.csv$/i.test(n) && !known.has(n) && !GOODS_FILE.test(n.normalize('NFC')) && !MONTHLY_FILE.test(n.normalize('NFC'))) uncounted.push(n);
   const which = mall ?? all.at(-1)?.mall ?? null;
   const snapshots = all.filter((s) => s.mall === which);
   return { mall: which, snapshots, others: all.length - snapshots.length, uncounted: uncounted.map((n) => n.normalize('NFC').replace(/\.csv$/i, '')) };
 }
 
 /* 가장 최근에 받은 파일이 이 줄들과 똑같으면 그 파일({ id, date, file, mtime }), 아니면 null. 줄의 순서는 보지 않는다.
-   저절로 가져온 숫자가 지난번과 같으면 새 파일을 만들지 않으려고 쓴다. what: '재고' 또는 '상품'(상품 목록) */
+   저절로 가져온 숫자가 지난번과 같으면 새 파일을 만들지 않으려고 쓴다. what: '재고', '상품'(상품 목록), '월매출' */
 export function sameAsLast(shop, rows, what = '재고') {
-  const last = (what === '상품' ? receivedFiles(shop, GOODS_FILE) : stockFiles(shop)).at(-1);
+  const last = receivedFiles(shop, RECEIVED[what][0]).at(-1);
   if (!last) return null;
   let text;
   try { text = fs.readFileSync(last.file, 'utf8'); } catch { return null; }
   const key = (cells) => JSON.stringify(cells.map((c) => String(c ?? '')));
   const old = parseCsv(text.replace(/^\ufeff/, '')).map((l) => l.cells).filter((cells) => cells.some((c) => c.trim()));
-  if (!old.length || key(old[0]) !== key(what === '상품' ? GOODS_COLUMNS : COLUMNS) || old.length - 1 !== rows.length) return null;
+  if (!old.length || key(old[0]) !== key(RECEIVED[what][1]) || old.length - 1 !== rows.length) return null;
   const a = old.slice(1).map(key).sort(), b = rows.map(key).sort();
   return a.every((x, i) => x === b[i]) ? last : null;
 }
@@ -103,6 +107,26 @@ export function sameAsLast(shop, rows, what = '재고') {
 export const saveStock = (shop, rows, now = new Date()) => saveReceived(shop, '재고', COLUMNS, rows, now);
 /* 카페24 상품 목록에서 읽은 것(판매가·공급가·분류)을 받은파일에 둔다. 재고와 같은 규칙이다 */
 export const saveGoods = (shop, rows, now = new Date()) => saveReceived(shop, '상품', GOODS_COLUMNS, rows, now);
+/* 카페24 월별 매출을 받은파일에 둔다 */
+export const saveMonthly = (shop, rows, now = new Date()) => saveReceived(shop, '월매출', MONTHLY_COLUMNS, rows, now);
+
+/* 그 쇼핑몰의 가장 최근 월별 매출: { date: 읽은 날, rows: [{month, orders, items, goods, shipping, discount, coupon, paid, refund, net}] }. 없으면 null */
+export function readMonthlyFile(shop, mall) {
+  const files = receivedFiles(shop, MONTHLY_FILE).reverse();
+  for (const f of files) {
+    let lines;
+    try { lines = parseCsv(fs.readFileSync(f.file, 'utf8').replace(/^\ufeff/, '')).filter(({ cells }) => cells.some((c) => c.trim())); } catch { continue; }
+    const head = (lines[0]?.cells ?? []).map((c) => clean(c));
+    if (!MONTHLY_COLUMNS.every((c) => head.includes(c))) continue;
+    const at = (cells, c) => clean(cells[head.indexOf(c)] ?? '');
+    const mine = lines.slice(1).filter(({ cells }) => at(cells, '몰아이디') === mall);
+    if (!mine.length && lines.length > 1) continue; // 다른 쇼핑몰의 것
+    const num = (t) => (/^-?\d+$/.test(t) ? Number(t) : 0);
+    const keys = { orders: '주문수', items: '품목수', goods: '상품구매금액', shipping: '배송비', discount: '할인', coupon: '쿠폰', paid: '결제합계', refund: '환불합계', net: '순매출' };
+    return { date: f.date, rows: mine.map(({ cells }) => ({ month: at(cells, '월'), ...Object.fromEntries(Object.entries(keys).map(([k, c]) => [k, num(at(cells, c))])) })).filter((r) => /^\d{4}-\d{2}$/.test(r.month)) };
+  }
+  return null;
+}
 
 /* 그 쇼핑몰의 가장 최근 상품 목록: Map(상품코드 → {name, price, supply, category}). 없으면 빈 Map */
 export function readGoodsFile(shop, mall) {
