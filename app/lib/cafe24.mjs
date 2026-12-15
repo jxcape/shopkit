@@ -444,21 +444,25 @@ export class Cafe24 {
   }
   /* 관리자 화면 하나의 글. ready(html)이 참이 될 때까지 0.5초마다 tries번 본다. 다른 곳으로 넘어가거나 끝까지 아니면 null */
   async #pageHtml(url, ready, phase, n, tries = 40) {
-    // 0.5초마다 tries번 보던 것과 같은 시간을 기다리되, 더 자주(0.15초마다) 본다. 쪽이 많을 때 한 쪽에 0.5초씩 더 걸리지 않게
-    const want = new URL(url), start = Date.now(), until = start + tries * 500;
+    // 0.5초마다 tries번 보던 것과 같은 시간을 기다리되, 더 자주(0.15초마다) 본다. 쪽이 많을 때 한 쪽에 0.5초씩 더 걸리지 않게.
+    // 글을 다 받기 전(document.readyState가 loading)에는 받지 않는다. 표 머리만 오고 줄이 아직 안 온 쪽을 읽으면 수가 모자란다
+    const want = new URL(url);
     const page = await this.#go(url);
+    const start = Date.now(), until = start + tries * 500;
     while (Date.now() < until) {
       this.#check();
       this.#phase(phase, { page: n });
       let here = null;
       try { here = new URL(page.url()); } catch { /* 넘어가는 중 */ }
       if (here && here.host === want.host && here.pathname.toLowerCase() === want.pathname.toLowerCase()) {
-        const html = await quick(page.content()) ?? '';
+        const parsed = (await quick(page.evaluate(() => document.readyState))) ?? 'loading';
+        const html = parsed === 'loading' ? '' : await quick(page.content()) ?? '';
         if (ready(html)) return html;
       } else if (Date.now() - start > 3000) return null; // 다른 곳으로 넘어가 3초가 지났다
       await sleep(150);
     }
     return null;
   }
+
 
 }
