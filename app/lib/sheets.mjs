@@ -208,7 +208,7 @@ export class Sheets {
 
   /* 일하는 세션. 이어진 구글 커넥터만 이름으로 넣어 띄우고, 한동안 다시 쓴다 */
   async #session() {
-    if (this.warm) { this.#touch(); return this.warm.s; }
+    if (this.warm) { this.#touch(); return this.warm; }
     if (this.state === 'unknown' || this.state === 'off' || (this.state !== 'none' && !this.names.sheets)) await this.check();
     if (!this.names.sheets) throw new Lost('sheets');
     const servers = {};
@@ -216,13 +216,21 @@ export class Sheets {
     const named = Boolean(servers[this.names.sheets]);
     const s = this.#spawn({ claude: this.#claude(), cwd: this.#cwd(), servers: named ? servers : null });
     try { await this.#settled(s, true); } catch (e) { s.close(); throw e; }
-    this.warm = { s, timer: null };
+    this.warm = { s, timer: null, busy: 0, retired: false };
     this.#touch();
-    return s;
+    return this.warm;
   }
-  #touch() { clearTimeout(this.warm.timer); this.warm.timer = setTimeout(() => this.#cool(), this.idleMs); this.warm.timer.unref?.(); }
-  #cool() { if (!this.warm) return; clearTimeout(this.warm.timer); this.warm.s.close(); this.warm = null; }
-  close() { this.#cool(); }
+  #touch() { const w = this.warm; clearTimeout(w.timer); w.timer = setTimeout(() => this.#cool(w), this.idleMs); w.timer.unref?.(); }
+  /* 일하는 세션을 놓는다. 다음 일은 새 세션으로 한다. 부르는 중인 도구가 있으면 그 대답을 받은 뒤에 닫는다.
+     확인(check)은 끝날 때 이것을 부르고, 대시보드는 창에 돌아올 때나 구글을 잇는 동안 5초마다 확인한다. 그때 닫으면 채팅이 읽던 시트가 끊긴다 */
+  #cool(w = this.warm, now = false) {
+    if (!w) return;
+    if (this.warm === w) this.warm = null;
+    clearTimeout(w.timer);
+    w.retired = true;
+    if (!w.busy || now) w.s.close();
+  }
+  close() { this.#cool(this.warm, true); }
 
   /* 커넥터 도구 하나. ALLOWED 밖의 것은 부르지 않는다 */
   async #call(which, tool, args, ms) {
@@ -230,13 +238,14 @@ export class Sheets {
     if (this.state === 'unknown' || this.state === 'off') await this.check();
     const server = this.names?.[which];
     if (!server) throw new Lost(which);
-    const s = await this.#session();
+    const w = await this.#session();
     let r;
-    try { r = await s.call(toolName(server, tool), args, ms); } catch (e) {
+    w.busy++;
+    try { r = await w.s.call(toolName(server, tool), args, ms); } catch (e) {
       const m = String(e?.message ?? e);
-      if (/not connected|needs[- ]auth|unknown (mcp )?server/i.test(m)) { this.#cool(); throw new Lost(which); }
+      if (/not connected|needs[- ]auth|unknown (mcp )?server/i.test(m)) { this.#cool(w); throw new Lost(which); }
       throw new GoogleError(m);
-    }
+    } finally { if (--w.busy === 0 && w.retired) w.s.close(); }
     const res = r?.result ?? r;
     const text = textOf(res);
     if (r?.isError || res?.isError) throw new GoogleError(text.slice(0, 500));
@@ -255,8 +264,9 @@ export class Sheets {
       return e.which === 'drive' ? `Google Drive가 이어져 있지 않아 이 일은 할 수 없다. 주인에게: ${HOW_TO_LINK}.` : `구글 시트가 이어져 있지 않다. 주인에게 이렇게 알린다: ${HOW_TO_LINK}.`;
     }
     const m = String(e?.message ?? e);
-    if (/not.?found|404|does not exist/i.test(m)) return '그 시트를 찾지 못했다. 지운 시트이거나, 지금 이은 구글 계정으로는 열 수 없는 시트일 수 있다. 주인에게 시트 주소를 다시 붙여 달라고 한다.';
-    if (/permission|403|forbidden|not have access/i.test(m)) return '지금 이은 구글 계정으로는 그 시트를 열거나 고칠 수 없다. 주인에게 구글 시트에서 권한을 확인하라고 한다.';
+    // 숫자는 따로 선 것만 본다. 세션이 죽은 글에는 다른 숫자가 섞인다(윈도우의 EPERM은 errno -4048)
+    if (/not.?found|\b404\b|does not exist/i.test(m)) return '그 시트를 찾지 못했다. 지운 시트이거나, 지금 이은 구글 계정으로는 열 수 없는 시트일 수 있다. 주인에게 시트 주소를 다시 붙여 달라고 한다.';
+    if (/permission|\b403\b|forbidden|not have access/i.test(m)) return '지금 이은 구글 계정으로는 그 시트를 열거나 고칠 수 없다. 주인에게 구글 시트에서 권한을 확인하라고 한다.';
     console.error('구글 시트:', m.slice(0, 300));
     return '구글에서 대답을 받지 못했어요. 잠시 뒤에 다시 해 주세요.';
   }

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { ALLOWED, Sheets, a1, colName, idOf, likeText, privateCols } from '../lib/sheets.mjs';
 import { FakeGoogle, cur, formula, newId, orderBook, urlFor } from './fake-google.mjs';
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OK = new Set([...ALLOWED.sheets, ...ALLOWED.drive]);
 const sheetOf = (text) => /sheet=([0-9a-f]{8})/.exec(text)?.[1];
 
@@ -151,6 +152,43 @@ test('[네]를 누른 뒤 구글에서 값이 바뀌었으면 적지 않는다',
   assert.match(out, /값이 바뀐 칸이 있어 아무것도 적지 않았다: F4 ₩54,000 → 지금 ₩12,345/);
   assert.deepEqual(fake.s.files[id].tabs[0].rows[2][5], cur(30000));
   assert.equal(fake.s.requests, undefined);
+});
+
+test('구글을 부르지 못한 까닭을 바로 말한다. 세션이 죽은 글에 든 숫자를 구글의 404·403으로 읽지 않는다', async (t) => {
+  const deny = async (text) => {
+    let s = null;
+    s = setup(t, { more: { open: () => ({ status: async () => s.fake.status(), call: async () => { throw new Error(text); }, close() {} }) } });
+    return (await s.g.plan('change_sheet', { sheet: s.url, cells: [{ cell: 'F3', value: 1 }] })).deny;
+  };
+  // 윈도우에서 Claude Code가 죽으면 SDK는 이렇게 알린다(stderr의 끝이 붙는다)
+  const crash = "Claude Code process exited with code 1. stderr: Error: EPERM: operation not permitted, rename 'C:\\Temp\\x.tmp' -> 'C:\\Temp\\x' at Object.renameSync (node:fs:1012:11) { errno: -4048, code: 'EPERM', syscall: 'rename' }";
+  assert.equal(await deny(crash), '구글에서 대답을 받지 못했어요. 잠시 뒤에 다시 해 주세요.');
+  assert.match(await deny('Request failed with status 404'), /그 시트를 찾지 못했다/);
+  assert.match(await deny('Requested entity was not found.'), /그 시트를 찾지 못했다/);
+  assert.match(await deny('HTTP 403: The caller does not have permission'), /권한을 확인하라고/);
+});
+
+test('확인이 끝나도 채팅이 부르는 중인 도구는 끊지 않는다. 다음 일은 새 세션으로 한다', async (t) => {
+  // 진짜 세션처럼 닫으면 기다리던 대답이 끊긴다. 대시보드는 창에 돌아올 때나 구글을 잇는 동안 5초마다 확인한다
+  let slow = 0;
+  const live = [];
+  const s = setup(t, { more: { open: () => {
+    const waiting = new Set();
+    const one = { closed: false, status: async () => s.fake.status(),
+      call: (tool, args) => new Promise((ok, no) => { const w = { no }; waiting.add(w); setTimeout(() => { waiting.delete(w); ok(s.fake.call(tool, args)); }, slow); }),
+      close() { one.closed = true; for (const w of waiting) w.no(new Error('Query closed before response received')); waiting.clear(); } };
+    live.push(one);
+    return one;
+  } } });
+  await s.g.check();
+  slow = 300;
+  const plan = s.g.plan('change_sheet', { sheet: s.url, tab: '주문', cells: [{ cell: 'F3', value: 1 }] });
+  await sleep(100);
+  await s.g.check(); // 구글을 부르는 중에 확인이 끝났다
+  const p = await plan;
+  assert.equal(p.deny, undefined, p.deny);
+  assert.match(p.ask.added, /F3 .*₩30,000 → ₩1/);
+  assert.deepEqual(live.map((x) => x.closed), [true, true, true, false], '확인한 두 세션과 놓은 세션은 닫히고, 새로 띄운 일하는 세션 하나만 남는다');
 });
 
 test('식이 든 칸은 기본으로 거절하고, 값으로 바꾸라고 할 때만 식을 보여 주고 받는다', async (t) => {
