@@ -59,7 +59,7 @@ function fakeCafe24(clock) {
   return c;
 }
 
-function make(t, { onboarded = true, chrome = false } = {}) {
+function make(t, { onboarded = true, chrome = false, closed = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-auto-'));
   t.after(() => { auto.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
   const shop = path.join(dir, '매장');
@@ -68,7 +68,7 @@ function make(t, { onboarded = true, chrome = false } = {}) {
   const office = new Office({ shop, cafe24, checkFile: path.join(dir, 'checked.json'), now: clock.now });
   const opts = {
     file: path.join(dir, 'auto.json'), clock,
-    why: () => (!onboarded ? 'first' : chrome ? 'chrome' : cafe24.state !== 'in' ? 'out' : null),
+    why: () => (!onboarded ? 'first' : chrome ? 'chrome' : cafe24.state !== 'in' ? 'out' : closed ? 'closed' : null),
     busy: () => cafe24.busy,
     last: () => office.last()?.at ?? null,
     fetch: (keep) => office.fetch({ quiet: true, keep }),
@@ -278,4 +278,57 @@ test('받은 파일이 천 개여도: 바뀐 것이 없으면 화면 자료를 �
   const after = office.state();
   assert.notEqual(after, first); // 가게 정보가 바뀌었으니 다시 셈했다
   assert.equal(after.settings.title, '시험 가게');
+});
+
+test('하루 한 번(예약 작업): 열린 화면이 없어도 오늘 아직 확인하지 않았으면 창 없이 가져오고, 오늘 이미 확인했으면 하지 않는다', async (t) => {
+  const { clock, cafe24, auto, files } = make(t, { closed: true });
+  assert.equal(auto.daily(), 'started');
+  await settle();
+  assert.deepEqual([cafe24.calls.map((c) => c.quiet), files(), cafe24.windows], [[true], 1, 0]);
+  await clock.pass(6 * HOUR); // 같은 날 낮
+  assert.equal(auto.daily(), 'today');
+  assert.equal(cafe24.calls.length, 1); // 열린 화면이 없으니 3시간 주기도 돌지 않았다
+  await clock.pass(18 * HOUR); // 다음 날
+  assert.equal(auto.daily(), 'started');
+  await settle();
+  assert.equal(cafe24.calls.length, 2);
+});
+
+test('하루 한 번: 스위치가 꺼져 있거나, 처음 준비 전이거나, 크롬 탭 길이면 아무것도 하지 않는다', async (t) => {
+  const off = make(t, { closed: true });
+  off.auto.turn(false);
+  assert.equal(off.auto.daily(), 'off');
+  const first = make(t, { onboarded: false, closed: true });
+  assert.equal(first.auto.daily(), 'first');
+  const chrome = make(t, { chrome: true });
+  assert.equal(chrome.auto.daily(), 'chrome');
+  await settle();
+  assert.deepEqual([off.cafe24.calls.length, first.cafe24.calls.length, chrome.cafe24.calls.length], [0, 0, 0]);
+});
+
+test('하루 한 번: 로그인이 풀렸으면 창을 띄우지 않고 적어만 둔다. 다음 날에도 다시 해 보지 않는다', async (t) => {
+  const { clock, cafe24, auto } = make(t, { closed: true });
+  cafe24.mode = 'lost';
+  assert.equal(auto.daily(), 'started');
+  await settle();
+  assert.deepEqual([cafe24.state, cafe24.windows, auto.view.lost], ['out', 0, 'daily']); // 대시보드를 열면 팝업으로 한 번 알린다(steps.js)
+  await clock.pass(24 * HOUR);
+  assert.equal(auto.daily(), 'out');
+  assert.equal(cafe24.calls.length, 1);
+});
+
+test('하루 한 번: 저절로 가져오는 중이거나 사람이 가져오는 중이면 겹치지 않는다', async (t) => {
+  const { cafe24, auto } = make(t);
+  let open;
+  cafe24.gate = new Promise((r) => { open = r; });
+  auto.opened();
+  await settle();
+  assert.equal(auto.daily(), 'running');
+  cafe24.gate = null;
+  open();
+  await settle();
+  const other = make(t, { closed: true });
+  other.cafe24.busy = true;
+  assert.equal(other.auto.daily(), 'busy');
+  assert.equal(cafe24.calls.length, 1);
 });

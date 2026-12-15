@@ -1,4 +1,5 @@
-﻿# Removes the dashboard: this folder, what it keeps in data (the Cafe24 login too) and its icons on the desktop and in the Start menu.
+﻿# Removes the dashboard: this folder, what it keeps in data (the Cafe24 login too), its icons on the desktop and in the Start menu,
+# and its once-a-day task in Task Scheduler.
 # The shop's own files in %USERPROFILE%\매장 stay.
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,11 @@ $parts = 'node', 'app', 'windows', 'data', '.new', '.old', '.download.zip' | For
 Set-Location $env:USERPROFILE
 
 try {
+    # The task that opens this folder's start.js, and no other (windows\daily.js). Older versions had none.
+    if (Test-Path -LiteralPath "$base\windows\daily.js") {
+        $task = & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\daily.js" remove
+        Write-Host "daily task: $task"
+    }
     Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" } | Stop-Process -Force
     # The browser window opened for Cafe24 keeps its folder under data in use.
     Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'chrome.exe', 'msedge.exe', 'whale.exe', 'brave.exe' -and "$($_.CommandLine)".Contains("$base\data") } |

@@ -84,6 +84,20 @@ function Send-Request([string]$path) {
     Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
+# The once-a-day task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it.
+function Get-Daily {
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    @(@($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$(@($_.Definition.Actions)[0].Arguments)".Contains("$base\windows\start.js") } catch { $false } })
+}
+function Get-DailyLog {
+    $file = Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+    if ($file) { Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 }
+}
+function Wait-For([scriptblock]$done, [int]$seconds = 30) {
+    for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 500) { if (& $done) { return $true } }
+    $false
+}
 function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
 
 # A copy of the package with a marker in app/, and optionally an app that cannot start.
@@ -160,6 +174,39 @@ $version = if (Test-Path $claude) { & $claude --version }
 Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
 Write-Output "        claude --version: $version"
 
+Write-Output "`n[2b] the once-a-day task"
+$tasks = Get-Daily
+Check 'one task is registered by an owner with no administrator rights' ($tasks.Count -eq 1) "$(Get-Content "$base\data\logs\scheduled-task.log" -Encoding UTF8 -ErrorAction SilentlyContinue)"
+Check 'the installer tells Claude to say so' ($run.Text.Contains('하루 한 번 재고를 가져와요')) ''
+if ($tasks.Count -eq 1) {
+    $task = $tasks[0]
+    $definition = $task.Definition
+    $triggers = @($definition.Triggers | ForEach-Object { $_.Type })
+    $action = @($definition.Actions)[0]
+    Write-Output "        $($task.Name): triggers $($triggers -join ','), $($action.Path) $($action.Arguments)"
+    Check 'Task Scheduler shows a name the owner knows' ($task.Name -eq '매장 대시보드 재고 가져오기') $task.Name
+    Check 'it runs as the owner only while signed in, with no password kept' ($definition.Principal.LogonType -eq 3 -and $definition.Principal.RunLevel -eq 0) "$($definition.Principal.LogonType) $($definition.Principal.RunLevel)"
+    Check 'it runs at sign-in and once a day' (($triggers -contains 9) -and ($triggers -contains 2)) "$triggers"
+    Check 'a missed start runs later, and the PC is never woken' ($definition.Settings.StartWhenAvailable -and -not $definition.Settings.WakeToRun) ''
+    Check 'it starts start.js --daily without any window' ($action.Path -eq "$env:SystemRoot\System32\wscript.exe" -and $action.Arguments.Contains('//B') -and $action.Arguments.EndsWith('--daily')) $action.Arguments
+    # This owner has no desktop of its own here, so Task Scheduler may not start it. claude-app.ps1 does it on a signed-in desktop.
+    try { [void]$task.Run($null) } catch { Write-Output "        Task Scheduler did not start it: $_" }
+    $byScheduler = Wait-For { Get-DailyLog } 45
+    Write-Output "        started by Task Scheduler here: $byScheduler"
+    [void](Wait-For { -not (Get-Node) } 60)
+    # What the task runs, run as this owner: nothing set up yet, so it does nothing and ends.
+    Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Remove-Item
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process $action.Path $action.Arguments -WorkingDirectory $action.WorkingDirectory -PassThru
+    $ended = $p.WaitForExit(60000)
+    $log = Get-DailyLog
+    $log -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Output "        | $_" }
+    Write-Output ('        | {0:N1} s' -f $clock.Elapsed.TotalSeconds)
+    Check 'its command ends by itself' ($ended -and -not (Get-Node)) "node $((Get-Node).Id)"
+    Check 'it does nothing before the first setup' ("$log".Contains('하루 한 번: first')) "$log"
+    Check 'it leaves no dashboard behind' (-not (Test-Path "$base\data\server.json")) ''
+}
+
 Write-Output "`n[3] the icon"
 Check "it is on the desktop: $icon" (Test-Path -LiteralPath $icon) (Get-ChildItem $desktop)
 $link = Get-Link $icon
@@ -192,6 +239,7 @@ Check 'the stopped one left no message open' (-not (Get-Process wscript -ErrorAc
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'data is untouched' (Test-Path "$base\data\keep.txt") "$base\data"
 Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
+Check 'still one once-a-day task' ((Get-Daily).Count -eq 1) "$((Get-Daily).Count)"
 $again = Open-Icon
 Check 'a press starts the new one' ($again -and $again.pid -ne $state.pid -and (Get-Node).Count -eq 1) "pid $($again.pid), node $((Get-Node).Id)"
 
@@ -257,6 +305,7 @@ Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Rec
 Check 'the icons are gone' (-not (Test-Path -LiteralPath "$desktop\매장 대시보드 2.lnk") -and -not (Test-Path -LiteralPath $startIcon)) "$(Get-ChildItem $desktop -Name)"
 Check 'the icon that is not ours stays' (Test-Path -LiteralPath $icon) "$(Get-ChildItem $desktop -Name)"
 Check 'the dashboard is off' (-not (Get-Node)) ''
+Check 'the once-a-day task is gone' ((Get-Daily).Count -eq 0) "$((Get-Daily) | ForEach-Object { $_.Name })"
 Check 'its browser windows are closed' (-not (Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'chrome.exe', 'msedge.exe' -and "$($_.CommandLine)".Contains("$base\data") })) ''
 Check 'the shop folder stays' (Test-Shop) $shop
 

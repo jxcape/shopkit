@@ -3,9 +3,10 @@
 // - 켜 둔 동안: 마지막으로 확인한 때에서 EVERY마다
 // - 실패가 이어지면: GAP에서 두 배씩 늘려 RETRY_MAX까지. 어떤 경우에도 저절로 가져오기 사이는 GAP보다 가깝지 않다
 // - 카페24 로그인이 풀린 것을 알면 로그인 창을 띄우지 않고 멈춘다. 사람이 다시 로그인하면 이어 간다
+// - 하루 한 번(윈도우 예약 작업, windows/daily.js): 대시보드를 열지 않아도 오늘 아직 확인하지 않았으면 한 번(daily)
 // 창은 하나도 띄우지 않는다. 사람이 누른 가져오기와 겹치면 하나로 합친다(manual)
 import { LoginLost } from './cafe24.mjs';
-import { readJson, writeFileSafe } from './env.mjs';
+import { localDate, readJson, writeFileSafe } from './env.mjs';
 
 const MIN = 60 * 1000;
 export const OPEN_AFTER = 60 * MIN;
@@ -52,7 +53,7 @@ export class AutoFetch {
     return {
       on: this.on, why, running: this.run?.why ?? null, joined: this.run?.manual === true, fails: this.saved.fails ?? 0,
       next: Number.isFinite(next) ? next : null,
-      lost: why === 'out' ? this.saved.lost?.why ?? null : null, // 로그인이 풀린 것을 언제 알았나: open 열 때, every 켜 둔 동안
+      lost: why === 'out' ? this.saved.lost?.why ?? null : null, // 로그인이 풀린 것을 언제 알았나: open 열 때, every 켜 둔 동안, daily 하루 한 번
     };
   }
 
@@ -63,6 +64,21 @@ export class AutoFetch {
     const now = this.clock.now(), { tried = null } = this.saved;
     const stale = now - this.checkedAt() >= OPEN_AFTER && (tried == null || now - tried >= GAP);
     if (this.on && !this.why() && !this.run && !this.busy() && !this.stopped && stale) this.#start('open'); else this.#plan();
+  }
+
+  /* 하루 한 번(예약 작업이 부른다). 열린 화면이 없어도 한다. 오늘 이미 확인했으면 하지 않는다.
+     했으면 'started', 아니면 하지 않은 까닭(off 스위치가 꺼짐, first, chrome, out, today 오늘 이미 확인함, running, busy, gap 방금 해 봄) */
+  daily() {
+    const why = this.why(), now = this.clock.now(), { tried = null } = this.saved;
+    if (!this.on) return 'off';
+    if (why && why !== 'closed') return why;
+    if (this.stopped) return 'stopped';
+    if (this.run) return 'running';
+    if (this.busy()) return 'busy';
+    if (Number.isFinite(this.checkedAt()) && localDate(new Date(this.checkedAt())) === localDate(new Date(now))) return 'today';
+    if (tried != null && now - tried < GAP) return 'gap';
+    this.#start('daily');
+    return 'started';
   }
 
   /* 카페24 로그인, 고른 길, 처음 준비처럼 까닭이 바뀌었을 수 있다. 다음 때를 다시 잡는다 */
