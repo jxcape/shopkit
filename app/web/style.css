@@ -355,6 +355,8 @@ td .pill { vertical-align: middle; }
 .chart.bars .now { fill-opacity: .55; stroke: #1c5cab; stroke-width: 1; stroke-dasharray: 3 2; }
 .chart.bars .p-mar.now { stroke: none; }
 .chart.bars .part { fill-opacity: .5; }
+.chart.bars .p-rev.ext { fill: #c9ccd2; }
+.chart.bars .p-rev.ext.now { stroke: #8a8f98; }
 .chart.bars .bar-val { font-size: 11.5px; fill: var(--ink-2); font-weight: 600; }
 .chart.bars .bar-label { font-size: 12px; fill: var(--ink); font-weight: 600; }
 .chart.bars .bar-sub { font-size: 11px; fill: var(--muted); }
@@ -364,6 +366,7 @@ td .pill { vertical-align: middle; }
 .legend i.box.p-mar { background: #1c5cab; }
 .legend i.box.p-now { background: rgba(156, 192, 236, .55); border: 1px dashed #1c5cab; }
 .legend i.box.p-part { background: rgba(156, 192, 236, .5); }
+.legend i.box.p-ext { background: #c9ccd2; }
 
 /* 개요 C. 판매 흐름: 범례를 눌러 선을 켜고 끈다 */
 .legend.lines { gap: 6px; align-items: center; }

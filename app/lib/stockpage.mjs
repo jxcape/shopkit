@@ -119,28 +119,55 @@ export async function readAllPages(getPage, { onPage = () => {}, maxPages = 500 
 /* 받은 파일에 적을 칸 (stockfile.mjs의 COLUMNS 순서) */
 export const toStockCells = (r, mall) => [mall, r.itemCode, r.code, r.name, r.option, r.use, r.basis, r.stock, r.safe, r.sold];
 
-// ── 상품 목록 화면: 상품마다 판매가, 공급가, 분류
-// 2026-12-15에 시험 쇼핑몰의 로그인이 풀려 있어 진짜 화면을 보지 못했다. 칸 이름으로만 찾고, 모르는 모양이면 멈춘다(재고 가져오기는 그대로 끝난다)
-const GOODS_HEAD = { name: /^상품명$/, price: /^판매가$/, supply: /^공급가$/, category: /^(상품)?분류$/, code: /^상품코드$/ };
+// ── 상품 목록 화면(상품 > 상품목록, /disp/admin/shop1/product/productmanage): 상품마다 판매가, 그리고 켜 두었으면 공급가와 상품분류
+// 2026-12-15 시험 쇼핑몰: 기본 칸은 No, 상품구분, 상품코드, 상품명, 판매가, 할인가, 모바일 할인가, 바로구매 URL이다. 머리 칸마다 column-name이 있다.
+// 공급가(product_buy)와 상품분류(category)는 화면 오른쪽 위 [설정]에서 주인이 켜야 나온다. 켜져 있으면 같이 읽는다
+const GOODS_HEAD = {
+  name: [/^상품명$/, 'product_name'], price: [/^판매가$/, 'product_price'], supply: [/^공급가$/, 'product_buy'],
+  category: [/^(상품)?분류$/, 'category'], code: [/^상품코드$/, 'product_code'],
+};
 // 칸 안의 첫 금액: '189,000원', 'KRW 45,000', '32,000 29,000'(판매가 뒤에 할인가)
 const won = (s) => { const m = /\d{1,3}(?:,\d{3})+|\d+/.exec(s); return m ? toInt(m[0]) : null; };
+/* '총 2개'(<p class="total">), 없으면 '[총 N개]', '상품 총 N개' */
+function goodsTotal(doc) {
+  const box = first(doc, (n) => hasClass(n, 'total'));
+  const t = box ? textOf(box) : textOf(doc);
+  return /총\s*([\d,]+)\s*개/.exec(t)?.[1] ?? null;
+}
+/* 분류 칸의 첫 분류의 대분류 이름: 'Outerwear > Jackets' → 'Outerwear'. 대분류 목록으로 읽을 때와 같은 이름이 되게 맨 앞 단계를 쓴다 */
+function topCategory(cell) {
+  const leaves = all(cell, (n) => !(n.childNodes || []).some((c) => c.tagName) && textOf(n)).map(textOf);
+  const cat = (leaves[0] ?? textOf(cell)).split(/\s*,\s*/)[0].split(/\s*>\s*/)[0].trim();
+  return cat === '-' ? '' : cat;
+}
 
-/* { total: 상품 총 N개(없으면 null), rows: [{code, name, price, supply, category}] }. 판매가 칸이 없으면 PageError */
+/* { total: 상품 총 N개(없으면 null), rows: [{code, name, price, supply, category}], categories: [{no, name}] 대분류(고르는 칸에 있으면) }.
+   판매가 칸이 없으면 PageError */
 export function readGoodsPage(html) {
   const doc = parse(html);
-  const total = /상품\s*총\s*([\d,]+)\s*개/.exec(textOf(doc))?.[1] ?? /\[\s*총\s*([\d,]+)\s*개/.exec(textOf(doc))?.[1];
+  const total = goodsTotal(doc);
+  // 검색 칸의 첫 분류 고르기: <option value="24">(대분류) Outerwear</option>
+  const pick = first(doc, (n) => n.tagName === 'select' && attr(n, 'name') === 'categorys[]');
+  const categories = pick ? all(pick, (n) => n.tagName === 'option' && /^\d+$/.test(attr(n, 'value') ?? ''))
+    .map((o) => ({ no: attr(o, 'value'), name: textOf(o).replace(/^\(대분류\)\s*/, '') })).filter((c) => c.name) : [];
   // 머리 줄에 상품명과 판매가가 함께 있는 표
   for (const table of all(doc, (n) => n.tagName === 'table')) {
     const head = grid(all(table, (n) => n.tagName === 'thead').flatMap((t) => (t.childNodes || []).filter((n) => n.tagName === 'tr')));
     const at = {};
-    for (const row of head) row.forEach((th, i) => { const t = th ? squeeze(textOf(th)) : ''; for (const [k, re] of Object.entries(GOODS_HEAD)) if (re.test(t)) at[k] ??= i; });
+    for (const row of head) {
+      row.forEach((th, i) => {
+        if (!th) return;
+        const t = squeeze(textOf(th)), col = attr(th, 'column-name');
+        for (const [k, [re, name]] of Object.entries(GOODS_HEAD)) if (col === name || re.test(t)) at[k] ??= i;
+      });
+    }
     if (at.name === undefined || at.price === undefined) continue;
     const rows = [];
     for (const tb of all(table, (n) => n.tagName === 'tbody')) {
       for (const row of grid((tb.childNodes || []).filter((n) => n.tagName === 'tr'))) {
         const cell = (k) => (at[k] === undefined || !row[at[k]] ? null : row[at[k]]);
         const nameCell = cell('name');
-        if (!nameCell || (new Set(row).size === 1 && /없습니다/.test(textOf(nameCell)))) continue; // '검색된 상품이 없습니다' 한 칸
+        if (!nameCell || (new Set(row).size === 1 && /없습니다/.test(textOf(nameCell)))) continue; // '검색된 상품 내역이 없습니다' 한 칸
         const code = (cell('code') && /([A-Za-z0-9]{6,})/.exec(textOf(cell('code')))?.[1]) || codeIn(nameCell);
         if (!code) throw new PageError('상품코드가 없는 줄');
         const link = first(nameCell, (n) => n.tagName === 'a' && hasClass(n, 'txtLink'));
@@ -148,25 +175,22 @@ export function readGoodsPage(html) {
         const price = won(textOf(cell('price')));
         if (!name) throw new PageError(`상품명이 빔 (${code})`);
         if (price === null) throw new PageError(`판매가가 숫자가 아님 (${code})`);
-        // 분류가 여럿이면(줄마다, 또는 쉼표로) 첫째 것, '남성 > 아우터'처럼 단계가 있으면 맨 끝 이름
-        const catCell = cell('category');
-        const leaves = catCell ? all(catCell, (n) => !(n.childNodes || []).some((c) => c.tagName) && textOf(n)).map(textOf) : [];
-        const cat = catCell ? (leaves[0] ?? textOf(catCell)).split(/\s*,\s*/)[0].split(/\s*>\s*/).pop().trim() : '';
-        rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cat === '-' ? '' : cat });
+        rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cell('category') ? topCategory(cell('category')) : '' });
       }
     }
-    return { total: total === undefined ? null : toInt(total), rows };
+    return { total: total === null ? null : toInt(total), rows, categories, hasSupply: at.supply !== undefined, hasCategory: at.category !== undefined };
   }
   throw new PageError('상품 목록 표가 없음');
 }
 
 /* 여러 쪽을 이어 읽는다. 상품 총 N개와 읽은 수가 다르면 멈춘다 */
-export async function readAllGoods(getPage, { maxPages = 100 } = {}) {
+export async function readAllGoods(getPage, { maxPages = 100, onFirst = () => {} } = {}) {
   const seen = new Map();
   let total = null;
   for (let n = 1; n <= maxPages; n++) {
     const page = readGoodsPage(await getPage(n));
     if (page.total === null) throw new PageError('상품이 모두 몇 개인지 나오지 않음');
+    if (n === 1) onFirst(page);
     total = page.total;
     const before = seen.size;
     for (const r of page.rows) if (!seen.has(r.code)) seen.set(r.code, r);
@@ -178,3 +202,47 @@ export async function readAllGoods(getPage, { maxPages = 100 } = {}) {
 
 /* 받은 파일에 적을 칸 (shop.mjs의 GOODS_COLUMNS 순서) */
 export const toGoodsCells = (g, mall) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? ''];
+
+// ── 월별 매출 화면(통계 > 매출분석 > 월별 매출, /disp/admin/shop1/report/DailyMonthly)
+// 검색 칸은 POST 폼이지만 같은 이름으로 주소에 붙여도(GET) 받는다. 주문 경로(PC쇼핑몰, 모바일, 마켓 …) 체크 칸은 쇼핑몰마다 다르므로
+// 먼저 기본 화면을 열어 체크된 칸을 그대로 옮긴다. 2026-12-15 시험 쇼핑몰은 매출이 없어 '검색 결과가 없습니다.'만 봤다
+const MONTH_HEAD = { day: '일자', orders: '주문수', items: '품목수', goods: '상품구매금액', shipping: '배송비', discount: '할인', coupon: '쿠폰', paid: '결제합계', refund: '환불합계', net: '순매출' };
+
+/* 기본 화면의 검색 칸에서 체크된 칸들(주문 경로, 적립금·예치금 포함): [[이름, 값]] */
+export function monthlyDefaults(html) {
+  const form = first(parse(html), (n) => n.tagName === 'form' && attr(n, 'id') === 'searchForm');
+  if (!form) throw new PageError('월별 매출 검색 칸이 없음');
+  return all(form, (n) => n.tagName === 'input' && attr(n, 'type') === 'checkbox' && attr(n, 'checked') !== undefined && attr(n, 'name'))
+    .map((n) => [attr(n, 'name'), attr(n, 'value') ?? 'T']);
+}
+
+/* [{ month: 'YYYY-MM', orders, items, goods, shipping, discount, coupon, paid, refund, net }]. 매출이 없으면 [] */
+export function readMonthlyPage(html) {
+  const doc = parse(html);
+  const table = all(doc, (n) => n.tagName === 'table').find((t) => /월별\s*매출내역/.test(textOf(first(t, (n) => n.tagName === 'caption') ?? t)));
+  if (!table) throw new PageError('월별 매출내역 표가 없음');
+  const head = grid(all(table, (n) => n.tagName === 'thead').flatMap((t) => (t.childNodes || []).filter((n) => n.tagName === 'tr')));
+  const at = {};
+  for (const row of head) row.forEach((th, i) => { if (!th || th.attrs?.find((a) => a.name === 'colspan' && a.value !== '1')) return; const t = squeeze(textOf(th)); for (const [k, label] of Object.entries(MONTH_HEAD)) if (t === label) at[k] ??= i; });
+  const missing = Object.entries(MONTH_HEAD).filter(([k]) => at[k] === undefined).map(([, label]) => label);
+  if (missing.length) throw new PageError(`월별 매출 칸이 없음: ${missing.join(', ')}`);
+  const out = [];
+  for (const tb of all(table, (n) => n.tagName === 'tbody')) {
+    for (const row of grid((tb.childNodes || []).filter((n) => n.tagName === 'tr'))) {
+      if (new Set(row).size === 1) continue; // '검색 결과가 없습니다.' 한 칸
+      const day = /(\d{4})\D{1,3}(\d{1,2})(?!\d)/.exec(textOf(row[at.day] ?? { childNodes: [] }));
+      if (!day) continue; // 합계 줄
+      const m = { month: `${day[1]}-${day[2].padStart(2, '0')}` };
+      for (const k of Object.keys(MONTH_HEAD).filter((x) => x !== 'day')) {
+        const v = toInt(textOf(row[at[k]]).replace(/원$/, '').replace(/^-$/, '0'));
+        if (v === null) throw new PageError(`월별 매출이 숫자가 아님 (${m.month} ${MONTH_HEAD[k]})`);
+        m[k] = v;
+      }
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+/* 받은 파일에 적을 칸 (shop.mjs의 MONTHLY_COLUMNS 순서) */
+export const toMonthlyCells = (m, mall) => [mall, m.month, m.orders, m.items, m.goods, m.shipping, m.discount, m.coupon, m.paid, m.refund, m.net];

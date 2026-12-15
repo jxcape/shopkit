@@ -1,12 +1,12 @@
 // 카페24 재고 화면을 읽는다. 브라우저를 우리 전용 자리로 띄운다.
 // 로그인은 사람이 아무것도 붙이지 않은 보통 창에서 한다. 앱이 붙는 창은 로그인이 된 뒤 재고 화면을 읽을 때만 쓰고, 화면 없이(headless) 띄운다.
 // 그래서 사람 눈에 창이 보이는 것은 로그인할 때 한 번뿐이다.
-// 여는 화면은 로그인 화면, 재고 관리 화면, 상품 목록 화면(판매가·공급가·분류)뿐이고, 단추는 누르지 않는다.
+// 여는 화면은 로그인 화면, 재고 관리 화면, 상품 목록 화면(판매가·공급가·분류), 월별 매출 화면뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserAt, listBrowsers, runnable } from './browser.mjs';
-import { PageError, readAllGoods, readAllPages } from './stockpage.mjs';
-import { readJson, writeFileSafe } from './env.mjs';
+import { monthlyDefaults, PageError, readAllGoods, readAllPages, readMonthlyPage } from './stockpage.mjs';
+import { localDate, readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
 import { openPlain } from './plain.mjs';
 
@@ -23,8 +23,10 @@ function mallHost(host) {
 export const SITE = {
   login: 'https://eclogin.cafe24.com/Shop/',
   stock: (mall, page) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=${page}`,
-  // 상품 목록. 2026-12-15에 로그인이 풀려 있어 주소와 칸을 진짜 화면에서 보지 못했다. 못 읽으면 판매가 없이 재고만 가져온다
-  goods: (mall, page) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ProductManage?limit=100&page=${page}`,
+  // 상품 목록(상품 > 상품목록). category가 있으면 그 대분류와 그 아래 분류의 상품만(하위분류 포함검색)
+  goods: (mall, page, category = null) => `https://${mall}.cafe24.com/disp/admin/shop1/product/productmanage?limit=100&page=${page}${category ? `&category=${category}&sub_cate=T` : ''}`,
+  // 월별 매출(통계 > 매출분석 > 월별 매출). query가 없으면 기본 화면(최근 석 달)
+  monthly: (mall, query = '') => `https://${mall}.cafe24.com/disp/admin/shop1/report/DailyMonthly${query ? `?${query}` : ''}`,
   /* 관리자 화면이면 몰 아이디, 아니면 null */
   mallOf(url) {
     let u;
@@ -173,7 +175,11 @@ export class Cafe24 {
         try {
           const rows = await readAllPages(getPage, { onPage: () => this.#check() });
           this.#save({ out: false });
-          return { mall, rows, goods: await this.#goods(mall) };
+          // 상품 목록과 월별 매출은 하루에 한 번만 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null
+          if (this.link.extrasOn === localDate()) return { mall, rows, goods: null, monthly: null };
+          const goods = await this.#goods(mall), monthly = await this.#monthly(mall);
+          this.#save({ extrasOn: localDate() });
+          return { mall, rows, goods, monthly };
         } catch (e) {
           if (e instanceof MallChanged) continue;
           if (!(e instanceof PageError)) throw e;
@@ -188,19 +194,57 @@ export class Cafe24 {
     if (this.job?.cancelled) throw new Say('그만뒀어요.', 409);
   }
 
-  /* 상품 목록의 판매가·공급가·분류. 재고를 다 읽은 뒤에 읽는다. 화면이 우리가 아는 모양이 아니거나 열리지 않으면 null(재고는 그대로 저장한다) */
+  /* 상품 목록의 판매가(공급가와 상품분류는 주인이 목록에 켜 두었으면). 재고를 다 읽은 뒤에 읽는다.
+     상품분류 칸이 없으면 대분류마다 그 분류로 거른 목록을 읽어 상품의 대분류를 정한다(대분류 수만큼 화면을 더 연다).
+     한 상품이 대분류 여럿에 들어 있으면 분류 고르는 칸에 먼저 나온 것. '미진열' 대분류는 쓰지 않는다.
+     화면이 우리가 아는 모양이 아니거나 열리지 않으면 null(재고는 그대로 저장한다) */
   async #goods(mall) {
     if (!this.site.goods) return null;
-    try {
-      return await readAllGoods(async (n) => {
+    const list = (category = null) => {
+      let first = null;
+      return readAllGoods(async (n) => {
         this.#phase('goods', { page: n });
-        const html = await this.#pageHtml(this.site.goods(mall, n), (h) => /판매가/.test(h) && /<table/i.test(h), 'goods', n, 16);
+        const html = await this.#pageHtml(this.site.goods(mall, n, category), (h) => /판매가/.test(h) && /<table/i.test(h), 'goods', n, 16);
         if (!html) throw new PageError('상품 목록이 열리지 않음');
         return html;
-      });
+      }, { onFirst: (p) => { first = p; } }).then((rows) => ({ rows, first }));
+    };
+    try {
+      const { rows, first } = await list();
+      if (!first.hasCategory) {
+        const at = new Map();
+        for (const c of first.categories.filter((x) => !/미진열/.test(x.name))) {
+          for (const r of (await list(c.no)).rows) if (!at.has(r.code)) at.set(r.code, c.name);
+        }
+        for (const r of rows) r.category = at.get(r.code) ?? '';
+      }
+      return rows;
     } catch (e) {
       if (e instanceof Say) throw e; // 그만두기
       console.error('상품 목록 읽기:', String(e?.message ?? e).split('\n')[0]);
+      return null;
+    }
+  }
+
+  /* 월별 매출: 이번 달까지 12달. 매출이 없던 달은 0으로 채운다(표에는 매출이 있는 달만 나온다고 보고). 못 읽으면 null */
+  async #monthly(mall) {
+    if (!this.site.monthly) return null;
+    const ready = (h) => /월별\s*매출내역/.test(h) && /<tbody/.test(h);
+    try {
+      this.#phase('monthly');
+      const base = await this.#pageHtml(this.site.monthly(mall), ready, 'monthly', null, 16);
+      if (!base) throw new PageError('월별 매출이 열리지 않음');
+      const now = new Date(), months = [];
+      for (let k = 11; k >= 0; k--) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1); months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
+      const [sy, sm] = months[0].split('-'), [ey, em] = months.at(-1).split('-');
+      const q = new URLSearchParams([...monthlyDefaults(base), ['sStartYear', sy], ['sStartMonth', sm], ['sEndYear', ey], ['sEndMonth', em], ['rows', '50']]);
+      const html = await this.#pageHtml(this.site.monthly(mall, q.toString()), ready, 'monthly', null, 16);
+      if (!html) throw new PageError('월별 매출이 열리지 않음');
+      const got = new Map(readMonthlyPage(html).map((m) => [m.month, m]));
+      return months.map((month) => got.get(month) ?? { month, orders: 0, items: 0, goods: 0, shipping: 0, discount: 0, coupon: 0, paid: 0, refund: 0, net: 0 });
+    } catch (e) {
+      if (e instanceof Say) throw e;
+      console.error('월별 매출 읽기:', String(e?.message ?? e).split('\n')[0]);
       return null;
     }
   }

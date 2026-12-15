@@ -74,6 +74,11 @@ test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 
   assert.equal(await page.locator('#view-stock #burn-card').count(), 1);
   assert.match(await page.locator('#alerts').innerText(), /비니 밤색 품절/);
   assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 어림[\s\S]*진행 중/);
+  // 예시의 앞 달들은 카페24 월별 매출(회색 막대), 예시 판매가 있는 달은 판매가 기준 어림
+  assert.equal(await page.locator('#profit-chart rect.p-rev.ext').count(), 4);
+  assert.equal(await page.locator('#profit-chart rect.p-rev:not(.ext)').count(), 3);
+  assert.match(await page.locator('#profit-legend').innerText(), /카페24 집계\(순매출\)/);
+  assert.match(await page.locator('#profit-foot').innerText(), /결제합계 − 환불합계/);
   assert.ok(await page.locator('#trend-list .trow').count() >= 6);
   assert.deepEqual(errors, []);
 });

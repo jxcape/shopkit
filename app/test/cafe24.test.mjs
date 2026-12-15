@@ -41,6 +41,15 @@ test('주소에서 몰 아이디 알아내기', () => {
 
 const row = (i) => `<tr><td>${i}</td><td><p><a class="txtLink">상품${i}</a></p><p class="txtCode">(P0000${i})</p></td><td>1</td><td></td><td><input type="checkbox" class="rowChk" value="P0000${i}000A"></td><td>검정/M</td><td><select name="use_stock[P0000${i}000A]"><option selected>사용함</option></select></td><td></td><td><select name="stock_checking_type[P0000${i}000A]"><option selected>결제기준</option></select></td><td><input name="stock_number[P0000${i}000A]" value="${i}"></td><td><input name="stock_warn_value[P0000${i}000A]" value="0"></td><td></td><td></td><td></td><td>${i} (1)</td></tr>`;
 const fixture = fs.readFileSync(new URL('./fixture/stock-page-fixture.html', import.meta.url), 'utf8');
+// 상품 목록과 월별 매출: 진짜 화면(fixture)에 줄만 바꿔 넣는다
+const GOODS = fs.readFileSync(new URL('./fixture/goods-list-fixture.html', import.meta.url), 'utf8');
+const GOODS_ROW = /<tr class="ec-product-manage-list"[\s\S]*?<\/tr>/.exec(GOODS)[0];
+const goodsPage = (items) => GOODS.replace(/<tbody class="center" id="product-list">[\s\S]*<\/tbody>/, `<tbody class="center" id="product-list">${items.map(([code, name, price]) => GOODS_ROW.replaceAll('P000000J', code).replace('샘플상품 2', name).replace('<td class="right">10,000</td>', `<td class="right">${price}</td>`)).join('')}</tbody>`).replace(/총 <strong>\d+<\/strong>개/, `총 <strong>${items.length}</strong>개`);
+const MONTHLY = fs.readFileSync(new URL('./fixture/monthly-empty.html', import.meta.url), 'utf8');
+const monthlyPage = (rows) => MONTHLY.replace(/(<caption>월별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
+// 대분류(24 Outerwear, 25 Tops, 23 미진열)마다 들어 있는 상품
+const IN_CATEGORY = { 23: ['P0000102'], 24: ['P0000101'], 25: ['P0000101', 'P0000102'], 26: [], 27: [], 28: [] };
+const ITEMS = [['P0000101', '상품101', '39,000'], ['P0000102', '상품102', '49,000']];
 const head = /<table[\s\S]*<\/thead>/.exec(fixture)[0];
 const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}<tbody id="eStockManageTable">${rows.join('')}</tbody></table><p class="total">[상품 총 1개 / 품목 총 ${total}개]</p>`;
 
@@ -48,7 +57,7 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
    보통 창을 쓰는 사람(person)이 로그인하는 동안만 짧아진다. 로그인은 브라우저를 닫으면 사라지는 쿠키(세션 쿠키)다.
    로그인 화면은 자기 navigator.webdriver 값을 알려 온다(m.webdriver). onlyPlain이면 프로그램이 붙은 창(webdriver true)에서는 로그인되지 않는다.
    m.when: 단계가 바뀐 때 */
-/* goods: 상품 목록 화면도 둔다('ok' 판매가가 있는 표, 'other' 모르는 화면) */
+/* goods: 상품 목록과 월별 매출 화면도 둔다('ok' 진짜 모양, 'other' 모르는 화면) */
 async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, goods = null, ...more } = {}) {
   const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [] };
   const server = http.createServer((req, res) => {
@@ -67,10 +76,16 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
       const n = Number(u.searchParams.get('page'));
       return res.end(stockPage(n === 1 ? [row(101), row(102)] : n === 2 ? [row(103)] : [], total));
     }
-    if (what === 'goods') {
+    if (what === 'goods' || what === 'monthly') {
       if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>location = '/login';</script>");
       if (goods === 'other') return res.end('<!doctype html><p>이 화면은 바뀌었어요</p>');
-      return res.end(`<!doctype html><p>[총 2개]</p><table><thead><tr><th>상품코드</th><th>상품명</th><th>판매가</th><th>공급가</th><th>상품분류</th></tr></thead><tbody><tr><td>P0000101</td><td>상품101</td><td>39,000원</td><td>12,000</td><td>잡화</td></tr><tr><td>P0000102</td><td>상품102</td><td>49,000원</td><td>-</td><td>-</td></tr></tbody></table>`);
+      if (what === 'monthly') {
+        if (!u.search) return res.end(MONTHLY); // 기본 화면(최근 석 달, 매출 없음)
+        m.monthlyQuery = Object.fromEntries(u.searchParams);
+        return res.end(monthlyPage([['2026-11', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000'], ['합계', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000']]));
+      }
+      const cat = u.searchParams.get('category');
+      return res.end(goodsPage(cat ? ITEMS.filter(([code]) => IN_CATEGORY[cat].includes(code)) : ITEMS));
     }
     res.statusCode = 404; res.end();
   });
@@ -84,7 +99,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
     dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
-    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, ...(goods ? { goods: (id, p) => `${origin}/${id}/admin/goods?page=${p}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
+    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
     ...more, ...extra,
@@ -129,7 +144,9 @@ each('로그인할 때는 처음부터 보통 창을 띄우고, 로그인한 뒤
   assert.equal(id, 'testmall');
   assert.deepEqual(rows.map((r) => [r.itemCode, r.name, r.option, r.stock, r.sold]), [['P0000101000A', '상품101', '검정/M', '101', '101'], ['P0000102000A', '상품102', '검정/M', '102', '102'], ['P0000103000A', '상품103', '검정/M', '103', '103']]);
   assert.equal(m.c.state, 'in');
-  assert.deepEqual(m.saved(), { kept: [b.kind], mall: 'testmall', out: false, exe: b.exe }); // 비밀번호나 쿠키는 남기지 않는다
+  const { extrasOn, ...saved } = m.saved();
+  assert.deepEqual(saved, { kept: [b.kind], mall: 'testmall', out: false, exe: b.exe }); // 비밀번호나 쿠키는 남기지 않는다
+  assert.match(extrasOn, /^\d{4}-\d{2}-\d{2}$/); // 상품 목록과 월별 매출을 읽은 날
   assert.deepEqual([m.plain.length, m.plain[0].ended], [1, true]);
   assert.ok(!m.phases.includes('login') && !m.phases.includes('dialog'));
   assert.ok(m.phases.indexOf('plain') < m.phases.indexOf('check') && m.phases.indexOf('check') < m.phases.indexOf('read'));
@@ -141,16 +158,30 @@ each('로그인할 때는 처음부터 보통 창을 띄우고, 로그인한 뒤
   assert.deepEqual([m.plain.length, m.logins], [1, 1]);
 });
 
-each('재고를 다 읽은 뒤 상품 목록에서 판매가·공급가·분류를 읽는다. 모르는 화면이면 재고만 돌려준다', async (t, b) => {
+each('재고를 다 읽은 뒤 상품 목록(판매가, 대분류마다 거른 목록으로 분류)과 월별 매출을 하루에 한 번 읽는다. 모르는 화면이면 재고만 돌려준다', async (t, b) => {
   const m = await mall(t, b, { goods: 'ok' });
   const got = await m.c.fetchStock();
   assert.equal(got.rows.length, 3);
-  assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: 12000, category: '잡화' }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: '' }]);
-  assert.ok(m.phases.indexOf('read') < m.phases.indexOf('goods'));
+  // 미진열은 쓰지 않고, 두 대분류에 든 상품은 먼저 나온 대분류
+  assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: null, category: 'Outerwear' }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: 'Tops' }]);
+  assert.equal(got.monthly.length, 12);
+  assert.deepEqual(got.monthly.filter((x) => x.net).map((x) => [x.month, x.net]), [['2026-11', 192000]]);
+  assert.ok(got.monthly.every((x) => /^\d{4}-\d{2}$/.test(x.month)));
+  // 기본 화면에서 체크된 주문 경로를 그대로 옮기고 12달을 묻는다
+  const q = m.monthlyQuery;
+  assert.deepEqual([q.sp_CAFE24, q.sp_MOBILE, q.sp_KAKAOPAY, q.st_mileage, q.sp_all_new, q.rows], ['T', 'T', 'T', 'T', undefined, '50']);
+  assert.equal(`${q.sEndYear}-${q.sEndMonth}`, got.monthly.at(-1).month);
+  assert.equal(`${q.sStartYear}-${q.sStartMonth}`, got.monthly[0].month);
+  assert.ok(m.phases.indexOf('read') < m.phases.indexOf('goods') && m.phases.indexOf('goods') < m.phases.indexOf('monthly'));
   assert.ok(m.asked.indexOf('/testmall/admin/goods') > m.asked.lastIndexOf('/testmall/admin/stock'), '재고를 다 읽고 나서');
+  // 같은 날 또 가져오면 재고만 읽는다
+  const before = m.asked.length;
+  const again = await m.c.fetchStock();
+  assert.deepEqual([again.rows.length, again.goods, again.monthly], [3, null, null]);
+  assert.ok(m.asked.slice(before).every((p) => !/goods|monthly/.test(p)), m.asked.slice(before).join());
   const other = await mall(t, b, { goods: 'other' });
   const plain = await other.c.fetchStock();
-  assert.deepEqual([plain.rows.length, plain.goods], [3, null]);
+  assert.deepEqual([plain.rows.length, plain.goods, plain.monthly], [3, null, null]);
 });
 
 each('로그인이 풀렸으면 보통 창을 다시 띄운다. 연결 단추도 같다', async (t, b) => {

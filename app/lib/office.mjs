@@ -8,9 +8,9 @@ import { example } from './example.mjs';
 import { planGoods, productsOf, readGoods } from './goods.mjs';
 import { Say } from './http.mjs';
 import { clock, ro } from './korean.mjs';
-import { readSnapshots, sameAsLast, saveGoods, saveStock, shopInfo, signature } from './shop.mjs';
+import { readMonthlyFile, readSnapshots, sameAsLast, saveGoods, saveMonthly, saveStock, shopInfo, signature } from './shop.mjs';
 import { clean, toInt } from './stockfile.mjs';
-import { toGoodsCells, toStockCells } from './stockpage.mjs';
+import { toGoodsCells, toMonthlyCells, toStockCells } from './stockpage.mjs';
 
 const DAY = 86400000;
 const { Ledger } = globalThis;
@@ -45,7 +45,7 @@ export class Office {
     const { mall, snapshots, others, uncounted } = this.#files();
     const book = readBook(this.shop, mall), counts = readCounts(this.shop, mall);
     const goods = mall ? readGoods(this.shop, mall) : new Map();
-    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods });
+    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods, monthly: mall ? readMonthlyFile(this.shop, mall) : null });
     const note = { uncounted, skipped: book.skipped + counts.skipped + (mall ? readGoodsBook(this.shop, mall).skipped : 0) };
     const out = { st: st && { ...st, ...note }, mall, snapshots, others, note, goods };
     this.#made = { key, out };
@@ -79,10 +79,11 @@ export class Office {
      상품 목록(판매가·공급가·분류)은 재고와 따로 둔다. 읽혔고 가장 최근 상품 목록과 다를 때만 새 파일을 만든다.
      그래서 판매가만 바뀐 날에는 상품 목록 파일만 늘고, 재고 파일은 숫자가 같으면 늘지 않는다 */
   async fetch({ quiet = false, keep = () => true } = {}) {
-    const { mall, rows, goods } = await this.cafe24.fetchStock({ quiet });
+    const { mall, rows, goods, monthly } = await this.cafe24.fetchStock({ quiet });
     if (!rows.length) throw new Say('카페24에 등록된 품목이 없어요.');
     if (!rows.some((r) => r.use === '사용함')) throw new Say('재고관리를 쓰는 품목이 하나도 없어서 저장하지 않았어요. 카페24에서 상품의 재고관리를 "사용함"으로 바꿔 주세요.');
     this.#saveGoods(mall, goods);
+    this.#saveMonthly(mall, monthly);
     const cells = rows.map((r) => toStockCells(r, mall));
     const same = !keep() && sameAsLast(this.shop, cells);
     if (same && this.checkFile) {
@@ -96,6 +97,12 @@ export class Office {
     return { n: rows.length, file };
   }
   async fetchStock() { return (await this.fetch()).n; }
+  /* 월별 매출도 상품 목록과 같다. 매출이 없는 가게면 달마다 0인 줄이 남는다 */
+  #saveMonthly(mall, monthly) {
+    if (!monthly?.length) return;
+    const cells = monthly.map((m) => toMonthlyCells(m, mall));
+    try { if (!sameAsLast(this.shop, cells, '월매출')) saveMonthly(this.shop, cells, new Date(this.now())); } catch (e) { console.error('월별 매출 저장:', e?.message ?? e); }
+  }
   /* 못 읽었으면(null) 지난번 것을 그대로 쓴다. 저장하지 못해도 재고 가져오기는 그대로 끝낸다 */
   #saveGoods(mall, goods) {
     if (!goods?.length) return;

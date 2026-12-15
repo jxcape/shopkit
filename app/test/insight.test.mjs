@@ -223,3 +223,28 @@ test('판매 흐름과 재고 표의 마진도 원가를 모르는 상품은 넣
   const day = Ledger.daily(S.settings, S.options, S.records);
   assert.equal(day.options[1].margin.reduce((a, b) => a + b, 0), 0);
 });
+
+test('수익: 카페24 월별 매출이 있으면 우리가 다 세지 못한 달을 그것으로 채운다. 다 센 달은 우리 셈, 증감은 같은 셈끼리만', () => {
+  const goods = new Map([['P1', { price: 10000, cost: 4000 }]]);
+  const m = (month, net) => ({ month, orders: Math.round(net / 10000), items: 1, goods: net, shipping: 0, discount: 0, coupon: 0, paid: net, refund: 0, net });
+  // 우리 자료는 11월 9일부터(11월은 일부), 12월 14일까지
+  const items = { P1: { name: '코트', first: 9000, sold: [70, 70, 70, 70, 70] } };
+  const monthly = { date: '2026-12-14', rows: [m('2026-07', 0), m('2026-08', 0), m('2026-09', 900000), m('2026-10', 1200000), m('2026-11', 2000000), m('2026-12', 1300000)] };
+  const S = shop(items, { goods });
+  const p = Insight.profit({ ...S, monthly });
+  assert.equal(p.mode, 'month');
+  assert.deepEqual(p.bars.map((b) => [b.key, b.source]), [['2026-09', 'cafe24'], ['2026-10', 'cafe24'], ['2026-11', 'cafe24'], ['2026-12', 'own']], '매출이 처음 있던 9월부터. 11월은 우리가 일부만 세어 카페24');
+  const [sep, oct, nov, dec] = p.bars;
+  assert.deepEqual([oct.revenue, oct.margin, Math.round(oct.change.revenue * 100), sep.change], [1200000, null, 33, null]);
+  assert.deepEqual([nov.current, dec.crossSource, dec.change, dec.ext.net], [false, true, null, 1300000], '12월은 우리 셈(마진 있음), 카페24 숫자는 말풍선에');
+  assert.ok(dec.margin > 0 && dec.current);
+  // 판매가를 모르는 상품이 팔린 달은 카페24
+  const half = shop({ P1: { name: '코트', first: 9000, sold: [70, 70, 70, 70, 70, 70, 70, 70, 70] }, P2: { name: '양말', first: 900, sold: [7, 7, 7, 7, 7, 7, 7, 7, 7] } }, { goods });
+  assert.deepEqual(Insight.profit({ ...half, monthly }).bars.map((b) => [b.key, b.source]).slice(-3), [['2026-10', 'cafe24'], ['2026-11', 'cafe24'], ['2026-12', 'cafe24']]);
+  // 자료가 며칠뿐이어도 카페24 숫자가 있으면 달마다. 그달이 진행 중이면 읽은 날까지
+  const short = Insight.profit({ ...shop(items, { goods, every: 1 }), monthly });
+  assert.deepEqual([short.mode, short.bars.at(-1).source, short.bars.at(-1).current, short.bars.at(-1).lastDay], ['month', 'cafe24', true, 14]);
+  // 카페24에 매출이 하나도 없으면(빈 가게) 없는 것과 같다
+  const empty = { date: '2026-12-14', rows: [m('2026-11', 0), m('2026-12', 0)] };
+  assert.deepEqual([Insight.profit({ ...shop(items, { goods, every: 1 }), monthly: empty }).mode, Insight.profit({ ...S, monthly: empty }).hasExt], ['wait', false]);
+});
