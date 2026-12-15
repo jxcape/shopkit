@@ -21,47 +21,49 @@ async function fakeChrome(request) {
   if (request.subtype === 'get_chrome_dialog') return cfg.dialog;
   if (request.subtype !== 'mcp_call') return undefined;
   if (!cfg.linked) return new Error('MCP server not connected: claude-in-chrome');
-  const { LOOK, GRAB } = await import('../lib/chrome.mjs');
-  const file = at('chrome-state.json');
-  const st = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { url: 'about:blank', looks: 0, signedIn: !cfg.loginAfter, tools: [] };
   const name = request.tool.replace('mcp__claude-in-chrome__', ''), args = request.arguments ?? {};
-  st.tools.push(name === 'navigate' ? `navigate ${args.url}` : name);
+  const { shared } = await import('./shared-file.mjs');
+  // 쪽에서 도는 글은 생김새로 가린다. lib/chrome.mjs를 읽으면 SDK까지 따라 읽혀, 바쁜 윈도우 Actions에서는 첫 대답이 20초를 넘은 적이 있다
+  // (앱은 list_connected_browsers를 20초 기다린다). 글이 정확히 맞는지는 chrome.test.mjs가 진짜 브라우저로 본다
+  const script = String(args.text ?? '');
+  const LOOK = script.includes('JSON.stringify({ url: location.href'), GRAB = script.includes('window.__shopkit = encodeURIComponent(');
   const admin = `https://${cfg.mall}.cafe24.com/disp/admin/shop1/main/dashboard`;
-  const html = () => (/\/ManageStockManage/.test(st.url) && st.url.includes(`${cfg.mall}.cafe24.com`) ? fs.readFileSync(new URL('./fixture/stock-page-fixture.html', import.meta.url), 'utf8') : '<p>다른 쪽</p>');
-  let text = 'ok';
-  if (name === 'list_connected_browsers') text = '[{"deviceId":"d1","name":"Chrome"}]';
-  if (name === 'tabs_context_mcp') text = 'Tab Context:\n- Available tabs:\n  • tabId 7: "New Tab" (chrome://newtab/)';
-  if (name === 'navigate') st.url = st.signedIn || args.url.startsWith('https://eclogin.') ? (st.signedIn && args.url.startsWith('https://eclogin.') ? admin : args.url) : 'https://eclogin.cafe24.com/Shop/';
-  if (name === 'javascript_tool' && args.text === LOOK) {
-    if (!st.signedIn && ++st.looks >= cfg.loginAfter) { st.signedIn = true; st.url = admin; }
-    text = `<<SK${encodeURIComponent(JSON.stringify({ url: st.url, table: html().includes('eStockManageTable') }))}KS>>`;
-  } else if (name === 'javascript_tool' && args.text === GRAB) {
-    st.stored = encodeURIComponent(html());
-    text = `<<SK${st.stored.length}KS>>`;
-  } else if (name === 'javascript_tool') {
-    const [, from, to] = /slice\((\d+), (\d+)\)/.exec(args.text);
-    text = `<<SK${st.stored.slice(Number(from), Number(to))}KS>>`;
-  }
-  fs.writeFileSync(file, JSON.stringify(st));
+  // 크롬은 하나다. 확인하는 세션과 일하는 세션이 함께 부를 수 있다
+  const text = shared(at('chrome-state.json'), (st) => {
+    st.tools.push(name === 'navigate' ? `navigate ${args.url}` : name);
+    const html = () => (/\/ManageStockManage/.test(st.url) && st.url.includes(`${cfg.mall}.cafe24.com`) ? fs.readFileSync(new URL('./fixture/stock-page-fixture.html', import.meta.url), 'utf8') : '<p>다른 쪽</p>');
+    if (name === 'list_connected_browsers') return '[{"deviceId":"d1","name":"Chrome"}]';
+    if (name === 'tabs_context_mcp') return 'Tab Context:\n- Available tabs:\n  • tabId 7: "New Tab" (chrome://newtab/)';
+    if (name === 'navigate') st.url = st.signedIn || args.url.startsWith('https://eclogin.') ? (st.signedIn && args.url.startsWith('https://eclogin.') ? admin : args.url) : 'https://eclogin.cafe24.com/Shop/';
+    if (name === 'javascript_tool' && LOOK) {
+      if (!st.signedIn && ++st.looks >= cfg.loginAfter) { st.signedIn = true; st.url = admin; }
+      return `<<SK${encodeURIComponent(JSON.stringify({ url: st.url, table: html().includes('eStockManageTable') }))}KS>>`;
+    }
+    if (name === 'javascript_tool' && GRAB) {
+      st.stored = encodeURIComponent(html());
+      return `<<SK${st.stored.length}KS>>`;
+    }
+    if (name === 'javascript_tool') {
+      const [, from, to] = /slice\((\d+), (\d+)\)/.exec(args.text);
+      return `<<SK${st.stored.slice(Number(from), Number(to))}KS>>`;
+    }
+    return 'ok';
+  }, () => ({ url: 'about:blank', looks: 0, signedIn: !cfg.loginAfter, tools: [] }));
   return { content: [{ type: 'text', text }] };
 }
 
-/* google.json이 있으면 구글 커넥터를 흉내 낸다. 여러 가짜가 같은 파일을 나눠 쓴다 */
+/* google.json이 있으면 구글 커넥터를 흉내 낸다. 구글 계정은 하나다. 확인하는 세션, 일하는 세션, 채팅 세션이 함께 본다 */
 async function fakeGoogle(request) {
+  if (request.subtype !== 'mcp_status' && !(request.subtype === 'mcp_call' && /^mcp__claude_ai_Google_/.test(request.tool))) return undefined;
   const { FakeGoogle } = await import('./fake-google.mjs');
+  const { shared } = await import('./shared-file.mjs');
   const file = at('google.json');
-  // 여러 가짜가 같은 파일을 쓰므로 쓰는 쪽은 옆에 쓰고 이름을 바꾼다. 읽다가 반쪽을 만나면 다시 읽는다
-  let state = null;
-  for (let i = 0; !state; i++) { try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 20)); } }
-  const fake = new FakeGoogle(state);
-  if (request.subtype === 'mcp_status') return { mcpServers: fake.status() };
-  if (request.subtype !== 'mcp_call' || !/^mcp__claude_ai_Google_/.test(request.tool)) return undefined;
-  if (fake.s.slowMs) await new Promise((r) => setTimeout(r, fake.s.slowMs));
-  try { return fake.call(request.tool, request.arguments ?? {}); } catch (e) { return e; } finally {
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(fake.s));
-    fs.renameSync(tmp, file);
-  }
+  if (request.subtype === 'mcp_status') return { mcpServers: shared(file, (s) => new FakeGoogle(s).status()) };
+  const slow = shared(file, (s) => s.slowMs);
+  if (slow) await new Promise((r) => setTimeout(r, slow));
+  return shared(file, (s) => {
+    try { return new FakeGoogle(s).call(request.tool, request.arguments ?? {}); } catch (e) { return e; }
+  });
 }
 
 if (args[0] === 'auth' && args[1] === 'status') {

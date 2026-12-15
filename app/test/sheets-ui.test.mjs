@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { listBrowsers } from '../lib/browser.mjs';
 import { newId, orderBook, urlFor } from './fake-google.mjs';
+import { readShared, shared } from './shared-file.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,8 +36,13 @@ async function open(t, google, { width = 1280, height = 800, popup = 'close', fi
   let log = '';
   for (const s of [p.stdout, p.stderr]) s.on('data', (c) => { log += c; });
   const done = new Promise((r) => p.on('exit', r));
+  // 서버가 자리를 적거나 끝날 때까지 기다린다. 시간을 정해 두지 않는다: 브라우저 여럿이 함께 도는 윈도우 Actions에서는 켜지는 데 13초 넘게 걸린 적이 있다(시험 자체의 제한 시간이 막는다)
   let info = null;
-  for (let i = 0; i < 200 && !info; i++) { await sleep(50); try { const s = JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); if (s.pid === p.pid) info = s; } catch { /* 아직 */ } }
+  while (!info) {
+    if (p.exitCode !== null) throw new Error(`서버가 켜지지 않고 끝났다(${p.exitCode}): ${log}`);
+    await sleep(50);
+    try { const s = JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); if (s.pid === p.pid) info = s; } catch { /* 아직 */ }
+  }
   const b = await chromium.launch({ executablePath: exe, headless: true });
   t.after(async () => { await b.close(); p.kill('SIGKILL'); await done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
   const page = await b.newPage({ viewport: { width, height } });
@@ -49,8 +55,8 @@ async function open(t, google, { width = 1280, height = 800, popup = 'close', fi
     await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).click();
     await page.locator('#first-use').waitFor({ state: 'hidden' });
   }
-  const g = () => JSON.parse(fs.readFileSync(path.join(dir, 'google.json'), 'utf8'));
-  const setG = (more) => { const f = path.join(dir, 'google.json'); fs.writeFileSync(`${f}.t`, JSON.stringify({ ...g(), ...more })); fs.renameSync(`${f}.t`, f); };
+  const g = () => readShared(path.join(dir, 'google.json'));
+  const setG = (more) => shared(path.join(dir, 'google.json'), (s) => { Object.assign(s, more); });
   return { page, errors, dir, g, setG, log: () => log, put: (name, text) => fs.writeFileSync(path.join(dir, name), text) };
 }
 

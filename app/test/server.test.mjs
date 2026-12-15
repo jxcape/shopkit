@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readShared, writeShared } from './shared-file.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -192,7 +193,7 @@ test('크롬과 이어져 있어도 기본은 보통 창의 길이다. 크롬 �
     'chrome.json': JSON.stringify({ dialog: { allowed: true, subscriber: true, wsl: false, installed: true, connected: true }, linked: true, loginAfter: 3, mall: 'testmall' }),
   });
   await until(async () => (await s.status()).claude === 'in');
-  const tabs = () => { try { return JSON.parse(fs.readFileSync(path.join(s.dir, 'chrome-state.json'), 'utf8')).tools; } catch { return []; } };
+  const tabs = () => readShared(path.join(s.dir, 'chrome-state.json'))?.tools ?? [];
   const opened = () => tabs().filter((n) => n === 'tabs_context_mcp' || n.startsWith('navigate')).length;
   const st = (await s.post('/api/chrome/check')).json();
   assert.deepEqual([st.chrome.state, st.chrome.use, st.cafe24], ['ready', false, 'none']);
@@ -463,8 +464,8 @@ test('채팅: 구글 시트 칸 고치기. 상자는 서버가 읽은 값으로,
   const { FakeGoogle, cur, newId, orderBook, urlFor } = await import('./fake-google.mjs');
   const s = await start(t);
   const id = newId();
-  s.put('google.json', JSON.stringify({ sheets: 'connected', drive: 'connected', files: { [id]: orderBook(10, 'shopkit 시험 주문표') } }));
-  const g = () => JSON.parse(fs.readFileSync(path.join(s.dir, 'google.json'), 'utf8'));
+  writeShared(path.join(s.dir, 'google.json'), { sheets: 'connected', drive: 'connected', files: { [id]: orderBook(10, 'shopkit 시험 주문표') } });
+  const g = () => readShared(path.join(s.dir, 'google.json'));
   const name = 'mcp__shop__change_sheet';
   const input = { sheet: urlFor(id), tab: '주문', cells: [{ cell: 'F3', value: 99000 }] };
   const no = await useTool(s, false, { name, input });
@@ -492,7 +493,7 @@ test('채팅: 구글 시트 칸 고치기. 상자는 서버가 읽은 값으로,
 
 test('채팅: 구글이 안 이어져 있으면 상자를 띄우지 않고 어디서 켜는지 알려 준다', async (t) => {
   const s = await start(t);
-  s.put('google.json', JSON.stringify({ sheets: null, drive: null, files: {} }));
+  writeShared(path.join(s.dir, 'google.json'), { sheets: null, drive: null, files: {} });
   const r = await useTool(s, true, { name: 'mcp__shop__change_sheet', input: { sheet: 'https://docs.google.com/spreadsheets/d/aaaaaaaaaaaaaaaaaaaaaaaa/edit', cells: [{ cell: 'A2', value: 1 }] } });
   assert.equal(r.ask, undefined);
   assert.match(r.out, /구글 시트가 이어져 있지 않다.*Google Sheets를 켜야/);

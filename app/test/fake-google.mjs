@@ -1,5 +1,5 @@
 // 시험용 가짜 구글 커넥터. claude.ai의 Google Sheets·Google Drive 커넥터처럼 대답한다(시험에서 본 대답 모양을 따른다).
-// 상태는 평범한 객체라 JSON 파일로 두고 여러 프로세스(가짜 Claude Code)가 나눠 쓸 수 있다.
+// 상태는 평범한 객체라 JSON 파일로 두고 여러 프로세스(가짜 Claude Code)가 나눠 쓸 수 있다. 함께 쓸 때는 shared-file.mjs로 잠근다.
 //   { sheets: 'connected'|'needs-auth'|null, drive: 같음, files: { id: { title, modified, tabs: [{ id, title, rowCount, columnCount, rows: [[칸]], merges: [[r0, r1, c0, c1]] }] } },
 //     fail: { write: 남은 실패 수, tooBig: 이보다 많은 줄을 한 번에 달라면 끊음, lag: 새 파일이 Sheets에 보이기까지 실패할 횟수 }, calls: [부른 도구] }
 // 칸: 숫자, 글, 또는 { n, t, type } (type: CURRENCY, DATE …), { f: '=SUM(…)', n, t, type }
