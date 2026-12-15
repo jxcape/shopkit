@@ -9,7 +9,9 @@ const Overview = (() => {
   let trendsOpen = false; // 품목이 많을 때 [나머지 보기]
   const R = () => Insight.RULES;
 
+  /* 자료(S)를 받기 전에는 null. 밖에서 부르는 render·drawProfit·gotoItem은 그때 아무것도 하지 않는다 */
   function calc() {
+    if (!S) return null;
     if (!cache || cache.s !== S) {
       const D = Insight.days(S), items = Insight.items(S, D);
       cache = { s: S, D, items, profit: Insight.profit(S, D), alerts: Insight.alerts(S, todayStr(), D, items) };
@@ -91,8 +93,8 @@ const Overview = (() => {
     drawProfit();
   }
   function drawProfit() {
-    const wrap = $('#profit-chart'), p = calc().profit;
-    if (!wrap || !wrap.offsetParent && wrap.clientWidth === 0) return;
+    const wrap = $('#profit-chart'), p = calc()?.profit;
+    if (!p || !wrap || !wrap.offsetParent && wrap.clientWidth === 0) return;
     const tip = makeTip(wrap);
     tip.hidden = true;
     wrap.querySelectorAll(':scope > svg, :scope > .empty').forEach((n) => n.remove());
@@ -214,7 +216,7 @@ const Overview = (() => {
   }
   /* 알림의 [품목 보기]: 그 품목 줄을 열고 보이게 한다 */
   function gotoItem(item) {
-    const ov = UI.overview, x = calc().items.find((i) => i.item === item);
+    const ov = UI.overview, x = calc()?.items.find((i) => i.item === item);
     if (!x) return;
     if (ov.badge && ov.badge !== x.badge) { ov.badge = ''; saveUI(); }
     trendsOpen = true;
@@ -228,6 +230,6 @@ const Overview = (() => {
     row.focus({ preventScroll: true });
   }
 
-  function render() { renderAlerts(); renderProfit(); renderTrends(); }
+  function render() { if (!calc()) return; renderAlerts(); renderProfit(); renderTrends(); }
   return { render, drawProfit, gotoItem };
 })();
