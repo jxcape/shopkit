@@ -1,16 +1,15 @@
-/* 채팅. Claude의 답은 글자로만 넣는다(HTML로 넣지 않는다). */
+/* 채팅. Claude의 답은 글자로만 넣는다(HTML로 넣지 않는다).
+   대화는 한 줄로 이어 보이고 날짜 줄로만 나뉜다. 어느 세션에 이어 쓸지는 서버가 정하므로 화면은 세션을 모른다. 칸을 여닫는 것은 dock.js */
 'use strict';
 const Chat = (() => {
   const QUICK = ['이번 주 뭐 팔렸어?', '숫자 안 맞는 거 있어?', '리오더 볼 거 있어?'];
-  const KEEP = 'shopkit.chat.v1';
-  let session = null;   // 지금 보고 있는 대화
   let running = false;  // 답을 받는 중
   let claude = 'checking';
   let lastText = '';
+  let older = null, more = false, loading = false; // 위로 올리면 붙일 지난 대화: 맨 위에 보인 세션, 그 앞이 더 있나
 
   const log = $('#chat-log'), input = $('#chat-text'), sendBtn = $('#chat-send');
-  const keep = (id) => { session = id; try { if (id) localStorage.setItem(KEEP, id); else localStorage.removeItem(KEEP); } catch (e) { /* 무시 */ } };
-  const kept = () => { try { return localStorage.getItem(KEEP); } catch (e) { return null; } };
+  const tell = (name) => document.dispatchEvent(new CustomEvent(name));
 
   // ---------- 글 그리기: 굵은 글씨, 목록, 표만 알아본다 ----------
   // 구글 시트 주소만 눌러 열 수 있는 글자로 바꾼다. 다른 주소는 글 그대로 둔다
@@ -56,6 +55,61 @@ const Chat = (() => {
   const bubbleMe = (text) => el('div', { class: 'msg me' }, text);
   const bubbleClaude = (text) => el('div', { class: 'msg claude' }, ...rich(text));
 
+  // ---------- 날짜 줄: 오늘, 어제, 12월 12일 ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  function dayLabel(day) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    return day === dayOf(Date.now()) ? '오늘' : day === dayOf(y) ? '어제' : DATE_KO(day);
+  }
+  const dayLine = (day) => el('div', { class: 'day-line', role: 'separator', 'data-day': day }, el('span', null, dayLabel(day)));
+  const relabel = () => log.querySelectorAll('.day-line').forEach((d) => { d.firstChild.textContent = dayLabel(d.dataset.day); });
+  /* 오늘 말하기 전에: 맨 아래 날짜 줄이 오늘이 아니면 하나 넣는다(자정을 넘겨 켜 둔 화면도) */
+  function today() {
+    relabel();
+    const day = dayOf(Date.now()), last = [...log.querySelectorAll('.day-line')].pop();
+    return last?.dataset.day === day ? null : add(dayLine(day));
+  }
+  function block(messages) {
+    const out = [];
+    let day = null;
+    for (const m of messages) {
+      const d = dayOf(m.at ?? Date.now());
+      if (d !== day) { out.push(dayLine(d)); day = d; }
+      out.push(m.who === 'me' ? bubbleMe(m.text) : bubbleClaude(m.text));
+    }
+    return out;
+  }
+
+  // ---------- 지난 대화: 가장 새 세션부터, 위로 올리면 그 앞 세션을 붙인다 ----------
+  async function loadLatest() {
+    const f = await api('GET', '/api/chats/feed');
+    older = f.id; more = f.more;
+    if (!f.messages.length) { empty(); return; }
+    log.replaceChildren(...block(f.messages));
+    toBottom();
+    await fill();
+  }
+  async function loadOlder() {
+    if (loading || !more || !older) return;
+    loading = true;
+    try {
+      const f = await api('GET', `/api/chats/feed?before=${encodeURIComponent(older)}`);
+      more = f.more && Boolean(f.id);
+      if (f.id) older = f.id;
+      if (f.messages.length) {
+        const top = log.firstElementChild, fromBottom = log.scrollHeight - log.scrollTop;
+        log.prepend(...block(f.messages));
+        // 붙인 묶음의 마지막 날과 원래 맨 위 날짜 줄이 같은 날이면 그 줄은 지운다
+        if (top?.classList.contains('day-line') && top.dataset.day === dayOf(f.messages.at(-1).at)) top.remove();
+        log.scrollTop = log.scrollHeight - fromBottom; // 보던 자리는 그대로
+      }
+    } catch (e) { /* 다음에 올릴 때 다시 */ } finally { loading = false; }
+  }
+  /* 칸이 덜 찼으면 몇 번 더 붙여 위로 올릴 수 있게 한다 */
+  async function fill() { for (let i = 0; i < 4 && more && log.scrollHeight <= log.clientHeight + 40; i++) await loadOlder(); }
+  log.addEventListener('scroll', () => { if (log.scrollTop < 120) loadOlder(); }, { passive: true });
+
   function empty() {
     log.replaceChildren(claude === 'out' || claude === 'signing' || claude === 'missing'
       ? el('div', { class: 'chat-hello' }, el('p', null, claude === 'missing' ? 'Claude 프로그램을 찾지 못했어요. 설치를 다시 해 주세요.' : 'Claude를 연결하면 여기서 말로 물어볼 수 있어요. 쓰던 구독 그대로 써요.'),
@@ -80,8 +134,7 @@ const Chat = (() => {
     const asks = new Map();
     const before = (node) => { const stick = atBottom(); status.before(node); if (stick) toBottom(); return node; };
     function on(e) {
-      if (e.t === 'session') keep(e.id);
-      else if (e.t === 'text') { text += e.s; line('쓰는 중'); if (!drawing) { drawing = true; requestAnimationFrame(draw); } } else if (e.t === 'doing') { line(e.s); } else if (e.t === 'ask') {
+      if (e.t === 'text') { text += e.s; line('쓰는 중'); if (!drawing) { drawing = true; requestAnimationFrame(draw); } } else if (e.t === 'doing') { line(e.s); } else if (e.t === 'ask') {
         line('답을 기다리는 중');
         asks.set(e.id, before(askBox(e)));
         toBottom(); // 물어보는 것은 꼭 보이게
@@ -102,7 +155,7 @@ const Chat = (() => {
             buf += dec.decode(value, { stream: true });
             const lines = buf.split('\n');
             buf = lines.pop();
-            for (const l of lines) { if (!l) continue; const e = JSON.parse(l); next = e.n; tries = 0; if (e.t === 'end') ended = true; else on(e); }
+            for (const l of lines) { if (!l) continue; const e = JSON.parse(l); next = e.n; tries = 0; if (e.t === 'end') ended = true; else { on(e); if (e.t === 'ask') tell('chat:ask'); } }
           }
         } catch (err) { /* 끊겼으면 이어 받는다 */ }
         if (!ended) await new Promise((r) => setTimeout(r, 700));
@@ -110,6 +163,7 @@ const Chat = (() => {
       if (text) draw();
       status.remove();
       setRunning(false);
+      tell('chat:reply');
     })();
   }
   function askBox(e) {
@@ -130,8 +184,7 @@ const Chat = (() => {
   function errorBox(e) {
     const again = lastText ? el('button', { type: 'button', class: 'btn', onclick: () => send(lastText) }, '다시 보내기') : null;
     const btn = e.kind === 'login' ? el('button', { type: 'button', class: 'btn primary', onclick: () => act('/api/claude/login') }, 'Claude 연결')
-      : e.kind === 'missing' ? el('button', { type: 'button', class: 'btn', onclick: () => act('/api/claude/check') }, '다시 찾기')
-        : e.kind === 'gone' ? el('button', { type: 'button', class: 'btn', onclick: fresh }, '새 대화') : again;
+      : e.kind === 'missing' ? el('button', { type: 'button', class: 'btn', onclick: () => act('/api/claude/check') }, '다시 찾기') : again;
     return el('div', { class: 'chat-error' }, el('p', null, e.s), btn);
   }
 
@@ -140,18 +193,18 @@ const Chat = (() => {
     const text = String(raw).trim();
     if (!text || running) return;
     if (claude === 'out') { act('/api/claude/login'); return; }
-    $('#chat-list').hidden = true;
     const hello = log.querySelector('.chat-hello');
     if (hello) hello.remove();
     lastText = text;
+    const line = today();
     const mine = add(bubbleMe(text));
     toBottom();
     setRunning(true);
     try {
-      const { turn } = await api('POST', '/api/chat', { text, session });
+      const { turn } = await api('POST', '/api/chat', { text });
       follow(turn);
       if (input.value.trim() === text) { input.value = ''; grow(); }
-    } catch (e) { mine.remove(); setRunning(false); input.value = text; grow(); toast(e.message, true); if (!log.children.length) empty(); }
+    } catch (e) { mine.remove(); if (line) line.remove(); setRunning(false); input.value = text; grow(); toast(e.message, true); if (!log.children.length) empty(); }
   }
   function setRunning(on) {
     running = on;
@@ -161,41 +214,16 @@ const Chat = (() => {
   }
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight + 2) + 'px'; }
 
-  // ---------- 지난 대화 ----------
-  async function open(id, quiet) {
-    try {
-      const { messages } = await api('GET', `/api/chats/one?id=${encodeURIComponent(id)}`);
-      if (!messages.length) throw new Error('지난 대화를 찾지 못했어요.');
-      keep(id);
-      log.replaceChildren(...messages.map((m) => (m.who === 'me' ? bubbleMe(m.text) : bubbleClaude(m.text))));
-      toBottom();
-      return messages;
-    } catch (e) { if (!quiet) toast(e.message, true); keep(null); empty(); return []; }
-  }
-  function fresh() { if (running) { toast('대답이 끝난 뒤에 눌러 주세요', true); return; } keep(null); $('#chat-list').hidden = true; empty(); input.focus(); }
-  async function past() {
-    const box = $('#chat-list');
-    if (!box.hidden) { box.hidden = true; return; }
-    if (running) { toast('대답이 끝난 뒤에 눌러 주세요', true); return; }
-    try {
-      const { chats } = await api('GET', '/api/chats');
-      const day = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
-      box.replaceChildren(...(chats.length ? chats.map((c) => el('button', { type: 'button', class: 'past' + (c.id === session ? ' on' : ''), onclick: () => { box.hidden = true; open(c.id); } }, el('span', null, c.title), el('small', null, day(c.at)))) : [el('p', { class: 'empty' }, '아직 나눈 대화가 없어요.')]));
-      box.hidden = false;
-    } catch (e) { toast(e.message, true); }
-  }
-
-  /* 화면을 열거나 다시 이어졌을 때: 하던 대화와 받던 답을 이어 보인다 */
+  /* 화면을 열거나 다시 이어졌을 때: 이어진 대화와 받던 답을 보인다 */
   async function resume() {
     if (running) return;
     let now = { turn: null };
     try { now = await api('GET', '/api/chat/now'); } catch (e) { /* 꺼져 있다 */ }
-    const id = now.turn ? now.session : kept();
-    if (id) await open(id, true); else empty();
+    try { await loadLatest(); } catch (e) { older = null; more = false; empty(); }
     if (!now.turn) return;
     // 받는 중인 물음부터는 새로 그린다
     const mine = [...log.querySelectorAll('.msg.me')].pop();
-    if (mine && mine.textContent === now.text) { while (mine.nextSibling) mine.nextSibling.remove(); } else { const h = log.querySelector('.chat-hello'); if (h) h.remove(); add(bubbleMe(now.text)); }
+    if (mine && mine.textContent === now.text) { while (mine.nextSibling) mine.nextSibling.remove(); } else { const h = log.querySelector('.chat-hello'); if (h) h.remove(); today(); add(bubbleMe(now.text)); }
     lastText = now.text;
     follow(now.turn);
   }
@@ -205,7 +233,6 @@ const Chat = (() => {
     claude = st.claude;
     if (changed && (log.querySelector('.chat-hello') || !log.children.length)) empty();
   }
-  function drawer(on) { document.body.classList.toggle('chat-on', on); $('#chat-back').hidden = !on; if (on) input.focus(); }
 
   $('#chat-quick').append(...QUICK.map((q) => el('button', { type: 'button', class: 'chip', onclick: () => send(q) }, q)));
   $('#chat-form').addEventListener('submit', (ev) => { ev.preventDefault(); if (running) act('/api/chat/stop'); else send(input.value); });
@@ -214,12 +241,6 @@ const Chat = (() => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); if (!running) send(input.value); }
   });
   input.addEventListener('input', grow);
-  $('#chat-new').addEventListener('click', fresh);
-  $('#chat-past').addEventListener('click', past);
-  $('#chat-open').addEventListener('click', () => drawer(true));
-  $('#chat-close').addEventListener('click', () => drawer(false));
-  $('#chat-back').addEventListener('click', () => drawer(false));
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') drawer(false); });
   resume();
   return { onStatus, resume, send };
 })();

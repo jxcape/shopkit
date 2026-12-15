@@ -205,10 +205,10 @@ async function main() {
     'POST /api/icon/again': () => icon.again(),
     'POST /api/icon/seen': () => { icon.seen(); return status(); },
 
-    'GET /api/chats': async () => ({ chats: await chat.list() }),
-    'GET /api/chats/one': async ({ url }) => ({ messages: await chat.history(url.searchParams.get('id') ?? '') }),
-    'POST /api/chat': ({ body }) => { const t = chat.send(body.text, body.session ?? null); tellStatus(); return { turn: t.id }; },
-    'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, session: chat.turn.sessionId, text: chat.turn.text } : { turn: null }),
+    // 대화는 한 줄로 이어 보인다. before가 없으면 가장 새 세션, 있으면 그 앞 세션 하나
+    'GET /api/chats/feed': async ({ url }) => chat.feed(url.searchParams.get('before') || null),
+    'POST /api/chat': ({ body }) => { const t = chat.send(body.text); tellStatus(); return { turn: t.id }; },
+    'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, text: chat.turn.text } : { turn: null }),
     'GET /api/chat/turn': async ({ req, res, url }) => {
       if (!chat.turn || chat.turn.id !== url.searchParams.get('id')) throw new Say('끝난 대화예요.', 404);
       const out = stream(res);

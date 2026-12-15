@@ -32,6 +32,8 @@
 - 카페24 읽기의 기본: 따로 띄우는 보통 창에서 한 번 로그인하고, 그 뒤에는 같은 전용 자리를 화면 없이 띄워 읽는다. 로그인이 풀렸을 때만 보통 창을 다시 띄운다(`app/lib/cafe24.mjs`).
 - 평소 크롬 탭으로 읽는 길은 사람이 고른 때만 쓴다(`data/chrome.json`의 `use`). 크롬 확장 Claude in Chrome이 Claude Code와 이어져 있으면 앱이 Claude Code를 `--chrome`으로 띄우고 크롬 도구만 바로 부른다(`mcp_call`). 모델에게 묻지 않아 사용량이 들지 않는다. 카페24 주소만 열고 글만 읽는다. 이어져 있지 않으면 기본 길로 간다(`app/lib/chrome.mjs`).
 - 구글 시트(`app/lib/sheets.mjs`): 채팅이 shop 도구(find_sheet, read_sheet, change_sheet, add_rows, new_sheet, copy_sheet)를 부르면, 서버가 모델 없는 Claude Code 세션에서 claude.ai 커넥터 'Google Sheets'·'Google Drive'의 정해진 도구만 `mcp_call`로 부른다(Sheets의 `get_spreadsheet`·`get_values`·`update_spreadsheet`, Drive의 `search_files`·`create_file`·`copy_file`). 그 세션에는 이어진 구글 커넥터만 이름으로 넣는다(`strictMcpConfig`). 고치는 도구는 부를 때마다 화면이 [네]를 받고, 상자의 지금 값은 서버가 방금 구글에서 읽은 것이다. 자세한 것은 [구글 시트·드라이브 잇기](google.md).
+- 채팅(`app/lib/chat.mjs`): 화면에는 대화가 한 줄로 이어 보이고 날짜 줄로만 나뉜다. 이어 쓸 세션은 서버가 정한다. 가장 새 세션이 오늘 시작했고 300KB보다 작으면 이어 쓰고, 아니면 새 세션을 열면서 바로 앞 세션의 마지막 여섯 마디를 줄여 시스템 프롬프트에 붙인다(Claude로 요약하지 않는다). 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 다음 말을 받지 않으므로 그사이에 넘어가지 않는다. 이어 쓰려던 세션이 없어졌으면 묻지 않고 새 세션으로 다시 보낸다. 화면은 `GET /api/chats/feed?before=<세션>`으로 세션을 하나씩 거슬러 읽는다.
+- 대화 칸은 넓은 창(1080px부터)에서 오른쪽에 펴져 있고, 창 오른쪽 끝 띠의 단추로 접고 편다. 접었는지는 브라우저에 기억한다. 좁은 창에서는 같은 단추가 덮개를 연다. 창 전체는 움직이지 않고 본문과 대화가 각자 칸 안에서 움직인다(`app/web/dock.js`, `shell.css`).
 - 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`, `app/`(node_modules 포함), `windows/`(켜기와 지우기)가 들어 있다. Claude Code 실행 파일은 넣지 않는다.
 
 ## 안전
