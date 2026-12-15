@@ -17,7 +17,7 @@
 | `%USERPROFILE%\shopkit` | 프로그램. 지우고 다시 깔아도 된다. AppData에 두면 Claude 앱 안에서 깔 때 앱 전용 폴더로 숨어서 여기에 둔다 |
 | `%USERPROFILE%\shopkit\node\node.exe` | 같이 넣어 둔 Node. PC에 따로 설치하지 않는다 |
 | `%USERPROFILE%\shopkit\app` | 서버와 화면 |
-| `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리(`browser-chrome`처럼 브라우저마다 따로, 엣지는 `browser`), 가져온 구글 시트 사본(`sheets`, 시트마다 가장 최근 것 하나와 고친 칸) |
+| `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리(`browser-chrome`처럼 브라우저마다 따로, 엣지는 `browser`), 채팅이 다룬 구글 시트의 이름과 id(`sheets.json`. 시트 내용은 두지 않는다) |
 | `%USERPROFILE%\매장` | 가게 자료. 프로그램이 지우거나 덮어쓰지 않는다 |
 
 개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다. 시험은 `SHOPKIT_PORT=0`으로 늘 쓰는 자리(47811) 대신 빈 자리를 쓴다.
@@ -31,15 +31,15 @@
 - 바탕화면 아이콘은 설치가 만들고, 앱이 처음 켜질 때 바탕화면과 시작 메뉴의 아이콘을 한 번 챙긴다. 그 뒤에 사람이 지운 것은 다시 만들지 않는다. 만드는 것은 `windows/icon.js`, 만든 자리는 `data/icon.json`에 있다.
 - 카페24 읽기의 기본: 따로 띄우는 보통 창에서 한 번 로그인하고, 그 뒤에는 같은 전용 자리를 화면 없이 띄워 읽는다. 로그인이 풀렸을 때만 보통 창을 다시 띄운다(`app/lib/cafe24.mjs`).
 - 평소 크롬 탭으로 읽는 길은 사람이 고른 때만 쓴다(`data/chrome.json`의 `use`). 크롬 확장 Claude in Chrome이 Claude Code와 이어져 있으면 앱이 Claude Code를 `--chrome`으로 띄우고 크롬 도구만 바로 부른다(`mcp_call`). 모델에게 묻지 않아 사용량이 들지 않는다. 카페24 주소만 열고 글만 읽는다. 이어져 있지 않으면 기본 길로 간다(`app/lib/chrome.mjs`).
-- 구글 시트(`app/lib/sheets.mjs`): 쓰는 사람의 Claude 계정에 이은 claude.ai 커넥터 'Google Sheets'와 'Google Drive'를 대화 없는 Claude Code 세션에서 `mcp_call`로 바로 부른다. 모델에게 묻지 않아 사용량과 승인 창이 없다. 부르는 도구는 Sheets의 `get_spreadsheet`·`update_spreadsheet`, Drive의 `copy_file`뿐이다. 이 세션은 커넥터가 들어와야 하므로 `strictMcpConfig`를 켜지 않는다. 자세한 것은 [구글 시트·드라이브 잇기](google.md).
+- 구글 시트(`app/lib/sheets.mjs`): 채팅이 shop 도구(find_sheet, read_sheet, change_sheet, add_rows, new_sheet, copy_sheet)를 부르면, 서버가 모델 없는 Claude Code 세션에서 claude.ai 커넥터 'Google Sheets'·'Google Drive'의 정해진 도구만 `mcp_call`로 부른다(Sheets의 `get_spreadsheet`·`get_values`·`update_spreadsheet`, Drive의 `search_files`·`create_file`·`copy_file`). 그 세션에는 이어진 구글 커넥터만 이름으로 넣는다(`strictMcpConfig`). 고치는 도구는 부를 때마다 화면이 [네]를 받고, 상자의 지금 값은 서버가 방금 구글에서 읽은 것이다. 자세한 것은 [구글 시트·드라이브 잇기](google.md).
 - 배포 묶음은 `shopkit-win-x64.zip` 하나다. 안에 `node/`, `app/`(node_modules 포함), `windows/`(켜기와 지우기)가 들어 있다. Claude Code 실행 파일은 넣지 않는다.
 
 ## 안전
 
 - 서버는 127.0.0.1에만 연다. token과 Host, Origin을 모두 확인한다.
 - Claude는 `매장` 폴더 안의 파일만 고치고, 명령 실행 도구는 쓰지 않는다.
-- 채팅에는 구글 커넥터를 열지 않는다(`strictMcpConfig`). 가져온 시트는 읽기 전용 도구 `read_sheet`로만 본다. 그래서 채팅이 구글 드라이브의 다른 파일을 찾거나 열 수 없다.
-- 구글 시트는 사람이 붙여 넣은 주소와 대시보드가 저장한 새 시트만 연다. 검색·목록·공유·휴지통 도구는 부르지 않고, 원래 시트는 고치지 않는다.
+- 채팅(모델)에는 구글 커넥터 도구를 주지 않는다(`strictMcpConfig`). 모델이 커넥터 도구를 바로 부르려 하면 묻지도 않고 막는다. 구글은 shop 도구를 거쳐서만 닿는다.
+- 구글에서 하지 않는 것: 지우기·휴지통, 공유, 옮기기·이름 바꾸기, 칸 비우기, 줄·열 지우기, 시트가 아닌 파일 읽기, 최근 파일 목록. Drive 검색은 구글 시트만 찾는다. 연락처처럼 보이는 열은 채팅으로 읽어 오지 않고 거기에 적지도 않는다.
 - `매장` 폴더에 든 Claude 설정 파일은 쓰지 않는다. 남이 준 폴더에 명령이 들어 있어도 돌지 않게 하려는 것이다.
 - 카페24에서는 재고 화면을 읽기만 한다. 카페24 창은 다른 프로그램이 붙을 수 있는 포트를 열지 않고 띄운다.
 - 카페24 창은 기본 브라우저(크롬, 웨일, 엣지, 브레이브. 그 밖에는 크롬, 엣지 순서)로 띄운다. 평소 쓰는 프로필은 읽지도 고치지도 않고 `data` 안의 전용 자리를 쓴다. 카페24 로그인이 남아 있는 동안에는 기본 브라우저가 바뀌어도 로그인한 브라우저를 그대로 쓴다.

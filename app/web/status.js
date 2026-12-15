@@ -30,7 +30,8 @@ function setStatus(st) {
   if (cafe.tagName === 'BUTTON') cafe.disabled = working;
   // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
   const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: working, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
-  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), el('span', { class: 'st last' }, lastText(st.last)),
+  const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
+  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), ...(google ? [google] : []), el('span', { class: 'st last' }, lastText(st.last)),
     el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
     el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
 
@@ -72,7 +73,7 @@ function setStatus(st) {
   if (before && before.claude === 'signing' && c === 'out') toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);
-  SheetsView.onStatus(st);
+  Google.onStatus(st);
 }
 
 /* 설치한 뒤 한 번: 다음부터 어떻게 여는지 */
@@ -101,7 +102,6 @@ async function turnOff() {
   const gone = () => { if (!bye) turnOffScreen('대시보드가 꺼져 있어요. 바탕화면의 매장 대시보드 아이콘을 눌러 다시 켜 주세요.'); };
   live.addEventListener('status', (ev) => { setStatus(JSON.parse(ev.data)); });
   live.addEventListener('data', () => { reload().catch(() => {}); });
-  live.addEventListener('sheets', (ev) => { SheetsView.onData(JSON.parse(ev.data)); });
   live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); toast(d.s, d.bad, undefined, 7000); });
   live.addEventListener('bye', () => { bye = true; live.close(); turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.'); });
   live.addEventListener('open', () => {

@@ -150,3 +150,7 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
   .cards { grid-template-columns: repeat(2, 1fr); }
   .rec { grid-template-columns: 92px 1.3fr 120px 1.6fr 44px; }
 }
+
+/* 구글 시트(google.js): 채팅 답의 '구글 시트에서 열기'와 해 볼 말 단추 */
+.msg a.sheet-link { color: var(--accent-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.chat-quick .chip.google { border-color: #b9d3f3; background: var(--accent-bg); color: var(--accent-ink); }

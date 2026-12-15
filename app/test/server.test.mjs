@@ -342,6 +342,47 @@ test('채팅: 있던 글을 바꾸려 하면 없어지는 글을 보여 주고, 
   for (const f of ['장부./기록.csv', '장부/기록.csv', '../밖.md']) { const r = await useTool(s, true, { name: 'Write', input: { file_path: f, content: 'x' } }); assert.equal(r.ask, undefined, f); assert.match(r.out, /"deny"/, f); }
 });
 
+test('채팅: 구글 시트 칸 고치기. 상자는 서버가 읽은 값으로, [네]면 그 칸만 적고 [아니요]면 아무것도 적지 않는다', async (t) => {
+  const { FakeGoogle, cur, newId, orderBook, urlFor } = await import('./fake-google.mjs');
+  const s = await start(t);
+  const id = newId();
+  s.put('google.json', JSON.stringify({ sheets: 'connected', drive: 'connected', files: { [id]: orderBook(10, 'shopkit 시험 주문표') } }));
+  const g = () => JSON.parse(fs.readFileSync(path.join(s.dir, 'google.json'), 'utf8'));
+  const name = 'mcp__shop__change_sheet';
+  const input = { sheet: urlFor(id), tab: '주문', cells: [{ cell: 'F3', value: 99000 }] };
+  const no = await useTool(s, false, { name, input });
+  assert.equal(no.ask.q, '‘shopkit 시험 주문표’의 ‘주문’ 탭에서 칸 1개를 바꿀까요?');
+  assert.equal(no.ask.added, 'F3 (T-1002 · 금액): ₩30,000 → ₩99,000');
+  assert.equal(no.ask.addedTitle, '바뀌는 칸 (지금 → 새 값)');
+  assert.match(no.out, /아니요/);
+  assert.deepEqual(g().files[id].tabs[0].rows[2][5], cur(30000));
+  const yes = await useTool(s, true, { name, input });
+  assert.match(yes.out, /적고 다시 읽어 확인했다/);
+  assert.deepEqual(g().files[id].tabs[0].rows[2][5], cur(99000));
+  // 물어본 것과 다른 칸을 적으려 하면 막는다
+  const sly = await useTool(s, true, { name, input, call: { ...input, cells: [{ cell: 'F4', value: 1 }] } });
+  assert.match(sly.out, /확인하지 않았다/);
+  assert.deepEqual(g().files[id].tabs[0].rows[3][5], cur(54000));
+  // 모델이 커넥터 도구를 바로 부르려 하면 묻지도 않고 막는다
+  for (const bad of ['mcp__claude_ai_Google_Drive__trash_file', 'mcp__claude_ai_Google_Sheets__batch_clear_values', 'mcp__claude_ai_Google_Drive__search_files']) {
+    const r = await useTool(s, true, { name: bad, input: { fileId: id } });
+    assert.equal(r.ask, undefined, bad);
+    assert.match(r.out, /"deny"/, bad);
+  }
+  assert.ok(g().calls.every((c) => ['get_spreadsheet', 'get_values', 'update_spreadsheet'].includes(c)), g().calls.join());
+  assert.ok(FakeGoogle);
+});
+
+test('채팅: 구글이 안 이어져 있으면 상자를 띄우지 않고 어디서 켜는지 알려 준다', async (t) => {
+  const s = await start(t);
+  s.put('google.json', JSON.stringify({ sheets: null, drive: null, files: {} }));
+  const r = await useTool(s, true, { name: 'mcp__shop__change_sheet', input: { sheet: 'https://docs.google.com/spreadsheets/d/aaaaaaaaaaaaaaaaaaaaaaaa/edit', cells: [{ cell: 'A2', value: 1 }] } });
+  assert.equal(r.ask, undefined);
+  assert.match(r.out, /구글 시트가 이어져 있지 않다.*Google Sheets를 켜야/);
+  const find = await useTool(s, true, { name: 'mcp__shop__find_sheet', input: { name: '재고' } });
+  assert.match(find.out, /\[구글 연결\]/);
+});
+
 test('채팅: 매장 폴더에 든 설정 파일을 쓰지 않는다', async (t) => {
   const s = await start(t);
   await s.chat('안녕');

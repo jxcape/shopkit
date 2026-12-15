@@ -1,9 +1,10 @@
 // 시험용 가짜 구글 커넥터. claude.ai의 Google Sheets·Google Drive 커넥터처럼 대답한다(시험에서 본 대답 모양을 따른다).
 // 상태는 평범한 객체라 JSON 파일로 두고 여러 프로세스(가짜 Claude Code)가 나눠 쓸 수 있다.
-//   { sheets: 'connected'|'needs-auth'|null, drive: 같음, files: { id: { title, tabs: [{ id, title, rowCount, columnCount, rows: [[칸]], merges: [[r0, r1, c0, c1]] }] } },
+//   { sheets: 'connected'|'needs-auth'|null, drive: 같음, files: { id: { title, modified, tabs: [{ id, title, rowCount, columnCount, rows: [[칸]], merges: [[r0, r1, c0, c1]] }] } },
 //     fail: { write: 남은 실패 수, tooBig: 이보다 많은 줄을 한 번에 달라면 끊음, lag: 새 파일이 Sheets에 보이기까지 실패할 횟수 }, calls: [부른 도구] }
 // 칸: 숫자, 글, 또는 { n, t, type } (type: CURRENCY, DATE …), { f: '=SUM(…)', n, t, type }
 import crypto from 'node:crypto';
+import { parseCsv } from '../lib/csv.mjs';
 
 export const cur = (n) => ({ n, t: `₩${n.toLocaleString('en-US')}`, type: 'CURRENCY' });
 export const date = (n, t) => ({ n, t, type: 'DATE' });
@@ -57,8 +58,9 @@ export class FakeGoogle {
   }
   status() {
     const list = [{ name: 'claude.ai Claude Docs', status: 'connected', scope: 'claudeai', source: 'claudeai' }];
-    if (this.s.sheets) list.push({ name: 'claude.ai Google Sheets', status: this.s.sheets, scope: 'claudeai', source: 'claudeai' });
-    if (this.s.drive) list.push({ name: 'claude.ai Google Drive', status: this.s.drive, scope: 'claudeai', source: 'claudeai' });
+    const config = (host) => ({ type: 'claudeai-proxy', url: `https://${host}.googleapis.com/mcp/v1`, id: `fake-${host}` });
+    if (this.s.sheets) list.push({ name: 'claude.ai Google Sheets', status: this.s.sheets, scope: 'claudeai', source: 'claudeai', config: config('sheetsmcp') });
+    if (this.s.drive) list.push({ name: 'claude.ai Google Drive', status: this.s.drive, scope: 'claudeai', source: 'claudeai', config: config('drivemcp') });
     return list;
   }
   /* mcp_call 하나. 서버가 연결돼 있지 않으면 던진다(진짜 Claude Code가 그렇게 대답한다) */
@@ -69,7 +71,10 @@ export class FakeGoogle {
     if (this.s[which.toLowerCase()] !== 'connected') throw new Error(`MCP server not connected: claude_ai_Google_${which}`);
     this.s.calls.push(tool);
     if (which === 'Drive' && tool === 'copy_file') return this.#copy(args);
+    if (which === 'Drive' && tool === 'search_files') return this.#search(args);
+    if (which === 'Drive' && tool === 'create_file') return this.#create(args);
     if (which === 'Sheets' && tool === 'get_spreadsheet') return this.#get(args);
+    if (which === 'Sheets' && tool === 'get_values') return this.#values(args);
     if (which === 'Sheets' && tool === 'update_spreadsheet') return this.#update(args);
     return no(`이 가짜는 ${tool}을 모름`);
   }
@@ -105,9 +110,43 @@ export class FakeGoogle {
         rowData.push(values.length ? { values } : {});
       }
       while (rowData.length && !rowData.at(-1).values) rowData.pop();
-      data.push({ startRow: p.r0, ...(rowData.length ? { rowData } : {}) });
+      data.push({ startRow: p.r0, ...(p.c0 ? { startColumn: p.c0 } : {}), ...(rowData.length ? { rowData } : {}) });
     }
     return ok({ sheets: [{ properties: { sheetId: tabOf.id, title: tabOf.title }, data }] }, true);
+  }
+  /* title contains '…' and mimeType = '…' and trashed = false 만 안다. 찾은 말은 queries에 남는다 */
+  #search({ query }) {
+    (this.s.queries ??= []).push(query);
+    const words = [...String(query).matchAll(/title contains '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
+    const mime = /mimeType = '([^']+)'/.exec(query)?.[1];
+    const files = Object.entries(this.s.files).filter(([, f]) => words.every((w) => f.title.toLowerCase().includes(w.toLowerCase())) && (!mime || (f.mimeType ?? 'application/vnd.google-apps.spreadsheet') === mime))
+      .map(([id, f]) => ({ id, title: f.title, mimeType: f.mimeType ?? 'application/vnd.google-apps.spreadsheet', modifiedTime: f.modified ?? '2026-12-14T03:00:00Z' }));
+    return { content: [{ type: 'text', text: JSON.stringify({ files }) }], structuredContent: { files } };
+  }
+  /* 보이는 글자만, 끝의 빈 줄과 칸은 뺀다 */
+  #values({ spreadsheetId, range }) {
+    const f = this.#file(spreadsheetId);
+    if (!f) return no('Requested entity was not found.');
+    const p = parseRange(range) ?? (/^'((?:[^']|'')+)'$/.exec(range) && { tab: range.slice(1, -1).replaceAll("''", "'"), r0: 0, r1: 1e9, c0: 0, c1: 1e4 });
+    const t = p && f.tabs.find((x) => x.title === p.tab);
+    if (!t) return no(`Unable to parse range: ${range}`);
+    const values = [];
+    for (let r = p.r0; r < Math.min(p.r1, t.rows.length); r++) {
+      const row = (t.rows[r] ?? []).slice(p.c0, p.c1).map((v) => apiCell(v).formattedValue ?? '');
+      while (row.length && row.at(-1) === '') row.pop();
+      values.push(row);
+    }
+    while (values.length && !values.at(-1).length) values.pop();
+    return ok({ range, values }, true);
+  }
+  /* CSV를 올리면 구글 시트로 바꾼다(숫자처럼 보이는 칸은 숫자로) */
+  #create({ title, textContent, contentMimeType }) {
+    if (contentMimeType !== 'text/csv') return no('이 가짜는 csv만 안다');
+    const id = newId();
+    const rows = parseCsv(textContent ?? '').map(({ cells }) => cells.map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : c.replace(/^'/, ''))));
+    this.s.files[id] = { title, lag: this.s.fail.lag ?? 0, tabs: [{ id: 0, title: '시트1', rowCount: Math.max(1000, rows.length), columnCount: 26, rows, merges: [] }] };
+    const meta = { id, title, mimeType: 'application/vnd.google-apps.spreadsheet' };
+    return { content: [{ type: 'text', text: JSON.stringify(meta) }], structuredContent: meta };
   }
   #copy({ fileId, title }) {
     const f = this.#file(fileId);
@@ -121,15 +160,24 @@ export class FakeGoogle {
     const f = this.#file(spreadsheetId);
     if (!f) return no('Requested entity was not found.');
     if (this.s.fail.write > 0) { this.s.fail.write--; return no('Internal error encountered.'); }
+    const put = (old, v) => (v?.numberValue != null ? (old?.type === 'CURRENCY' ? cur(v.numberValue) : v.numberValue) : v?.stringValue != null ? v.stringValue : '');
     for (const q of requests ?? []) {
+      (this.s.requests ??= []).push(Object.keys(q)[0]);
+      if (q.appendCells) {
+        const t = f.tabs.find((x) => x.id === q.appendCells.sheetId);
+        if (!t) return no(`No grid with id: ${q.appendCells.sheetId}`);
+        let last = t.rows.length;
+        while (last && !(t.rows[last - 1] ?? []).some((v) => v !== '' && v != null)) last--;
+        t.rows.length = last;
+        for (const row of q.appendCells.rows) t.rows.push((row.values ?? []).map((v) => put(null, v.userEnteredValue)));
+        continue;
+      }
       const u = q.updateCells;
-      if (!u) return no('이 가짜는 updateCells만 안다');
+      if (!u) return no('이 가짜는 updateCells와 appendCells만 안다');
       const t = f.tabs.find((x) => x.id === u.start.sheetId);
       if (!t) return no(`No grid with id: ${u.start.sheetId}`);
-      const n = u.rows[0].values[0].userEnteredValue.numberValue;
       const row = (t.rows[u.start.rowIndex] ??= []);
-      const old = row[u.start.columnIndex];
-      row[u.start.columnIndex] = old?.type === 'CURRENCY' ? cur(n) : n;
+      row[u.start.columnIndex] = put(row[u.start.columnIndex], u.rows[0].values[0].userEnteredValue);
     }
     // 식을 다시 계산한다(SUM 하나만 안다)
     for (const t of f.tabs) for (const row of t.rows) for (const [c, v] of (row ?? []).entries()) {

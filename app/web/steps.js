@@ -3,12 +3,13 @@
    가져온 적이 있는데 연결이 풀린 때는 팝업 없이 띠로만 알린다.
    기본 길은 따로 열리는 창에서 한 번 로그인하고, 그 뒤 가져올 때는 아무것도 띄우지 않는다.
    평소 크롬 탭으로 읽는 길은 고른 사람만 쓴다. 고르면 ②에서 크롬 확장을 붙인다.
-   ④ 구글 시트는 팝업에서 재고까지 끝낸 사람에게만 이어서 보인다. [나중에 하기]로 넘길 수 있고, 띠로는 알리지 않는다 */
+   ④ 구글 연결(골라서)은 팝업에서 재고까지 끝낸 사람에게만 이어서 보인다. [나중에 하기]로 넘길 수 있고, 띠로는 알리지 않는다.
+   구글 시트는 채팅이 다루고, 연결은 Claude의 연결 설정에서 한다(google.js) */
 'use strict';
 const Steps = (() => {
-  const NAMES = ['Claude 연결', '카페24 로그인', '재고', '구글 시트'];
-  /* 넷째 단계(구글 시트)가 남았나 */
-  const sheetsLeft = (st) => Boolean(st.sheets) && st.sheets.later !== true && st.sheets.state !== 'ready';
+  const NAMES = ['Claude 연결', '카페24 로그인', '재고', '구글 연결(골라서)'];
+  /* 넷째 단계(구글 연결)가 남았나. Google Sheets만 이어져도 쓸 수 있으니 끝난 것으로 본다 */
+  const sheetsLeft = (st) => Boolean(st.sheets) && st.sheets.later !== true && !['ready', 'partial'].includes(st.sheets.state);
   async function sheetsLater() { try { setStatus(await api('POST', '/api/sheets/later', { on: true })); } catch (e) { toast(e.message, true); } }
   let poll = null, closed = false, popupOn = false, chromeWas = null;
   const stop = () => { clearInterval(poll); poll = null; };
@@ -37,9 +38,11 @@ const Steps = (() => {
     const c = st.chrome ?? {};
     if (n === 4) {
       const s = st.sheets;
-      if (s.state === 'unknown') return { text: '구글 시트 연결을 확인하는 중이에요.' };
-      const left = [s.sheets !== 'connected' ? 'Google Sheets' : null, s.drive !== 'connected' ? 'Google Drive' : null].filter(Boolean).join('와 ');
-      return { text: `구글 시트도 여기서 보고 고칠 수 있어요. 단추를 누르면 Claude의 커넥터 화면이 열려요. ${left}를 이으면 저절로 넘어가요.`, main: stBtn('구글 연결 열기', () => SheetsView.connect(), 'on') };
+      if (s.state === 'unknown') return { text: '구글이 이어져 있는지 보는 중이에요.' };
+      return {
+        text: `${s.state === 'off' ? '구글 연결을 확인하지 못했어요.' : '구글은 아직 이어져 있지 않아요.'} 이으면 채팅으로 구글 시트를 찾고, 읽고, 고칠 수 있어요. 단추를 누르면 Claude의 연결 설정이 열려요. Google Sheets는 꼭 켜고, Google Drive는 이름으로 찾기와 새 시트 만들기에 써요. 켜면 저절로 넘어가요.`,
+        main: stBtn('Claude 연결 설정 열기', () => Google.connect(), 'on'),
+      };
     }
     if (n === 1) {
       if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 저절로 다음으로 넘어가요.' };
@@ -73,10 +76,10 @@ const Steps = (() => {
     let n = stepOf(st);
     const first = !st.last;
     if (n === 0 && popupOn && sheetsLeft(st)) n = 4; // 재고까지 끝낸 팝업은 구글 시트로 이어 간다. 이미 끝난 사람에게 새로 띄우지는 않는다
-    if (n === 4 && st.sheets.state === 'unknown') SheetsView.check();
+    if (n === 4 && st.sheets.state === 'unknown') Google.check();
     if (popupOn && n === 0) {
       const items = st.last?.items;
-      setTimeout(() => toast(`처음 준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}${st.sheets?.state === 'ready' ? ' 구글 시트는 위쪽 [시트] 탭에서 열어요.' : ''}`, false, undefined, 9000), 600);
+      setTimeout(() => toast(`처음 준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}${['ready', 'partial'].includes(st.sheets?.state) ? ' 구글 시트는 채팅에 "재고 시트 열어 줘"처럼 말해 보세요.' : ''}`, false, undefined, 9000), 600);
     }
     if (st.chrome?.use && chromeWas && chromeWas !== 'ready' && st.chrome.state === 'ready') toast('크롬과 연결했어요.');
     chromeWas = st.chrome?.state ?? null;
