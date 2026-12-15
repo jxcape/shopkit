@@ -16,6 +16,8 @@
 
   const key = (o) => o.item + '\u0001' + o.color + '\u0001' + o.size;
   const toInt = (v) => Math.trunc(Number(v));
+  // 한 장의 마진. 판매가나 원가를 모르면 0(마진에 넣지 않는다). 모르는 원가를 0으로 셈하면 매출이 모두 마진이 된다
+  const unitMargin = (o) => (o.price == null || o.price === '' || o.cost == null || o.cost === '' ? 0 : toInt(o.price) - toInt(o.cost));
   const pad = (n) => String(n).padStart(2, '0');
 
   /* 'YYYY-MM-DD' → UTC 자정 ms. 틀린 날짜면 NaN. 시간대 영향을 받지 않도록 UTC로만 센다 */
@@ -109,14 +111,14 @@
       const netSales = totals[T_SALE] - totals[T_REFUND];
       const price = toInt(o.price), cost = toInt(o.cost);
       outOptions.push({
-        item: o.item, color: o.color, size: o.size, price, cost, counted, counted_date: countedDate, left_at_count: counted != null ? leftAtCount : null,
+        item: o.item, color: o.color, size: o.size, price: o.price == null ? null : price, cost: o.cost == null ? null : cost, counted, counted_date: countedDate, left_at_count: counted != null ? leftAtCount : null,
         totals, left, diff,
         reorders: mine.filter((x) => x[1].type === T_REORDER).length,
         made, first: totals[T_FIRST], sold, out_other: outOther,
         sold_ratio: soldRatio, rate4, weeks_left: weeksLeft,
         alert, alert_kind: alertKind, status,
         revenue: netSales * price,
-        margin: netSales * (price - cost),
+        margin: netSales * unitMargin(o),
         code: o.code, option: o.option, gone: !!o.gone, category: o.category || '', image: o.image || '', known,
         soldout: !o.gone && made > 0 && left <= 0,
       });
@@ -181,7 +183,7 @@
       }
       const opts = options.map((o, i) => {
         const net = optSales[i] - optReturns[i];
-        return { sales: optSales[i], revenue: net * toInt(o.price), margin: net * (toInt(o.price) - toInt(o.cost)) };
+        return { sales: optSales[i], revenue: net * toInt(o.price), margin: net * unitMargin(o) };
       });
       const byItem = {};
       for (const n of itemNames) byItem[n] = { sales: 0, revenue: 0, margin: 0 };
@@ -247,7 +249,7 @@
       days.push({ date: fmtDate(start + d * DAY), label: (dt.getUTCMonth() + 1) + '/' + dt.getUTCDate(), dow: dt.getUTCDay() });
     }
     const opts = options.map((o, i) => {
-      const price = toInt(o.price), unit = toInt(o.price) - toInt(o.cost);
+      const price = toInt(o.price), unit = unitMargin(o);
       return {
         sales: sales[i],
         revenue: sales[i].map((q, d) => (q - returns[i][d]) * price),

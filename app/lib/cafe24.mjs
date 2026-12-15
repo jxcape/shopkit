@@ -1,11 +1,11 @@
 // 카페24 재고 화면을 읽는다. 브라우저를 우리 전용 자리로 띄운다.
 // 로그인은 사람이 아무것도 붙이지 않은 보통 창에서 한다. 앱이 붙는 창은 로그인이 된 뒤 재고 화면을 읽을 때만 쓰고, 화면 없이(headless) 띄운다.
 // 그래서 사람 눈에 창이 보이는 것은 로그인할 때 한 번뿐이다.
-// 여는 화면은 로그인 화면과 재고 관리 화면뿐이고, 단추는 누르지 않는다.
+// 여는 화면은 로그인 화면, 재고 관리 화면, 상품 목록 화면(판매가·공급가·분류)뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserAt, listBrowsers, runnable } from './browser.mjs';
-import { PageError, readAllPages } from './stockpage.mjs';
+import { PageError, readAllGoods, readAllPages } from './stockpage.mjs';
 import { readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
 import { openPlain } from './plain.mjs';
@@ -23,6 +23,8 @@ function mallHost(host) {
 export const SITE = {
   login: 'https://eclogin.cafe24.com/Shop/',
   stock: (mall, page) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=${page}`,
+  // 상품 목록. 2026-12-15에 로그인이 풀려 있어 주소와 칸을 진짜 화면에서 보지 못했다. 못 읽으면 판매가 없이 재고만 가져온다
+  goods: (mall, page) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ProductManage?limit=100&page=${page}`,
   /* 관리자 화면이면 몰 아이디, 아니면 null */
   mallOf(url) {
     let u;
@@ -171,7 +173,7 @@ export class Cafe24 {
         try {
           const rows = await readAllPages(getPage, { onPage: () => this.#check() });
           this.#save({ out: false });
-          return { mall, rows };
+          return { mall, rows, goods: await this.#goods(mall) };
         } catch (e) {
           if (e instanceof MallChanged) continue;
           if (!(e instanceof PageError)) throw e;
@@ -184,6 +186,23 @@ export class Cafe24 {
 
   #check() {
     if (this.job?.cancelled) throw new Say('그만뒀어요.', 409);
+  }
+
+  /* 상품 목록의 판매가·공급가·분류. 재고를 다 읽은 뒤에 읽는다. 화면이 우리가 아는 모양이 아니거나 열리지 않으면 null(재고는 그대로 저장한다) */
+  async #goods(mall) {
+    if (!this.site.goods) return null;
+    try {
+      return await readAllGoods(async (n) => {
+        this.#phase('goods', { page: n });
+        const html = await this.#pageHtml(this.site.goods(mall, n), (h) => /판매가/.test(h) && /<table/i.test(h), 'goods', n, 16);
+        if (!html) throw new PageError('상품 목록이 열리지 않음');
+        return html;
+      });
+    } catch (e) {
+      if (e instanceof Say) throw e; // 그만두기
+      console.error('상품 목록 읽기:', String(e?.message ?? e).split('\n')[0]);
+      return null;
+    }
   }
 
   async #work(fn, { quiet = false } = {}) {
@@ -365,17 +384,21 @@ export class Cafe24 {
   }
 
   /* 재고 화면의 글. 로그인 화면으로 넘어가면 null */
-  async #stockHtml(mall, n, phase = 'read') {
-    const url = this.site.stock(mall, n), want = new URL(url);
+  #stockHtml(mall, n, phase = 'read') {
+    return this.#pageHtml(this.site.stock(mall, n), (html) => /id="eStockManageTable"/.test(html) && /품목\s*총/.test(html), phase, n);
+  }
+  /* 관리자 화면 하나의 글. ready(html)이 참이 될 때까지 0.5초마다 tries번 본다. 다른 곳으로 넘어가거나 끝까지 아니면 null */
+  async #pageHtml(url, ready, phase, n, tries = 40) {
+    const want = new URL(url);
     const page = await this.#go(url);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < tries; i++) {
       this.#check();
       this.#phase(phase, { page: n });
       let here = null;
       try { here = new URL(page.url()); } catch { /* 넘어가는 중 */ }
-      if (here && here.host === want.host && here.pathname === want.pathname) {
+      if (here && here.host === want.host && here.pathname.toLowerCase() === want.pathname.toLowerCase()) {
         const html = await quick(page.content()) ?? '';
-        if (/id="eStockManageTable"/.test(html) && /품목\s*총/.test(html)) return html;
+        if (ready(html)) return html;
       } else if (i >= 6) return null; // 다른 곳으로 넘어가 3초가 지났다
       await sleep(500);
     }

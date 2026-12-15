@@ -1,0 +1,179 @@
+// 메인 화면(개요)을 실제로 띄워 본다: 네 덩어리의 순서, 판매 흐름의 점 숨김과 올렸을 때·눌렀을 때의 표시, 범례로 선 끄기와 기억,
+// 상품이 많을 때의 '그 밖', 알림에서 품목 줄로 가기와 채팅 입력칸 채우기. Claude Code는 가짜(fake-claude.mjs)다.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { listBrowsers } from '../lib/browser.mjs';
+import { goodsList, writeGoods, writeStock } from './fake-shop.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WIDE = { width: 1366, height: 900 }, NARROW = { width: 400, height: 860 };
+
+async function testBrowser() {
+  if (process.env.SHOPKIT_TEST_BROWSER) return process.env.SHOPKIT_TEST_BROWSER;
+  if (process.platform === 'win32') return (await listBrowsers())[0]?.exe ?? null;
+  const base = path.join(os.homedir(), 'Library/Caches/ms-playwright');
+  if (!fs.existsSync(base)) return null;
+  return fs.readdirSync(base).filter((n) => /^chromium-\d+$/.test(n)).sort().map((n) => path.join(base, n, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')).filter((p) => fs.existsSync(p)).at(-1) ?? null;
+}
+const exe = await testBrowser();
+const skip = !exe && '브라우저가 없음';
+
+/* 서버를 켜고 개요를 연다. fill(shop): 켜기 전에 매장 폴더에 자료를 둔다(없으면 예시 숫자) */
+async function open(t, { viewport = WIDE, fill = null, touch = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-overview-'));
+  const home = path.join(dir, 'user'), shop = path.join(dir, '매장');
+  fs.mkdirSync(home);
+  fs.mkdirSync(shop);
+  fill?.(shop);
+  fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
+  fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'home/data/onboard.json'), JSON.stringify({ done: true }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: shop, SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir };
+  delete env.CLAUDE_CONFIG_DIR;
+  const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  for (const s of [p.stdout, p.stderr]) s.on('data', (c) => { log += c; });
+  const done = new Promise((r) => p.on('exit', r));
+  let info = null;
+  for (let i = 0; i < 200 && !info; i++) { await sleep(50); try { const s = JSON.parse(fs.readFileSync(path.join(dir, 'home/data/server.json'), 'utf8')); if (s.pid === p.pid) info = s; } catch { /* 아직 */ } }
+  assert.ok(info, log);
+  const b = await chromium.launch({ executablePath: exe, headless: true });
+  t.after(async () => { await b.close(); p.kill('SIGKILL'); await done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const ctx = await b.newContext({ viewport, hasTouch: touch, isMobile: touch });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const ready = async () => {
+    await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null && STATUS_NOW.claude === 'in');
+    const later = page.locator('#first-use').getByRole('button', { name: '나중에 하기' });
+    await later.click();
+    await page.locator('#first-use').waitFor({ state: 'hidden' });
+    await page.evaluate(() => { document.querySelector('#steps').hidden = true; });
+    await page.locator('#alerts li').first().waitFor();
+  };
+  await page.goto(`http://127.0.0.1:${info.port}/?token=${info.token}`);
+  await ready();
+  return { page, errors, shop, reload: async () => { await page.reload(); await ready(); } };
+}
+const flow = (page) => page.evaluate(() => {
+  const g = document.querySelector('#big-chart svg.chart:not(.bars)');
+  return { lines: g.querySelectorAll('path.line').length, dots: g.querySelectorAll('.dots circle, circle.halo').length, marks: [...g.querySelectorAll('.marks circle')].length, marksShown: g.querySelector('.marks')?.getAttribute('visibility'), tip: !document.querySelector('#big-chart .tip').hidden };
+});
+
+test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 순서로 있고, 숫자 카드는 알림 아래, 소진율 카드는 재고 탭에 있다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t);
+  const order = await page.evaluate(() => [...document.querySelectorAll('#view-overview > section.card, #view-overview > .tiles')].map((n) => n.id));
+  assert.deepEqual(order, ['alerts-card', 'tiles', 'profit-card', 'flow-card', 'trend-card']);
+  assert.equal(await page.locator('#view-stock #burn-card').count(), 1);
+  assert.match(await page.locator('#alerts').innerText(), /비니 밤색 품절/);
+  assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 어림[\s\S]*진행 중/);
+  assert.ok(await page.locator('#trend-list .trow').count() >= 6);
+  assert.deepEqual(errors, []);
+});
+
+test('판매 흐름: 점은 평소에 숨기고, 올린 날짜에서만 모든 선의 그날 점과 값이 보인다. 범례로 끈 선은 이 PC에서 기억한다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors, reload } = await open(t);
+  const a = await flow(page);
+  assert.deepEqual([a.lines, a.dots, a.marksShown, a.tip], [3, 0, 'hidden', false], '선 셋(분류별), 점 없음');
+  await page.locator('#big-chart').scrollIntoViewIfNeeded();
+  const box = await page.locator('#big-chart rect.hit').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  const b = await flow(page);
+  assert.deepEqual([b.marks, b.marksShown, b.tip], [3, 'visible', true], '그날의 점 셋과 말풍선');
+  assert.match(await page.locator('#big-chart .tip').innerText(), /\d{4}-\d{2}-\d{2} 주 · 판매 수량\(장\)[\s\S]*아우터[\s\S]*상의[\s\S]*잡화/);
+  await page.mouse.move(box.x + box.width * 0.6, box.y - 60);
+  assert.equal((await flow(page)).tip, false, '벗어나면 닫힌다');
+  // 상의를 끈다
+  await page.locator('#big-legend .lchip', { hasText: '상의' }).click();
+  assert.equal(await page.locator('#big-legend .lchip', { hasText: '상의' }).getAttribute('aria-pressed'), 'false');
+  assert.equal((await flow(page)).lines, 2);
+  await reload();
+  assert.equal((await flow(page)).lines, 2, '새로 열어도 꺼져 있다');
+  assert.equal(await page.locator('#big-legend .lchip', { hasText: '상의' }).getAttribute('aria-pressed'), 'false');
+  await page.locator('#big-legend .lchip', { hasText: '상의' }).click();
+  assert.equal((await flow(page)).lines, 3);
+  assert.deepEqual(errors, []);
+});
+
+test('판매 흐름(좁은 창, 터치): 누른 날짜에서 점과 값이 보이고 다른 곳을 누르면 닫힌다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t, { viewport: NARROW, touch: true });
+  await page.locator('#big-chart').scrollIntoViewIfNeeded();
+  assert.equal((await flow(page)).dots, 0);
+  const box = await page.locator('#big-chart rect.hit').boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  const a = await flow(page);
+  assert.deepEqual([a.marks, a.tip], [3, true]);
+  await page.touchscreen.tap(20, (await page.locator('#flow-card h2').boundingBox()).y + 4);
+  assert.equal((await flow(page)).tip, false);
+  assert.deepEqual(errors, []);
+});
+
+test('상품이 많으면 많이 팔린 여섯과 그 밖 하나만 그리고, 나머지는 범례에서 하나씩 켠다', { skip, timeout: 90000 }, async (t) => {
+  const goods = goodsList(10);
+  const { page, errors, reload } = await open(t, { fill: (shop) => writeStock(shop, { goods, weeks: 3 }) });
+  // 분류가 없으니 상품별
+  assert.equal(await page.locator('#chart-controls select').inputValue(), '');
+  const chips = () => page.locator('#big-legend .lchip').evaluateAll((l) => l.map((c) => [c.textContent, c.getAttribute('aria-pressed')]));
+  const a = await chips();
+  assert.equal(a.filter(([, on]) => on === 'true').length, 7, JSON.stringify(a));
+  assert.deepEqual(a.find(([n]) => /그 밖/.test(n)), ['그 밖 4개', 'true']);
+  assert.equal((await flow(page)).lines, 7);
+  await page.locator('#big-legend details summary').click();
+  const last = goods.at(-1).name;
+  await page.locator('#big-legend details .lchip', { hasText: last }).click();
+  assert.equal((await flow(page)).lines, 8);
+  assert.ok((await chips()).some(([n]) => n === '그 밖 3개'));
+  await reload();
+  assert.equal((await flow(page)).lines, 8, '켠 것도 기억한다');
+  assert.deepEqual(errors, []);
+});
+
+test('알림: [품목 보기]는 그 품목 줄을 열어 큰 그래프를 보이고, [채팅에 묻기]는 입력칸을 채운다. 없으면 한 줄', { skip, timeout: 90000 }, async (t) => {
+  const goods = goodsList(3).map((g, i) => ({ ...g, first: i === 0 ? 8 : 200, speed: 5 }));
+  const { page, errors } = await open(t, { fill: (shop) => { writeStock(shop, { goods, weeks: 2 }); writeGoods(shop, goods.map((g, i) => ({ ...g, price: i < 2 ? 50000 : null }))); } });
+  const rows = page.locator('#alerts .alert-row');
+  assert.match(await rows.first().innerText(), /울 코트 2개가 품절이에요/);
+  await rows.first().getByRole('button', { name: '품목 보기' }).click();
+  const card = page.locator('#item-card');
+  await card.waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector('#item-card').previousElementSibling.dataset.item), '울 코트');
+  assert.match(await page.locator('#item-title').innerText(), /울 코트 · 만든 것과 판매 추이/);
+  assert.ok(await page.locator('#item-chart svg').count());
+  await page.locator('#trend-list .trow[data-item="울 코트"]').click();
+  await card.waitFor({ state: 'hidden' });
+  const ask = page.locator('#alerts .alert-row', { hasText: '판매가를 모르는 상품 1개' });
+  await ask.getByRole('button', { name: '채팅에 묻기' }).click();
+  assert.equal(await page.locator('#chat-text').inputValue(), '판매가를 모르는 상품 알려 줘');
+  assert.deepEqual(errors, []);
+  const quiet = await open(t, { fill: (shop) => writeStock(shop, { goods: goodsList(2), weeks: 0 }) });
+  assert.equal(await quiet.page.locator('#alerts').innerText(), '지금 급한 것은 없어요');
+  assert.match(await quiet.page.locator('#profit-head').innerText(), /판매가 쌓이는 중이에요/);
+  assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), ['자료 쌓는 중', '자료 쌓는 중']);
+  assert.deepEqual(quiet.errors, []);
+});
+
+test('알림: 까닭 없이 늘어난 재고는 [까닭 고르기]로 예전 노란 칸의 단추를 펴고, 고르면 장부에 적고 알림이 사라진다', { skip, timeout: 90000 }, async (t) => {
+  const goods = goodsList(1);
+  const { page, errors, shop } = await open(t, { fill: (s) => {
+    writeStock(s, { goods, weeks: 1 });
+    // 마지막으로 가져온 파일에서 M의 재고를 30 늘린다(리오더를 적지 않은 것)
+    const dir = path.join(s, '받은파일'), last = fs.readdirSync(dir).sort().at(-1);
+    const text = fs.readFileSync(path.join(dir, last), 'utf8').replace(/(P0000010000A,P0000010,울 코트,검정\/M,사용함,결제기준,)(\d+)/, (_, a, n) => a + (Number(n) + 30));
+    fs.writeFileSync(path.join(dir, last), text);
+  } });
+  const row = page.locator('#alerts .alert-row[data-kind="unexplained"]');
+  assert.equal(await row.locator('.alert-text').innerText(), '울 코트 검정 M 30장이 까닭 없이 늘었어요');
+  await row.getByRole('button', { name: '까닭 고르기' }).click();
+  assert.match(await row.locator('.ask-hint').innerText(), /사이에 늘었어요/);
+  await row.getByRole('button', { name: '리오더' }).click();
+  await page.locator('#alerts .alert-row[data-kind="unexplained"]').waitFor({ state: 'detached' });
+  assert.match(fs.readFileSync(path.join(shop, '장부', '기록.csv'), 'utf8'), /울 코트,검정\/M,리오더,30,/);
+  assert.deepEqual(errors, []);
+});

@@ -139,7 +139,7 @@ async function main() {
     shop,
     book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
     firstNote: () => noteForPrompt(readNote(P.data)),
-    work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), sheets: sheetWork },
+    work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), listGoods: () => office.goodsForChat(), planGoods: (a) => office.planGoods(a), saveGoods: (a) => office.saveGoods(a), sheets: sheetWork },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });

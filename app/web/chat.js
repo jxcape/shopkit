@@ -260,6 +260,14 @@ const Chat = (() => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); if (!running) send(input.value); }
   });
   input.addEventListener('input', grow);
+  /* 개요의 알림이 물을 말을 입력칸에 채운다. 보내지는 않는다(주인이 고쳐 보낼 수 있게) */
+  function prefill(text) {
+    if (typeof Dock !== 'undefined') Dock.set(true, { keep: false });
+    input.value = text;
+    grow();
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+  }
   resume();
-  return { onStatus, resume, send };
+  return { onStatus, resume, send, prefill };
 })();

@@ -1,4 +1,4 @@
-// 카페24 [상품 재고 관리] 화면의 표를 읽는다. 글만 읽고 아무것도 누르지 않는다.
+// 카페24 [상품 재고 관리] 화면과 [상품 목록] 화면의 표를 읽는다. 글만 읽고 아무것도 누르지 않는다.
 import { parse } from 'parse5';
 import { clean, toInt } from './stockfile.mjs';
 
@@ -118,3 +118,63 @@ export async function readAllPages(getPage, { onPage = () => {}, maxPages = 500 
 
 /* 받은 파일에 적을 칸 (stockfile.mjs의 COLUMNS 순서) */
 export const toStockCells = (r, mall) => [mall, r.itemCode, r.code, r.name, r.option, r.use, r.basis, r.stock, r.safe, r.sold];
+
+// ── 상품 목록 화면: 상품마다 판매가, 공급가, 분류
+// 2026-12-15에 시험 쇼핑몰의 로그인이 풀려 있어 진짜 화면을 보지 못했다. 칸 이름으로만 찾고, 모르는 모양이면 멈춘다(재고 가져오기는 그대로 끝난다)
+const GOODS_HEAD = { name: /^상품명$/, price: /^판매가$/, supply: /^공급가$/, category: /^(상품)?분류$/, code: /^상품코드$/ };
+// 칸 안의 첫 금액: '189,000원', 'KRW 45,000', '32,000 29,000'(판매가 뒤에 할인가)
+const won = (s) => { const m = /\d{1,3}(?:,\d{3})+|\d+/.exec(s); return m ? toInt(m[0]) : null; };
+
+/* { total: 상품 총 N개(없으면 null), rows: [{code, name, price, supply, category}] }. 판매가 칸이 없으면 PageError */
+export function readGoodsPage(html) {
+  const doc = parse(html);
+  const total = /상품\s*총\s*([\d,]+)\s*개/.exec(textOf(doc))?.[1] ?? /\[\s*총\s*([\d,]+)\s*개/.exec(textOf(doc))?.[1];
+  // 머리 줄에 상품명과 판매가가 함께 있는 표
+  for (const table of all(doc, (n) => n.tagName === 'table')) {
+    const head = grid(all(table, (n) => n.tagName === 'thead').flatMap((t) => (t.childNodes || []).filter((n) => n.tagName === 'tr')));
+    const at = {};
+    for (const row of head) row.forEach((th, i) => { const t = th ? squeeze(textOf(th)) : ''; for (const [k, re] of Object.entries(GOODS_HEAD)) if (re.test(t)) at[k] ??= i; });
+    if (at.name === undefined || at.price === undefined) continue;
+    const rows = [];
+    for (const tb of all(table, (n) => n.tagName === 'tbody')) {
+      for (const row of grid((tb.childNodes || []).filter((n) => n.tagName === 'tr'))) {
+        const cell = (k) => (at[k] === undefined || !row[at[k]] ? null : row[at[k]]);
+        const nameCell = cell('name');
+        if (!nameCell || (new Set(row).size === 1 && /없습니다/.test(textOf(nameCell)))) continue; // '검색된 상품이 없습니다' 한 칸
+        const code = (cell('code') && /([A-Za-z0-9]{6,})/.exec(textOf(cell('code')))?.[1]) || codeIn(nameCell);
+        if (!code) throw new PageError('상품코드가 없는 줄');
+        const link = first(nameCell, (n) => n.tagName === 'a' && hasClass(n, 'txtLink'));
+        const name = link ? textOf(link) : clean(textOf(nameCell).replace(/\([^()]*\)\s*$/, ''));
+        const price = won(textOf(cell('price')));
+        if (!name) throw new PageError(`상품명이 빔 (${code})`);
+        if (price === null) throw new PageError(`판매가가 숫자가 아님 (${code})`);
+        // 분류가 여럿이면(줄마다, 또는 쉼표로) 첫째 것, '남성 > 아우터'처럼 단계가 있으면 맨 끝 이름
+        const catCell = cell('category');
+        const leaves = catCell ? all(catCell, (n) => !(n.childNodes || []).some((c) => c.tagName) && textOf(n)).map(textOf) : [];
+        const cat = catCell ? (leaves[0] ?? textOf(catCell)).split(/\s*,\s*/)[0].split(/\s*>\s*/).pop().trim() : '';
+        rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cat === '-' ? '' : cat });
+      }
+    }
+    return { total: total === undefined ? null : toInt(total), rows };
+  }
+  throw new PageError('상품 목록 표가 없음');
+}
+
+/* 여러 쪽을 이어 읽는다. 상품 총 N개와 읽은 수가 다르면 멈춘다 */
+export async function readAllGoods(getPage, { maxPages = 100 } = {}) {
+  const seen = new Map();
+  let total = null;
+  for (let n = 1; n <= maxPages; n++) {
+    const page = readGoodsPage(await getPage(n));
+    if (page.total === null) throw new PageError('상품이 모두 몇 개인지 나오지 않음');
+    total = page.total;
+    const before = seen.size;
+    for (const r of page.rows) if (!seen.has(r.code)) seen.set(r.code, r);
+    if (seen.size >= total || seen.size === before) break;
+  }
+  if (seen.size !== total) throw new PageError(`상품 ${total}개 가운데 ${seen.size}개만 읽힘`);
+  return [...seen.values()];
+}
+
+/* 받은 파일에 적을 칸 (shop.mjs의 GOODS_COLUMNS 순서) */
+export const toGoodsCells = (g, mall) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? ''];

@@ -1,4 +1,4 @@
-/* 상태 줄, 채팅 칸, 설명이 필요한 품목. 대시보드 자체의 모양은 style.css */
+/* 상태 줄, 채팅 칸, 확인 상자. 대시보드 자체의 모양은 style.css */
 :root { --chat: 372px; --rail: 56px; }
 body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif; word-break: keep-all; }
 
@@ -97,13 +97,10 @@ textarea { font: inherit; }
 details.hint summary { cursor: pointer; }
 details.hint p { margin-top: 6px; max-width: 70ch; }
 .no-img .thumb { display: none; }
-.asks { border-color: #f1d18a; background: #fffdf6; }
-.ask-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .ask { background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; padding: 12px 14px; }
 .ask-q { font-size: 15px; font-weight: 700; line-height: 1.45; }
 .ask-hint { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .ask-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.asks > .btn.ghost { margin-top: 10px; }
 
 /* 채팅 */
 .chat { position: fixed; z-index: 45; top: 0; right: var(--rail); bottom: 0; width: min(400px, calc(100vw - var(--rail))); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line-2); transform: translateX(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; }

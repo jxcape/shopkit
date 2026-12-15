@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_DIR, localDate, localHm, localHms } from './env.mjs';
-import { COLUMNS, readStock, StockError } from './stockfile.mjs';
+import { clean, COLUMNS, readStock, StockError } from './stockfile.mjs';
 import { csvLine, parseCsv } from './csv.mjs';
 
 const TEMPLATE = path.join(APP_DIR, 'shop-template');
@@ -34,12 +34,16 @@ export function ensureShop(shop, template = TEMPLATE) {
 
 const listNames = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
 const STOCK_FILE = /^(\d{4}-\d{2}-\d{2})_재고(?:_(\d{4}(?:\d{2})?))?\.csv$/;
+const GOODS_FILE = /^(\d{4}-\d{2}-\d{2})_상품(?:_(\d{4}(?:\d{2})?))?\.csv$/;
+/* 카페24 상품 목록에서 읽은 판매가·공급가·분류를 둘 때의 칸 */
+export const GOODS_COLUMNS = ['몰아이디', '상품코드', '상품명', '판매가', '공급가', '분류'];
 
 /* 받은 재고 파일을 오래된 것부터: [{ id: '2026-03-09' 또는 '2026-03-09 1530', date, file, mtime }] */
-export function stockFiles(shop) {
+export const stockFiles = (shop) => receivedFiles(shop, STOCK_FILE);
+function receivedFiles(shop, pattern) {
   const dir = inShop(shop, '받은파일');
   return listNames(dir).map((n) => {
-    const m = STOCK_FILE.exec(n.normalize('NFC'));
+    const m = pattern.exec(n.normalize('NFC'));
     if (!m) return null;
     const file = path.join(dir, n), st = fs.statSync(file, { throwIfNoEntry: false });
     return st?.isFile() ? { id: m[1] + (m[2] ? ' ' + m[2] : ''), date: m[1], file, mtime: st.mtimeMs, size: st.size } : null;
@@ -75,33 +79,55 @@ export function readSnapshots(shop, mall = null) {
   const all = [], uncounted = [];
   const files = stockFiles(shop), known = new Set(files.map((f) => path.basename(f.file)));
   for (const f of files) { const stock = readCached(f); if (stock) all.push({ ...f, ...stock }); else uncounted.push(path.basename(f.file)); }
-  for (const n of listNames(inShop(shop, '받은파일'))) if (/^[^.].*\.csv$/i.test(n) && !known.has(n)) uncounted.push(n);
+  for (const n of listNames(inShop(shop, '받은파일'))) if (/^[^.].*\.csv$/i.test(n) && !known.has(n) && !GOODS_FILE.test(n.normalize('NFC'))) uncounted.push(n);
   const which = mall ?? all.at(-1)?.mall ?? null;
   const snapshots = all.filter((s) => s.mall === which);
   return { mall: which, snapshots, others: all.length - snapshots.length, uncounted: uncounted.map((n) => n.normalize('NFC').replace(/\.csv$/i, '')) };
 }
 
 /* 가장 최근에 받은 파일이 이 줄들과 똑같으면 그 파일({ id, date, file, mtime }), 아니면 null. 줄의 순서는 보지 않는다.
-   저절로 가져온 숫자가 지난번과 같으면 새 파일을 만들지 않으려고 쓴다 */
-export function sameAsLast(shop, rows) {
-  const last = stockFiles(shop).at(-1);
+   저절로 가져온 숫자가 지난번과 같으면 새 파일을 만들지 않으려고 쓴다. what: '재고' 또는 '상품'(상품 목록) */
+export function sameAsLast(shop, rows, what = '재고') {
+  const last = (what === '상품' ? receivedFiles(shop, GOODS_FILE) : stockFiles(shop)).at(-1);
   if (!last) return null;
   let text;
   try { text = fs.readFileSync(last.file, 'utf8'); } catch { return null; }
   const key = (cells) => JSON.stringify(cells.map((c) => String(c ?? '')));
   const old = parseCsv(text.replace(/^\ufeff/, '')).map((l) => l.cells).filter((cells) => cells.some((c) => c.trim()));
-  if (!old.length || key(old[0]) !== key(COLUMNS) || old.length - 1 !== rows.length) return null;
+  if (!old.length || key(old[0]) !== key(what === '상품' ? GOODS_COLUMNS : COLUMNS) || old.length - 1 !== rows.length) return null;
   const a = old.slice(1).map(key).sort(), b = rows.map(key).sort();
   return a.every((x, i) => x === b[i]) ? last : null;
 }
 
 /* 가져온 재고를 받은파일에 둔다. 앞에 둔 파일은 덮어쓰지 않는다 */
-export function saveStock(shop, rows, now = new Date()) {
+export const saveStock = (shop, rows, now = new Date()) => saveReceived(shop, '재고', COLUMNS, rows, now);
+/* 카페24 상품 목록에서 읽은 것(판매가·공급가·분류)을 받은파일에 둔다. 재고와 같은 규칙이다 */
+export const saveGoods = (shop, rows, now = new Date()) => saveReceived(shop, '상품', GOODS_COLUMNS, rows, now);
+
+/* 그 쇼핑몰의 가장 최근 상품 목록: Map(상품코드 → {name, price, supply, category}). 없으면 빈 Map */
+export function readGoodsFile(shop, mall) {
+  const dir = inShop(shop, '받은파일');
+  const names = listNames(dir).filter((n) => GOODS_FILE.test(n.normalize('NFC'))).sort((a, b) => (a.normalize('NFC') < b.normalize('NFC') ? 1 : -1));
+  for (const n of names) {
+    let lines;
+    try { lines = parseCsv(fs.readFileSync(path.join(dir, n), 'utf8').replace(/^\ufeff/, '')).filter(({ cells }) => cells.some((c) => c.trim())); } catch { continue; }
+    const head = (lines[0]?.cells ?? []).map((c) => clean(c));
+    if (!GOODS_COLUMNS.every((c) => head.includes(c))) continue;
+    const at = (cells, c) => clean(cells[head.indexOf(c)] ?? '');
+    const rows = lines.slice(1).filter(({ cells }) => at(cells, '몰아이디') === mall);
+    if (!rows.length) continue; // 다른 쇼핑몰의 것
+    const num = (t) => (/^\d+$/.test(t) ? Number(t) : null);
+    return new Map(rows.map(({ cells }) => [at(cells, '상품코드'), { name: at(cells, '상품명'), price: num(at(cells, '판매가')), supply: num(at(cells, '공급가')), category: at(cells, '분류') }]));
+  }
+  return new Map();
+}
+
+function saveReceived(shop, what, columns, rows, now) {
   const dir = inShop(shop, '받은파일');
   fs.mkdirSync(dir, { recursive: true });
-  const text = '\ufeff' + [COLUMNS, ...rows].map(csvLine).join('');
+  const text = '\ufeff' + [columns, ...rows].map(csvLine).join('');
   const day = localDate(now);
-  for (const name of [`${day}_재고.csv`, `${day}_재고_${localHm(now)}.csv`, `${day}_재고_${localHms(now)}.csv`]) {
+  for (const name of [`${day}_${what}.csv`, `${day}_${what}_${localHm(now)}.csv`, `${day}_${what}_${localHms(now)}.csv`]) {
     if (findName(dir, name)) continue;
     const tmp = path.join(dir, `.${process.pid}.tmp`);
     try {
@@ -128,5 +154,5 @@ export function shopInfo(shop) {
 export function signature(shop) {
   const one = (p) => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s ? `${s.mtimeMs}:${s.size}` : '-'; };
   const received = inShop(shop, '받은파일');
-  return [...listNames(received).map((n) => `${n}:${one(path.join(received, n))}`), one(inShop(shop, '장부', '기록.csv')), one(inShop(shop, '장부', '실재고.csv')), one(path.join(shop, 'CLAUDE.md'))].join('|');
+  return [...listNames(received).map((n) => `${n}:${one(path.join(received, n))}`), one(inShop(shop, '장부', '기록.csv')), one(inShop(shop, '장부', '실재고.csv')), one(inShop(shop, '장부', '상품정보.csv')), one(path.join(shop, 'CLAUDE.md'))].join('|');
 }

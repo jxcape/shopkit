@@ -1,6 +1,6 @@
 // 받은 재고 파일들과 장부를 화면이 쓰는 모양(상품·품목·기록·물어볼 것)으로 바꾼다. 계산은 web/ledger.js가 한다.
 import { KINDS } from './book.mjs';
-import { isOrderBased, isUnused, readNumbers } from './stockfile.mjs';
+import { isOrderBased, isUnused, readNumbers, toInt } from './stockfile.mjs';
 
 const DAY = 86400000;
 const ms = (d) => Date.parse(d + 'T00:00:00Z');
@@ -90,8 +90,9 @@ export function soldSince(records, id) {
   return out;
 }
 
-/* snapshots: shop.readSnapshots()의 것, book: 장부 줄, counts: 실재고 줄, info: {name, reorderDays} */
-export function build({ snapshots, book = [], counts = [], info = {} }) {
+/* snapshots: shop.readSnapshots()의 것, book: 장부 줄, counts: 실재고 줄, info: {name, reorderDays},
+   goods: Map(상품코드 → {price, cost, category}) 판매가·원가·분류(goods.mjs가 합친 것) */
+export function build({ snapshots, book = [], counts = [], info = {}, goods = new Map() }) {
   if (!snapshots.length) return null;
   const first = snapshots[0], last = snapshots.at(-1);
   const chains = new Map(), seen = new Set();
@@ -113,12 +114,13 @@ export function build({ snapshots, book = [], counts = [], info = {} }) {
         // 새로 등록한 품목이면 팔린 것이 모두 지난번 뒤의 일이다. 그 밖에는 언제 팔렸는지 모르니 시작점으로 삼는다
         const src = i > 0 && !seen.has(code) ? 'cafe24' : 'base';
         push(code, snap.date, '초도', stock + total, src, { at: snap.id });
-        push(code, snap.date, total > 0 ? '판매' : '환불', Math.abs(total), src, { at: snap.id });
+        push(code, snap.date, total > 0 ? '판매' : '환불', Math.abs(total), src, { at: snap.id, ...(src === 'cafe24' ? { from: snapshots[i - 1].date } : {}) });
         chains.set(code, { ...now, start: snap.date, periods: [] });
         continue;
       }
       const sold = total - c.total;
-      push(code, snap.date, sold > 0 ? '판매' : '환불', Math.abs(sold), 'cafe24', { at: snap.id });
+      // from: 이 판매가 일어난 기간의 시작(지난번에 가져온 날). 품목별 추이와 수익은 이 기간에 고르게 나눠 센다
+      push(code, snap.date, sold > 0 ? '판매' : '환불', Math.abs(sold), 'cafe24', { at: snap.id, from: c.date });
       c.periods.push({ from: c.id, to: snap.id, fromDate: c.date, toDate: snap.date, explained: stock - c.stock + sold, orderBased: isOrderBased(row) });
       Object.assign(c, now);
     }
@@ -155,8 +157,10 @@ export function build({ snapshots, book = [], counts = [], info = {} }) {
     const recent = c.periods.filter((p) => ms(p.toDate) > cutoff);
     const rateDays = recent.length ? (ms(last.date) - ms(recent[0].fromDate)) / DAY : 0;
     const count = isGone ? null : countBy.get(code);
+    const g = goods.get(row.상품코드) ?? {};
     const o = {
-      code, item, color, size, product: row.상품코드, name, option: row.품목명, gone: isGone, price: null, cost: null, category: '', image: '',
+      code, item, color, size, product: row.상품코드, name, option: row.품목명, gone: isGone, price: g.price ?? null, cost: g.cost ?? null, category: g.category ?? '', image: '',
+      safe: isGone ? null : toInt(row.안전재고 ?? '') ?? null,
       counted: count ? count.수량 : null, counted_date: count ? count.날짜 : null,
       rate_days: !isGone && rateDays >= MIN_DAYS ? rateDays : null,
     };
@@ -196,6 +200,7 @@ export function build({ snapshots, book = [], counts = [], info = {} }) {
     start: first.date, last: { id: last.id, date: last.date, at: last.mtime }, prev: prev && { id: prev.id, date: prev.date },
     lastSold: prev && [...soldSince(records, prev.id).values()].reduce((a, b) => a + b, 0),
     unused: [...last.rows.values()].filter(isUnused).length,
+    unusedNames: [...new Set([...last.rows.values()].filter(isUnused).map((r) => labelOf({ item: r.상품명 || r.상품코드, ...Object.fromEntries(['color', 'size'].map((k, i) => [k, splitOption(r.품목명)[i]])) })))].slice(0, 10),
     unread: [...last.rows].filter(([code, row]) => chains.get(code)?.id !== last.id && !isUnused(row)).length,
   };
 }
