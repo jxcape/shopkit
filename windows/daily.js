@@ -1,4 +1,4 @@
-// The once-a-day stock fetch in Task Scheduler: cscript.exe //nologo //E:JScript daily.js register|remove|query
+// The once-a-day stock fetch in Task Scheduler: cscript.exe //nologo //E:JScript daily.js register|remove|query|run
 // The task runs "start.js --daily" as the signed-in owner and only while they are signed in: no administrator rights, no stored password.
 // When: 10 minutes after the owner signs in, and every day at 12:00. A start missed while the PC was off runs soon after the owner
 // is back; the PC is never woken for it. The app itself skips a run when stock was already read today, when the owner turned the
@@ -105,9 +105,22 @@ try {
       try { root.DeleteTask(mine[r].Name, 0); gone.push(json(mine[r].Name)); } catch (e) { left = why(e); }
     }
     WScript.StdOut.Write('{"removed":[' + gone.join(",") + "]" + (left ? ',"error":' + json(left) : "") + "}");
+  } else if (what === "run") {
+    // Starts it now, as Task Scheduler would (tests use this).
+    if (!mine.length) say({ ok: false }); else { mine[0].Run(null); say({ ok: true }); }
   } else {
+    // What Task Scheduler keeps for it. The dashboard looks at ok and enabled; tests look at the rest.
     if (!mine.length) say({ ok: false });
-    else say({ ok: true, name: mine[0].Name, enabled: mine[0].Enabled, state: mine[0].State });
+    else {
+      var t = mine[0], d = t.Definition, kinds = [];
+      for (var g = 1; g <= d.Triggers.Count; g++) kinds.push(d.Triggers.Item(g).Type);
+      var act = d.Actions.Item(1);
+      say({
+        ok: true, name: t.Name, enabled: t.Enabled, state: t.State, lastResult: t.LastTaskResult,
+        triggers: kinds.join(","), logonType: d.Principal.LogonType, runLevel: d.Principal.RunLevel,
+        startWhenAvailable: d.Settings.StartWhenAvailable, wakeToRun: d.Settings.WakeToRun, path: act.Path, args: act.Arguments
+      });
+    }
   }
 } catch (e) {
   say({ ok: false, error: why(e) });

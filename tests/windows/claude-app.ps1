@@ -92,13 +92,16 @@ function Get-Desktop {
     [pscustomobject]@{ Path = $folder.Self.Path; Names = @($folder.Items() | ForEach-Object { $_.Name }) }
 }
 # The once-a-day task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it.
-# Task Scheduler's collections count from 1 and do not enumerate the same way in Windows PowerShell and PowerShell 7.
-function Get-Items($collection) { for ($i = 1; $i -le $collection.Count; $i++) { $collection.Item($i) } }
-function Get-Daily {
-    $service = New-Object -ComObject Schedule.Service
-    $service.Connect()
-    @(Get-Items ($service.GetFolder('\').GetTasks(1)) | Where-Object { try { "$((Get-Items ($_.Definition.Actions) | Select-Object -First 1).Arguments)".Contains("$base\windows\start.js") } catch { $false } })
+# The once-a-day task, as Task Scheduler keeps it, read by the same windows\daily.js the dashboard uses.
+# (PowerShell sees Task Scheduler's actions only as the general kind and cannot read their command, so JScript reads them.)
+function Get-Daily { & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\daily.js" query | ConvertFrom-Json }
+# Is a task of that name there at all. Works after the folder is gone too.
+function Test-DailyName([string]$name) {
+    $ErrorActionPreference = 'Continue'    # Windows PowerShell turns what schtasks says on stderr into an error
+    & schtasks.exe /Query /TN $name 2>&1 | Out-Null
+    $LASTEXITCODE -eq 0
 }
+$dailyName = '매장 대시보드 재고 가져오기'
 function Get-DailyLog {
     $file = Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
     if ($file) { Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 }
@@ -106,13 +109,12 @@ function Get-DailyLog {
 # Asks Task Scheduler to run it now, waits until it has ended, and gives what it printed.
 function Invoke-Daily {
     Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Remove-Item
-    $task = (Get-Daily)[0]
-    [void]$task.Run($null)
+    Write-Host "        asked Task Scheduler: $(& "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\daily.js" run)"
     $ran = Wait-Until { "$(Get-DailyLog)".Contains('하루 한 번: ') } 90
-    $ended = Wait-Until { (Get-Daily)[0].State -ne 4 } 90    # 4: running
+    $ended = Wait-Until { (Get-Daily).state -ne 4 } 90    # 4: running
     $log = Get-DailyLog
     $log -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host "        | $_" }
-    [pscustomobject]@{ Ran = $ran; Ended = $ended; Log = "$log"; Result = (Get-Daily)[0].LastTaskResult }
+    [pscustomobject]@{ Ran = $ran; Ended = $ended; Log = "$log"; Result = (Get-Daily).lastResult }
 }
 function Get-StartMenu { @((New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | ForEach-Object { $_.Name }) }
 function Wait-Until([scriptblock]$done, [int]$seconds = 30) {
@@ -138,10 +140,10 @@ Check 'it runs outside the app' ((Test-Path "$env:LOCALAPPDATA\where.txt") -and 
 Show-Family
 
 Write-Output "`n[2b] the once-a-day task, from inside the app and run by Task Scheduler"
-$tasks = Get-Daily
-Check 'one task is registered' ($tasks.Count -eq 1) "$(Get-Content "$base\data\logs\scheduled-task.log" -Encoding UTF8 -ErrorAction SilentlyContinue)"
-if ($tasks.Count -eq 1) {
-    Write-Output "        $($tasks[0].Name): $((Get-Items ($tasks[0].Definition.Actions) | Select-Object -First 1).Arguments)"
+$task = Get-Daily
+Check 'one task is registered' ($task.ok -and $task.name -eq $dailyName) "$(Get-Content "$base\data\logs\scheduled-task.log" -Encoding UTF8 -ErrorAction SilentlyContinue)"
+if ($task.ok) {
+    Write-Output "        $($task.name): triggers $($task.triggers), $($task.args)"
     $run = Invoke-Daily
     Check 'Task Scheduler runs it while the dashboard is on' $run.Ran $run.Log
     Check 'it hands the run to the dashboard and ends' ($run.Ended -and $run.Log.Contains('켜져 있는 대시보드에 맡김')) "$($run.Log) result $($run.Result)"
@@ -165,7 +167,7 @@ Check 'last line says so' ($run.Last.StartsWith('지웠습니다')) $run.Last
 Check 'the program is gone' (-not (Test-Path $base)) ''
 Check 'the icon is gone' (-not (Test-Path -LiteralPath $icon)) ''
 Check 'the Start menu has lost it too' (Wait-Until { (Get-StartMenu) -notcontains '매장 대시보드' }) ''
-Check 'the once-a-day task is gone' ((Get-Daily).Count -eq 0) ''
+Check 'the once-a-day task is gone' (-not (Test-DailyName $dailyName)) ''
 
 Write-Output "`n[4] the desktop has moved, as OneDrive moves it"
 Add-Type -Namespace Win -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHSetKnownFolderPath(ref Guid id, uint flags, IntPtr token, string path);'
@@ -181,7 +183,7 @@ $run = Invoke-InClaude "irm $Url | iex"
 Check 'installs again' ($run.Code -eq 0 -and $run.Last -eq $done) $run.Last
 Check "the icon is there: $moved" (Test-Path -LiteralPath "$moved\매장 대시보드.lnk") (Get-ChildItem $moved -Name)
 Check 'Explorer shows that folder as the desktop' ((Get-Desktop).Path -eq $moved -and (Get-Desktop).Names -contains '매장 대시보드') "$((Get-Desktop).Path): $((Get-Desktop).Names)"
-Check 'the once-a-day task is back' ((Get-Daily).Count -eq 1) ''
+Check 'the once-a-day task is back' ((Get-Daily).ok) ''
 
 Write-Output "`n[5] outlives the app"
 Remove-AppxPackage $package.PackageFullName
