@@ -48,7 +48,8 @@ const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}
    보통 창을 쓰는 사람(person)이 로그인하는 동안만 짧아진다. 로그인은 브라우저를 닫으면 사라지는 쿠키(세션 쿠키)다.
    로그인 화면은 자기 navigator.webdriver 값을 알려 온다(m.webdriver). onlyPlain이면 프로그램이 붙은 창(webdriver true)에서는 로그인되지 않는다.
    m.when: 단계가 바뀐 때 */
-async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, ...more } = {}) {
+/* goods: 상품 목록 화면도 둔다('ok' 판매가가 있는 표, 'other' 모르는 화면) */
+async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, goods = null, ...more } = {}) {
   const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [] };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -66,6 +67,11 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
       const n = Number(u.searchParams.get('page'));
       return res.end(stockPage(n === 1 ? [row(101), row(102)] : n === 2 ? [row(103)] : [], total));
     }
+    if (what === 'goods') {
+      if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>location = '/login';</script>");
+      if (goods === 'other') return res.end('<!doctype html><p>이 화면은 바뀌었어요</p>');
+      return res.end(`<!doctype html><p>[총 2개]</p><table><thead><tr><th>상품코드</th><th>상품명</th><th>판매가</th><th>공급가</th><th>상품분류</th></tr></thead><tbody><tr><td>P0000101</td><td>상품101</td><td>39,000원</td><td>12,000</td><td>잡화</td></tr><tr><td>P0000102</td><td>상품102</td><td>49,000원</td><td>-</td><td>-</td></tr></tbody></table>`);
+    }
     res.statusCode = 404; res.end();
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -78,7 +84,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
     dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
-    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
+    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, ...(goods ? { goods: (id, p) => `${origin}/${id}/admin/goods?page=${p}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
     ...more, ...extra,
@@ -133,6 +139,18 @@ each('로그인할 때는 처음부터 보통 창을 띄우고, 로그인한 뒤
   m.c = m.make();
   assert.equal((await m.c.fetchStock()).rows.length, 3);
   assert.deepEqual([m.plain.length, m.logins], [1, 1]);
+});
+
+each('재고를 다 읽은 뒤 상품 목록에서 판매가·공급가·분류를 읽는다. 모르는 화면이면 재고만 돌려준다', async (t, b) => {
+  const m = await mall(t, b, { goods: 'ok' });
+  const got = await m.c.fetchStock();
+  assert.equal(got.rows.length, 3);
+  assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: 12000, category: '잡화' }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: '' }]);
+  assert.ok(m.phases.indexOf('read') < m.phases.indexOf('goods'));
+  assert.ok(m.asked.indexOf('/testmall/admin/goods') > m.asked.lastIndexOf('/testmall/admin/stock'), '재고를 다 읽고 나서');
+  const other = await mall(t, b, { goods: 'other' });
+  const plain = await other.c.fetchStock();
+  assert.deepEqual([plain.rows.length, plain.goods], [3, null]);
 });
 
 each('로그인이 풀렸으면 보통 창을 다시 띄운다. 연결 단추도 같다', async (t, b) => {

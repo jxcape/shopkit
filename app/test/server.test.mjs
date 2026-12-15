@@ -364,6 +364,32 @@ test('채팅: 장부에 적기. 칸의 순서가 달라도 [네]를 누른 대�
   assert.equal(book(s).trim().split('\r\n').length, 2);
 });
 
+test('채팅: 판매가·원가·분류. 받은 상품 목록과 함께 보여 주고, [네]를 누른 대로 상품정보에 적으면 화면 자료에 들어간다', async (t) => {
+  const s = await start(t);
+  stock(s, '2026-03-02_재고.csv', 'mall,P1A,P1,울 코트,검정/M,사용함,결제기준,10,0,40\nmall,P2A,P2,비니,검정,사용함,결제기준,5,0,7\n');
+  fs.writeFileSync(path.join(s.dir, '매장/받은파일/2026-03-02_상품.csv'), '\ufeff몰아이디,상품코드,상품명,판매가,공급가,분류\r\nmall,P1,울 코트,189000,74000,아우터\r\nmall,P2,비니,32000,32000,\r\n');
+  const list = await useTool(s, true, { name: 'mcp__shop__list_goods', input: {} });
+  assert.equal(list.ask, undefined, '읽기는 묻지 않는다');
+  const shown = JSON.parse(JSON.parse(list.out).content[0].text);
+  assert.deepEqual([shown.원가모름, shown.상품.map((x) => [x.상품, x.판매가, x.원가, x.분류, x.원가출처 ?? ''])], [1, [['울 코트', 189000, 74000, '아우터', '카페24'], ['비니', 32000, '모름', '없음', '']]]);
+  const name = 'mcp__shop__write_goods';
+  const input = { items: [{ product: '비니', cost: 9000, category: '잡화' }] };
+  const yes = await useTool(s, true, { name, input, call: { items: [{ category: '잡화', cost: 9000, product: '비니' }] } });
+  assert.deepEqual([yes.ask.q, yes.ask.added, yes.ask.addedTitle], ['상품 1개의 원가·분류를 이렇게 적을까요?', '비니: 원가 9,000원, 분류 잡화', '적을 것']);
+  assert.match(yes.out, /적었다/);
+  assert.match(fs.readFileSync(path.join(s.dir, '매장/장부/상품정보.csv'), 'utf8'), /,P2,비니,,9000,잡화,mall/);
+  const st = (await s.get('/api/state')).json();
+  assert.deepEqual(st.options.map((o) => [o.item, o.price, o.cost, o.category]), [['울 코트', 189000, 74000, '아우터'], ['비니', 32000, 9000, '잡화']]);
+  // 물어본 것과 다른 값을 적으려 하면 막는다. [아니요]면 적지 않는다
+  assert.match((await useTool(s, true, { name, input, call: { items: [{ product: '비니', cost: 1 }] } })).out, /확인하지 않았다/);
+  assert.match((await useTool(s, false, { name, input })).out, /아니요/);
+  assert.match((await useTool(s, true, { name, input: { items: [{ product: '셔츠', cost: 1 }] } })).out, /지금 재고에 없다/);
+  assert.equal(fs.readFileSync(path.join(s.dir, '매장/장부/상품정보.csv'), 'utf8').trim().split('\r\n').length, 2);
+  // 장부 파일은 파일 도구로 고치지 못한다
+  const w = await useTool(s, true, { name: 'Write', input: { file_path: path.join(s.dir, '매장/장부/상품정보.csv'), content: 'x' } });
+  assert.match(w.out, /write_goods/);
+});
+
 test('채팅: 있던 글을 바꾸려 하면 없어지는 글을 보여 주고, [네]를 눌러야 복사본을 두고 고친다', async (t) => {
   const s = await start(t);
   const file = path.join(s.dir, '매장/거래처.csv'), old = path.join(s.dir, '매장/장부/지난판');

@@ -1,0 +1,223 @@
+/* 개요(메인) 화면의 덩어리 셋: A 알림, B 수익 변화, D 품목별 추이. C 판매 흐름은 app.js에 있다.
+   셈은 insight.js가 하고, 그리는 도우미(el, svg, niceScale, makeTip …)와 상태(S, UI)는 app.js의 것을 쓴다.
+   이 파일은 app.js보다 먼저 읽히므로 맨 바깥에서는 app.js의 것을 부르지 않는다. 규칙과 문턱값은 docs/overview.md */
+'use strict';
+const Overview = (() => {
+  let cache = null;       // 같은 자료로는 한 번만 센다
+  let alertsOpen = false; // 알림 [더 보기]
+  let askOpen = null;     // 까닭을 고르는 중인 알림
+  let trendsOpen = false; // 품목이 많을 때 [나머지 보기]
+  const R = () => Insight.RULES;
+
+  function calc() {
+    if (!cache || cache.s !== S) {
+      const D = Insight.days(S), items = Insight.items(S, D);
+      cache = { s: S, D, items, profit: Insight.profit(S, D), alerts: Insight.alerts(S, todayStr(), D, items) };
+    }
+    return cache;
+  }
+
+  // ---------- A. 알림 ----------
+  const askKey = (c) => `${c.code}|${c.from}|${c.to}`;
+  function actionButton(a) {
+    const btn = (label, fn) => el('button', { type: 'button', class: 'btn alert-act', onclick: (ev) => { ev.stopPropagation(); fn(); } }, label);
+    const t = a.action.type;
+    if (t === 'item') return btn('품목 보기', () => gotoItem(a.action.item));
+    if (t === 'ask') return S.example ? null : btn(askOpen === askKey(a.action.card) ? '접기' : '까닭 고르기', () => { askOpen = askOpen === askKey(a.action.card) ? null : askKey(a.action.card); renderAlerts(); });
+    if (t === 'fetch') return btn('재고 가져오기', () => act('/api/stock/fetch'));
+    if (t === 'chat') return S.example ? null : btn('채팅에 묻기', () => Chat.prefill(a.action.text));
+    return null;
+  }
+  function askButtons(c) {
+    const hint = c.orderBased ? '입금 전 주문 때문일 수도 있어요.' : c.justRead && S.last.date === todayStr() ? '방금 팔려서 판매 숫자가 아직 안 바뀐 것일 수도 있어요.' : '';
+    return el('div', { class: 'alert-ask' },
+      el('p', { class: 'ask-hint' }, `${DATE_KO(c.from.slice(0, 10))}~${DATE_KO(c.to.slice(0, 10))} 사이에 ${c.qty > 0 ? '늘었어요. 무엇이 들어왔나요?' : '줄었어요. 어디로 나갔나요?'}`, hint ? ' ' + hint : ''),
+      el('div', { class: 'ask-btns' }, ...(c.qty > 0 ? ASK_UP : ASK_DOWN).map(([kind, text, done]) => el('button', { type: 'button', class: 'btn' + (kind === '모름' ? ' ghost' : ''), onclick: (ev) => answerAsk(c, kind, done, ev.target) }, text))));
+  }
+  function renderAlerts() {
+    const { alerts } = calc(), list = $('#alerts');
+    $('#alerts-note').textContent = alerts.length ? `급한 것부터 ${alerts.length}개` : '';
+    if (!alerts.length) { list.replaceChildren(el('li', { class: 'alert-none' }, '지금 급한 것은 없어요')); return; }
+    const shown = alertsOpen ? alerts : alerts.slice(0, R().showAlerts);
+    list.replaceChildren(...[...shown.map((a) => {
+      const tone = a.level >= 80 ? 'hot' : a.level >= 45 ? 'warm' : 'calm';
+      const li = el('li', { class: 'alert-row ' + tone, 'data-kind': a.kind }, el('i', { class: 'alert-dot', 'aria-hidden': 'true' }), el('span', { class: 'alert-text' }, a.text), actionButton(a));
+      if (a.action.type === 'ask' && askOpen === askKey(a.action.card)) li.append(askButtons(a.action.card));
+      return li;
+    }), alerts.length > R().showAlerts ? el('li', { class: 'alert-more' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { alertsOpen = !alertsOpen; renderAlerts(); } }, alertsOpen ? '접기' : `${alerts.length - shown.length}개 더 보기`)) : null].filter(Boolean));
+  }
+
+  // ---------- B. 수익 변화 ----------
+  const won = (n) => fmtManWon(Math.round(n));
+  const signPct = (x) => (x == null ? null : `${x > 0 ? '+' : ''}${Math.round(x * 100)}%`);
+  function renderProfit() {
+    const p = calc().profit, money = p.priced;
+    const head = $('#profit-head'), foot = [];
+    $('#profit-tag').hidden = !money || p.mode === 'wait';
+    $('#profit-note').textContent = p.mode === 'month' ? (money ? '달마다 쇼핑몰에서 팔린 것이에요. 막대 전체가 매출, 진한 부분이 마진이에요' : '달마다 쇼핑몰에서 팔린 수예요')
+      : p.mode === 'week' ? '판매가 모인 지 한 달이 안 돼서 7일씩 보여요. 한 달이 차면 달마다로 바뀌어요' : '';
+    const big = (label, v, unit) => el('div', { class: 'pfig' }, el('span', { class: 'label' }, label), el('b', null, v, el('small', null, unit)));
+    const last = p.bars.at(-1);
+    if (p.mode === 'wait') {
+      const so = p.sofar;
+      head.replaceChildren(el('p', { class: 'plain' }, p.covered
+        ? `판매가 쌓이는 중이에요. 지금까지 ${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${money ? `, 매출 ${won(so.revenue)}원쯤` : ''} 팔렸어요. 7일이 차면 그래프가 나와요.`
+        : '판매가 쌓이는 중이에요. 다른 날 재고를 또 가져오면 그 사이 팔린 것이 여기에 쌓여요.'));
+    } else {
+      const when = p.mode === 'month' ? `${last.label}${last.current ? ` (진행 중, ${last.lastDay}일까지)` : ''}` : '최근 7일';
+      const ch = last.change, vs = p.mode === 'week' ? '그 전 7일보다' : last.current ? '지난달 같은 기간보다' : '지난달보다';
+      const delta = (x) => (x == null ? null : el('span', { class: 'delta ' + (x > 0 ? 'up' : x < 0 ? 'down' : '') }, signPct(x)));
+      const change = ch && (money ? ch.revenue : ch.qty) != null ? el('p', { class: 'pchange' }, `${vs} `, money ? ['매출 ', delta(ch.revenue), ch.margin != null ? [' · 마진 ', delta(ch.margin)] : null] : ['팔린 수 ', delta(ch.qty)])
+        : el('p', { class: 'pchange dim' }, last.partial ? '앞 달 자료가 일부라 견주지 않았어요' : p.bars.length < 2 ? '견줄 앞 기간이 아직 없어요' : '앞 기간 자료가 일부라 견주지 않았어요');
+      head.replaceChildren(el('p', { class: 'pwhen' }, when),
+        el('div', { class: 'pfigs' }, money ? [big('매출', won(last.revenue), '원'), big('마진', won(last.margin), '원')] : null, big('팔린 수', fmtInt(Math.round(last.qty)), '장')), change);
+    }
+    if (!money && p.mode !== 'wait') foot.push('판매가를 아직 몰라서 팔린 수로 보여요. 채팅에 판매가를 알려 주면 매출과 마진으로 바뀌어요.');
+    if (money && p.noPrice) foot.push(`판매가를 모르는 상품 ${p.noPrice}개는 매출에 넣지 못했어요.`);
+    if (money && p.noCost) foot.push(`원가를 모르는 상품 ${p.noCost}개는 매출에만 넣었어요. 채팅에 원가를 알려 주면 마진에도 들어가요.`);
+    if (money) foot.push('판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.');
+    const ask = !S.example && (!money || p.noPrice || p.noCost) ? el('button', { type: 'button', class: 'btn', onclick: () => Chat.prefill(!money || p.noPrice ? '판매가와 원가를 알려 줄게. ' : '원가를 모르는 상품 알려 줘') }, !money || p.noPrice ? '판매가 알려 주기' : '원가 알려 주기') : null;
+    $('#profit-foot').replaceChildren(...foot.map((t) => el('span', { class: 'pline' }, t)), ...(ask ? [ask] : []));
+    $('#profit-legend').replaceChildren(...(p.mode === 'wait' ? [] : [
+      money ? el('span', null, el('i', { class: 'box p-rev' }), '매출') : el('span', null, el('i', { class: 'box p-rev' }), '팔린 수'),
+      money ? el('span', null, el('i', { class: 'box p-mar' }), '마진') : null,
+      p.bars.some((b) => b.current) ? el('span', null, el('i', { class: 'box p-now' }), '진행 중') : null,
+      p.bars.some((b) => b.partial) ? el('span', null, el('i', { class: 'box p-part' }), '자료가 일부인 달') : null].filter(Boolean)));
+    drawProfit();
+  }
+  function drawProfit() {
+    const wrap = $('#profit-chart'), p = calc().profit;
+    if (!wrap || !wrap.offsetParent && wrap.clientWidth === 0) return;
+    const tip = makeTip(wrap);
+    tip.hidden = true;
+    wrap.querySelectorAll(':scope > svg, :scope > .empty').forEach((n) => n.remove());
+    if (p.mode === 'wait') return;
+    const money = p.priced, bars = p.bars, val = (b) => (money ? b.revenue : b.qty);
+    const maxV = Math.max(1, ...bars.map(val));
+    const { top, step } = niceScale(maxV, money && maxV >= 10000 ? 10000 : 1);
+    const fmtY = money ? fmtMan : fmtInt;
+    const W = Math.max(260, wrap.clientWidth), H = 220;
+    const m = { top: 18, right: 8, bottom: 40, left: Math.max(28, 8 + Math.max(fmtY(0).length, fmtY(top).length) * 7) };
+    const pw = W - m.left - m.right, ph = H - m.top - m.bottom, band = pw / bars.length;
+    const bw = Math.min(64, band * 0.62);
+    const y = (v) => m.top + ph - (Math.max(0, v) / top) * ph;
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'chart bars', role: 'img', 'aria-label': `${money ? '매출과 마진' : '팔린 수'} 막대그래프` });
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      g.append(svg('line', { x1: m.left, x2: W - m.right, y1: y(v), y2: y(v), class: v === 0 ? 'axis' : 'grid' }));
+      g.append(svg('text', { x: m.left - 6, y: y(v), 'text-anchor': 'end', 'dominant-baseline': 'middle' }, fmtY(v)));
+    }
+    bars.forEach((b, i) => {
+      const cx = m.left + band * (i + 0.5), x0 = cx - bw / 2, cls = b.current ? ' now' : b.partial ? ' part' : '';
+      const hTop = y(val(b));
+      g.append(svg('rect', { x: x0, y: hTop, width: bw, height: Math.max(0, y(0) - hTop), rx: 3, class: 'p-rev' + cls }));
+      if (money && b.margin > 0) g.append(svg('rect', { x: x0, y: y(b.margin), width: bw, height: Math.max(0, y(0) - y(b.margin)), rx: 3, class: 'p-mar' + cls }));
+      if (band >= 34) g.append(svg('text', { x: cx, y: hTop - 5, 'text-anchor': 'middle', class: 'bar-val' }, money ? fmtMan(Math.round(b.revenue)) : fmtInt(Math.round(b.qty))));
+      g.append(svg('text', { x: cx, y: H - 24, 'text-anchor': 'middle', class: 'bar-label' }, b.label));
+      const sub = b.current ? '진행 중' : b.partial ? '일부' : signPct(b.change && (money ? b.change.revenue : b.change.qty));
+      if (sub) g.append(svg('text', { x: cx, y: H - 9, 'text-anchor': 'middle', class: 'bar-sub' + (b.change && !b.current && !b.partial ? ((money ? b.change.revenue : b.change.qty) >= 0 ? ' up' : ' down') : '') }, sub));
+      const hit = svg('rect', { x: m.left + band * i, y: m.top, width: band, height: ph + 26, class: 'hit' });
+      const show = (ev) => {
+        const r = g.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+        const rows = [money ? ['#9cc0ec', `${fmtInt(Math.round(b.revenue))}원`, '매출'] : null, money ? ['#1c5cab', `${fmtInt(Math.round(b.margin))}원`, '마진'] : null, ['', `${fmtInt(Math.round(b.qty))}장`, '팔린 수'],
+          b.change && (money ? b.change.revenue : b.change.qty) != null ? ['', signPct(money ? b.change.revenue : b.change.qty), p.mode === 'week' ? '그 전 7일보다' : b.current ? '지난달 같은 기간보다' : '지난달보다'] : null].filter(Boolean);
+        const title = p.mode === 'week' ? `${b.label}` : `${b.year}년 ${b.label}${b.current ? ` (진행 중, ${b.lastDay}일까지)` : b.partial ? ` (${b.firstDay}일부터)` : ''}`;
+        tip.replaceChildren(el('div', { class: 't' }, title), ...rows.map(([c, v, name]) => el('div', { class: 'row' }, c ? el('i', { style: `background:${c}` }) : el('i', { class: 'none' }), el('b', null, v), el('span', null, name))));
+        placeTip(tip, wrap, r.left - wr.left + ((cx + bw / 2) / W) * r.width, ev.clientY - wr.top);
+      };
+      hit.addEventListener('pointermove', show);
+      hit.addEventListener('pointerdown', show);
+      hit.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hidden = true; });
+      g.append(hit);
+    });
+    wrap._hideTip = () => { tip.hidden = true; };
+    wrap.prepend(g);
+  }
+
+  // ---------- D. 품목별 추이 ----------
+  let openItem = null;
+  const BADGE_ORDER = ['rising', 'slowing', 'steady', 'falling', 'stopped', 'gathering'];
+  const r0 = (x) => fmtInt(Math.round(x));
+  function coverText(c) { return c < 1 ? '1주도 안 남음' : c >= 26 ? '반년 넘게' : `${Math.round(c)}주치`; }
+  function sparkSvg(values, badge) {
+    const W = 96, H = 30, n = values.length;
+    if (n < 2) return el('span', { class: 't-spark none' }, n ? `${r0(values[0])}장` : '–');
+    const maxV = Math.max(1, ...values), x = (i) => 3 + (i * (W - 10)) / (n - 1), y = (v) => H - 4 - (v / maxV) * (H - 8);
+    const pts = values.map((v, i) => [x(i), y(v)]);
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 't-spark ' + badge, 'aria-hidden': 'true' });
+    g.append(svg('line', { x1: 0, x2: W, y1: y(0), y2: y(0), class: 'axis' }));
+    g.append(svg('path', { d: Insight.curve(pts), class: 'sp-line' }));
+    g.append(svg('circle', { cx: pts[n - 1][0], cy: pts[n - 1][1], r: 2.6, class: 'sp-dot' }));
+    return g;
+  }
+  function trendRow(x) {
+    const made = Math.max(1, x.made);
+    const burn = el('div', { class: 'bar2 mini', title: `만든 ${fmtInt(x.made)}장 중 판매 ${fmtInt(x.sold)}장${x.out_other ? ` · 씨딩·불량 등 ${fmtInt(x.out_other)}장` : ''} · 재고 ${fmtInt(x.left)}장` },
+      el('i', { class: 'c-sold', style: `width:${(Math.max(0, x.sold) / made) * 100}%` }), x.out_other ? el('i', { class: 'c-other', style: `width:${(x.out_other / made) * 100}%` }) : null);
+    const speed = x.v.length ? [el('b', null, `주 ${r0(x.v[0])}장`), x.v.length > 1 ? el('small', null, ` (그 전 주 ${r0(x.v[1])}장)`) : null] : el('span', { class: 'dim' }, '아직 모름');
+    const left = x.left <= 0 ? el('b', { class: 'neg' }, '품절') : [el('b', null, `${fmtInt(x.left)}장`), el('small', null, x.cover != null ? ` · ${coverText(x.cover)}` : x.pace === 0 ? ' · 최근 판매 없음' : '')];
+    const decision = x.decision === 'askReorder' && !S.example
+      ? el('button', { type: 'button', class: 'linkish', onclick: (ev) => { ev.stopPropagation(); Chat.prefill('리오더는 보통 '); } }, x.decisionText)
+      : x.decisionText;
+    const open = openItem === x.item;
+    const row = el('div', { class: 'trow' + (open ? ' open' : ''), role: 'button', tabindex: 0, 'aria-expanded': open ? 'true' : 'false', 'data-item': x.item,
+      onclick: () => toggleItem(x.item), onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleItem(x.item); } } },
+    el('div', { class: 't-name' }, el('b', null, x.item), el('span', { class: 'tbadge ' + x.badge }, x.label)),
+    el('div', { class: 't-graph' }, sparkSvg(x.spark, x.badge)),
+    el('div', { class: 't-speed' }, speed),
+    el('div', { class: 't-left' }, left),
+    el('div', { class: 't-dec ' + x.decision }, decision),
+    el('div', { class: 't-burn' }, burn, el('small', null, `소진 ${fmtPct(x.sold_ratio)}`)));
+    return row;
+  }
+  function renderTrends() {
+    const { items } = calc(), ov = UI.overview;
+    if (ov.badge && !items.some((x) => x.badge === ov.badge)) ov.badge = '';
+    const count = (b) => items.filter((x) => x.badge === b).length;
+    $('#trend-filter').replaceChildren(...(items.length > 1 ? [['', `전체 ${items.length}`], ...BADGE_ORDER.filter(count).map((b) => [b, `${Insight.BADGES[b]} ${count(b)}`])] : []).map(([b, label]) =>
+      el('button', { type: 'button', class: 'chip' + (b ? ' tb-' + b : ''), 'aria-pressed': (ov.badge || '') === b ? 'true' : 'false', onclick: () => { ov.badge = b; saveUI(); trendsOpen = false; renderTrends(); } }, label)));
+    const list = ov.badge ? items.filter((x) => x.badge === ov.badge) : items;
+    const card = $('#item-card');
+    card.hidden = true;
+    $('#trend-card').append(card); // 줄을 다시 그리기 전에 밖으로 빼 둔다
+    if (!list.length) { $('#trend-list').replaceChildren(el('p', { class: 'empty' }, '품목이 없어요.')); return; }
+    const many = !ov.badge && list.length > 12 && !trendsOpen;
+    const shown = many ? list.slice(0, 10) : list;
+    $('#trend-list').replaceChildren(...shown.map(trendRow),
+      ...(!ov.badge && list.length > 12 ? [el('button', { type: 'button', class: 'btn ghost trend-more', onclick: () => { trendsOpen = !trendsOpen; renderTrends(); } }, trendsOpen ? '접기' : `나머지 ${list.length - 10}개 보기`)] : []));
+    placeCard();
+  }
+  /* 연 품목의 줄 아래에 큰 그래프를 둔다 */
+  function placeCard() {
+    const card = $('#item-card');
+    const row = openItem && [...document.querySelectorAll('#trend-list .trow')].find((r) => r.dataset.item === openItem);
+    if (!row) { card.hidden = true; return; }
+    row.after(card);
+    card.hidden = false;
+    UI.overview.flowItem = openItem;
+    renderItemFlow();
+  }
+  function toggleItem(item) {
+    openItem = openItem === item ? null : item;
+    document.querySelectorAll('#trend-list .trow').forEach((r) => { const on = r.dataset.item === openItem; r.classList.toggle('open', on); r.setAttribute('aria-expanded', on ? 'true' : 'false'); });
+    placeCard();
+    if (openItem) saveUI();
+  }
+  /* 알림의 [품목 보기]: 그 품목 줄을 열고 보이게 한다 */
+  function gotoItem(item) {
+    const ov = UI.overview, x = calc().items.find((i) => i.item === item);
+    if (!x) return;
+    if (ov.badge && ov.badge !== x.badge) { ov.badge = ''; saveUI(); }
+    trendsOpen = true;
+    openItem = item;
+    renderTrends();
+    const row = [...document.querySelectorAll('#trend-list .trow')].find((r) => r.dataset.item === item);
+    if (!row) return;
+    row.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1600);
+    row.focus({ preventScroll: true });
+  }
+
+  function render() { renderAlerts(); renderProfit(); renderTrends(); }
+  return { render, drawProfit, gotoItem };
+})();

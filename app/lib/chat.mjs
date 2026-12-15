@@ -14,7 +14,7 @@ import { Say } from './http.mjs';
 import { clock } from './korean.mjs';
 import { inShop } from './shop.mjs';
 
-const [GET_STOCK, COMPARE, WRITE_RECORD, FIND_SHEET, READ_SHEET, CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET] = SHOP_TOOLS;
+const [GET_STOCK, COMPARE, WRITE_RECORD, FIND_SHEET, READ_SHEET, CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET, LIST_GOODS, WRITE_GOODS] = SHOP_TOOLS;
 /* 구글 시트를 바꾸는 도구. 부를 때마다 화면이 [네]를 받는다('항상 허용'은 없다) */
 const SHEET_WRITES = new Set([CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET]);
 const shortName = (name) => name.replace('mcp__shop__', '');
@@ -56,6 +56,10 @@ const systemPrompt = (shop) => `너는 패션 쇼핑몰 주인을 돕는다. 주
 - 안 맞는 숫자(물어볼품목)는 하나씩 묻고, 답을 들으면 write_record를 부른다. 묻는 글은 화면이 따로 띄우므로 부르기 전에 다시 확인받지 않는다.
 - 주인이 "비니 한 장 지인한테 팔았어"처럼 말하면 compare_stock이나 파일에서 그 품목을 찾아 write_record를 부른다. 여럿 중 어느 것인지 모르면 묻는다.
 - 재고를 새로 가져오라고 할 때만 get_stock을 부른다.
+- 판매가, 원가, 분류는 list_goods로 보고 write_goods로 적는다. 주인이 "코트 원가는 12,000원"처럼 말하면 그 상품을 list_goods에서 찾아 write_goods를 부른다. 여러 상품이면 한 번에 준다. 화면이 확인을 받으므로 부르기 전에 다시 묻지 않는다.
+- 분류가 없는 상품이 있으면 상품 이름을 보고 분류(아우터, 상의, 하의, 원피스, 잡화처럼 짧게)를 제안하고, 주인이 좋다고 하면 write_goods에 category로 준다. 이미 있는 분류 이름을 먼저 쓴다.
+- 원가표가 구글 시트에 있다고 하면 find_sheet와 read_sheet로 그 표를 읽고, list_goods의 상품과 이름으로 맞춘 뒤 write_goods에 한 번에 준다. 맞는 상품을 못 찾은 줄은 적지 않고 따로 알려 준다.
+- 수익은 판매가 × 팔린 수로 어림한 것이다. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있다고 말한다.
 - 주인이 [아니요]를 누르면 적지 않고, 무엇이 다른지 묻는다.
 - 매장 폴더 밖과 컴퓨터 명령, 인터넷은 쓸 수 없다. 부탁받으면 할 수 없다고 한 줄로 말한다.
 
@@ -76,6 +80,8 @@ function doing(name, input = {}) {
   if (name === GET_STOCK) return '카페24에서 재고를 가져오는 중';
   if (name === COMPARE) return '지난번 재고와 견주는 중';
   if (name === WRITE_RECORD) return '장부에 적는 중';
+  if (name === LIST_GOODS) return '판매가와 원가를 보는 중';
+  if (name === WRITE_GOODS) return '판매가와 원가를 적는 중';
   if (name === FIND_SHEET) return '구글 시트를 찾는 중';
   if (name === READ_SHEET) return '구글 시트를 읽는 중';
   if (name === CHANGE_SHEET) return '구글 시트에 적는 중';
@@ -94,6 +100,8 @@ function doing(name, input = {}) {
 // write_record가 받는 칸. [네]를 누른 것과 실제로 적으려는 것이 같은지 칸마다 견준다(칸의 순서는 다를 수 있다)
 const RECORD_FIELDS = ['item_code', 'kind', 'quantity', 'direction', 'memo'];
 const recordKey = (args) => JSON.stringify(RECORD_FIELDS.map((f) => args?.[f] ?? null));
+// write_goods도 같은 식으로 견준다. 상품마다 칸의 순서는 다를 수 있다
+const goodsKey = (args) => JSON.stringify(['goods', ...(Array.isArray(args?.items) ? args.items : []).map((it) => ['product', 'price', 'cost', 'category'].map((f) => it?.[f] ?? null))]);
 
 const LOGIN = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error']);
 const LIMIT = new Set(['rate_limit', 'billing_error']);
@@ -207,7 +215,7 @@ export class SessionBook {
   add(id) { if (SESSION_ID.test(id) && !this.data.ids.includes(id)) { this.data.ids.push(id); this.#save(); } }
 }
 
-/* work: { fetchStock, compareStock, planRecord, saveRecord, sheets } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply)
+/* work: { fetchStock, compareStock, planRecord, saveRecord, listGoods, planGoods, saveGoods, sheets } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply)
    book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
    firstNote: 첫 세션(앞 대화가 없을 때)의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
@@ -271,6 +279,21 @@ export class Chat {
           if (at < 0) throw new Say('주인이 확인하지 않았다.');
           approved.splice(at, 1);
           return this.work.saveRecord(args);
+        })),
+        tool('list_goods', '상품마다 판매가, 원가, 분류와 그 값이 어디서 왔는지(카페24 상품 목록 또는 주인), 최근 4주에 팔린 수를 준다. 모르는 값은 "모름"이다.', {},
+          wrap(() => this.work.listGoods()), { annotations: { readOnlyHint: true } }),
+        tool('write_goods', '상품의 판매가, 원가, 분류를 장부에 적는다. 화면이 주인에게 확인을 받는다. items는 [{product: list_goods의 상품코드나 상품 이름, price?: 판매가(원), cost?: 원가(원), category?: 분류}]. 알려 준 칸만 적고 나머지는 그대로 둔다.', {
+          items: z.array(z.object({
+            product: z.string().max(200),
+            price: z.number().int().positive().optional(),
+            cost: z.number().int().positive().optional(),
+            category: z.string().max(30).optional(),
+          })).min(1).max(200),
+        }, wrap((args) => {
+          const at = approved.indexOf(goodsKey(args));
+          if (at < 0) throw new Say('주인이 확인하지 않았다.');
+          approved.splice(at, 1);
+          return this.work.saveGoods(args);
         })),
         ...this.#sheetTools(wrap, sheetPlans),
       ],
@@ -364,7 +387,7 @@ export class Chat {
     const guard = async (input) => {
       const c = checkTool(this.shop, input.tool_name, input.tool_input);
       const out = c.deny ? { permissionDecision: 'deny', permissionDecisionReason: c.deny }
-        : { permissionDecision: c.write || input.tool_name === WRITE_RECORD || SHEET_WRITES.has(input.tool_name) ? 'ask' : 'allow', updatedInput: c.input };
+        : { permissionDecision: c.write || input.tool_name === WRITE_RECORD || input.tool_name === WRITE_GOODS || SHEET_WRITES.has(input.tool_name) ? 'ask' : 'allow', updatedInput: c.input };
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...out } };
     };
     const canUseTool = async (name, input, { signal }) => {
@@ -376,6 +399,13 @@ export class Chat {
         try { plan = this.work.planRecord(input); } catch (e) { return { behavior: 'deny', message: e instanceof Say ? e.message : '그 품목을 찾지 못했다.' }; }
         if (!(await turn.ask({ q: plan.q }, signal))) return no;
         approved.push(recordKey(input));
+        return { behavior: 'allow', updatedInput: input };
+      }
+      if (name === WRITE_GOODS) {
+        let plan;
+        try { plan = this.work.planGoods(input); } catch (e) { return { behavior: 'deny', message: e instanceof Say ? e.message : '적을 상품을 찾지 못했다.' }; }
+        if (!(await turn.ask(plan.ask, signal))) return no;
+        approved.push(goodsKey(input));
         return { behavior: 'allow', updatedInput: input };
       }
       if (SHEET_WRITES.has(name)) {

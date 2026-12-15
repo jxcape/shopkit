@@ -5,7 +5,7 @@ import path from 'node:path';
 const READ = new Set(['Read', 'Glob', 'Grep']);
 const WRITE = new Set(['Write', 'Edit']);
 export const FILE_TOOLS = [...READ, ...WRITE];
-export const SHOP_TOOLS = ['get_stock', 'compare_stock', 'write_record', 'find_sheet', 'read_sheet', 'change_sheet', 'add_rows', 'new_sheet', 'copy_sheet'].map((t) => `mcp__shop__${t}`);
+export const SHOP_TOOLS = ['get_stock', 'compare_stock', 'write_record', 'find_sheet', 'read_sheet', 'change_sheet', 'add_rows', 'new_sheet', 'copy_sheet', 'list_goods', 'write_goods'].map((t) => `mcp__shop__${t}`);
 
 const nfc = (s) => s.normalize('NFC');
 const inside = (base, p) => { const rel = path.relative(base, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
@@ -66,7 +66,7 @@ export function checkTool(shop, tool, input = {}) {
   const low = rel.toLowerCase();
   if (low.split('/').some((s) => s.startsWith('.'))) return { deny: '설정 파일은 고칠 수 없다.' };
   if (low.startsWith('받은파일/')) return { deny: '받은 파일은 고치지 않는다.' };
-  if (low.startsWith('장부/')) return { deny: '장부는 write_record 도구로만 적는다.' };
+  if (low.startsWith('장부/')) return { deny: '장부는 write_record(재고가 바뀐 까닭)와 write_goods(판매가·원가·분류) 도구로만 적는다.' };
   if (!/\.(md|txt|csv)$/.test(low)) return { deny: '글 파일(md, txt, csv)만 적을 수 있다.' };
   return { input: next, write: rel, file: real };
 }

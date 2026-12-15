@@ -67,3 +67,29 @@ test('가져오기: 쇼핑몰과 품목코드를 같이 저장하고, 쓸 수 �
   assert.deepEqual([office.state().example, office.last()], [true, null]);
   assert.match(office.state().settings.notice, /쇼핑몰을 바꿨어요/);
 });
+
+test('가져오기: 상품 목록(판매가·공급가·분류)은 재고와 따로, 바뀌었을 때만 새 파일. 못 읽으면 지난번 것을 쓴다', async (t) => {
+  const row = { itemCode: 'P1A', code: 'P1', name: '코트', option: 'M', use: '사용함', basis: '결제기준', stock: '3', safe: '0', sold: '2' };
+  const goods = [{ code: 'P1', name: '코트', price: 189000, supply: 74000, category: '아우터' }];
+  const cafe24 = { mall: 'mall', next: null, fetchStock: async () => cafe24.next };
+  const { shop } = make(t, cafe24);
+  let clock = Date.parse('2026-12-15T01:00:00Z');
+  const office = new Office({ shop, cafe24, now: () => (clock += 61000) }); // 같은 분에 여러 번 받으면 파일 이름이 겹친다
+  const files = (re) => fs.readdirSync(path.join(shop, '받은파일')).filter((n) => re.test(n.normalize('NFC'))).length;
+  cafe24.next = { mall: 'mall', rows: [row], goods };
+  await office.fetch();
+  assert.deepEqual([files(/_재고/), files(/_상품/)], [1, 1]);
+  assert.deepEqual(office.state().options.map((o) => [o.price, o.cost, o.category]), [[189000, 74000, '아우터']]);
+  // 같은 상품 목록이면 새로 두지 않는다(재고는 사람이 시킨 가져오기라 늘 둔다)
+  await office.fetch();
+  assert.deepEqual([files(/_재고/), files(/_상품/)], [2, 1]);
+  // 판매가만 바뀌었으면 상품 목록만 새로 둔다(저절로 가져오기에서 재고 숫자가 같을 때)
+  cafe24.next = { mall: 'mall', rows: [row], goods: [{ ...goods[0], price: 199000 }] };
+  await office.fetch({ keep: () => false });
+  assert.equal(files(/_상품/), 2);
+  assert.equal(office.state().options[0].price, 199000);
+  // 못 읽었으면 지난번 것을 쓴다
+  cafe24.next = { mall: 'mall', rows: [row], goods: null };
+  await office.fetch();
+  assert.deepEqual([files(/_상품/), office.state().options[0].price], [2, 199000]);
+});

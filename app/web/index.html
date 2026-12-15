@@ -29,39 +29,58 @@
 <main>
   <div id="icon-hint" class="icon-hint" role="status" hidden></div>
   <section id="steps" class="steps" aria-label="처음 할 일" aria-live="polite" hidden></section>
-  <!-- 개요 -->
+  <!-- 개요: 위에서부터 급하고 중요한 것 → 급하지 않지만 중요한 것 → 급하지만 덜 중요한 것. 규칙은 docs/overview.md -->
   <section id="view-overview" class="view" role="tabpanel">
     <div id="notice" class="notice" hidden></div>
     <div id="broken" class="broken" hidden></div>
-    <section id="asks" class="card asks" hidden></section>
-    <div id="tiles" class="tiles"></div>
-    <p id="start-line" class="hint start-line" hidden></p>
 
-    <section class="card">
+    <!-- A. 알림 -->
+    <section class="card alerts" id="alerts-card" aria-labelledby="alerts-title">
+      <div class="card-top"><h2 id="alerts-title">알림</h2><p class="card-note" id="alerts-note"></p></div>
+      <ul id="alerts" class="alert-list"></ul>
+    </section>
+    <div id="tiles" class="tiles mini"></div>
+
+    <!-- B. 수익 변화 -->
+    <section class="card" id="profit-card">
+      <div class="card-top">
+        <div><h2>수익 변화</h2><p class="card-note" id="profit-note"></p></div>
+        <span class="tag" id="profit-tag">판매가 기준 어림</span>
+      </div>
+      <div id="profit-head" class="profit-head"></div>
+      <div id="profit-chart" class="chart-wrap"></div>
+      <div id="profit-legend" class="legend"></div>
+      <p id="profit-foot" class="hint profit-foot"></p>
+    </section>
+
+    <!-- C. 판매 흐름 -->
+    <section class="card" id="flow-card">
       <div class="card-top">
         <div><h2>판매 흐름</h2><p class="card-note" id="chart-period"></p></div>
         <div id="chart-controls" class="controls"></div>
       </div>
+      <p id="start-line" class="hint start-line" hidden></p>
       <div id="big-chart" class="chart-wrap"></div>
-      <div id="big-legend" class="legend"></div>
+      <div id="big-legend" class="legend lines"></div>
       <details class="twin"><summary>표로 보기</summary><div id="big-table" class="table-wrap"></div></details>
     </section>
 
-    <section class="card">
-      <div class="card-top"><h2>소진율</h2><p class="card-note">만든 것 가운데 팔린 비율이에요. 지인 판매도 넣었어요</p></div>
-      <div id="burn-legend" class="legend lg-top"></div>
-      <p class="tap-hint">막대를 누르면 장수가 나와요</p>
-      <div id="burn" class="rows"></div>
-    </section>
-
-    <section class="card">
+    <!-- D. 품목별 추이. 줄을 누르면 그 줄 아래에 '만든 것과 판매 추이'가 열린다 -->
+    <section class="card" id="trend-card">
       <div class="card-top">
-        <div><h2>만든 것과 판매 추이</h2><p class="card-note" id="item-note"></p></div>
-        <div id="item-controls" class="controls"></div>
+        <div><h2>품목별 추이</h2><p class="card-note" id="trend-note">최근 7일씩 팔린 수로 빨라지는지 느려지는지 봐요. 줄을 누르면 큰 그래프가 열려요</p></div>
       </div>
-      <div id="item-chart" class="chart-wrap"></div>
-      <div id="item-legend" class="legend"></div>
-      <p id="item-trend" class="trend"></p>
+      <div id="trend-filter" class="chips trend-filter"></div>
+      <div id="trend-list" class="trend-list"></div>
+      <section id="item-card" class="item-card" hidden>
+        <div class="card-top">
+          <div><h3 id="item-title">만든 것과 판매 추이</h3><p class="card-note" id="item-note"></p></div>
+          <div id="item-controls" class="controls"></div>
+        </div>
+        <div id="item-chart" class="chart-wrap"></div>
+        <div id="item-legend" class="legend"></div>
+        <p id="item-trend" class="trend"></p>
+      </section>
     </section>
   </section>
 
@@ -69,6 +88,12 @@
   <section id="view-stock" class="view" role="tabpanel" hidden>
     <div id="stock-toolbar" class="toolbar"></div>
     <div id="stock-body"></div>
+    <section class="card" id="burn-card">
+      <div class="card-top"><h2>소진율</h2><p class="card-note">만든 것 가운데 팔린 비율이에요. 지인 판매도 넣었어요</p></div>
+      <div id="burn-legend" class="legend lg-top"></div>
+      <p class="tap-hint">막대를 누르면 장수가 나와요</p>
+      <div id="burn" class="rows"></div>
+    </section>
     <details class="hint"><summary>숫자 읽는 법</summary>
       <p><b>소진율</b>은 만든 것 가운데 팔린 비율이에요. <b>주평균 판매</b>는 최근 4주 동안 한 주에 팔린 수예요. 모인 자료가 4주보다 짧으면 있는 만큼으로 세요. <b>소진 예상</b>은 이 속도로 팔면 몇 주 뒤에 다 팔리는지예요.</p>
       <p><b>품절 임박</b>은 리오더가 오기 전에 다 팔릴 품목, <b>판매 부진</b>은 최근 4주에 안 팔렸거나 다 팔리는 데 12주가 넘게 걸릴 품목이에요.</p>
@@ -128,6 +153,8 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="off" class="off" role="alert" hidden><div><p id="off-text"></p></div></div>
 <script src="ledger.js"></script>
+<script src="insight.js"></script>
+<script src="overview.js"></script>
 <script src="app.js"></script>
 <script src="chat.js"></script>
 <script src="google.js"></script>

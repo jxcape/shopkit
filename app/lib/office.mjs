@@ -1,15 +1,16 @@
 // 화면과 채팅이 함께 쓰는 가게 일: 재고 가져오기, 견주기, 장부 적기, 화면 자료 만들기.
 import path from 'node:path';
 import '../web/ledger.js';
-import { addCount, addRecord, KINDS, readBook, readCounts, removeRecord } from './book.mjs';
+import { addCount, addGoods, addRecord, KINDS, readBook, readCounts, readGoodsBook, removeRecord } from './book.mjs';
 import { build, labelOf, pastDays, soldSince } from './dashboard.mjs';
 import { localDate, localHms, readJson, writeFileSafe } from './env.mjs';
 import { example } from './example.mjs';
+import { planGoods, productsOf, readGoods } from './goods.mjs';
 import { Say } from './http.mjs';
 import { clock, ro } from './korean.mjs';
-import { readSnapshots, sameAsLast, saveStock, shopInfo, signature } from './shop.mjs';
+import { readSnapshots, sameAsLast, saveGoods, saveStock, shopInfo, signature } from './shop.mjs';
 import { clean, toInt } from './stockfile.mjs';
-import { toStockCells } from './stockpage.mjs';
+import { toGoodsCells, toStockCells } from './stockpage.mjs';
 
 const DAY = 86400000;
 const { Ledger } = globalThis;
@@ -43,9 +44,10 @@ export class Office {
     if (this.#made.key === key) return this.#made.out;
     const { mall, snapshots, others, uncounted } = this.#files();
     const book = readBook(this.shop, mall), counts = readCounts(this.shop, mall);
-    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop) });
-    const note = { uncounted, skipped: book.skipped + counts.skipped };
-    const out = { st: st && { ...st, ...note }, mall, snapshots, others, note };
+    const goods = mall ? readGoods(this.shop, mall) : new Map();
+    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods });
+    const note = { uncounted, skipped: book.skipped + counts.skipped + (mall ? readGoodsBook(this.shop, mall).skipped : 0) };
+    const out = { st: st && { ...st, ...note }, mall, snapshots, others, note, goods };
     this.#made = { key, out };
     return out;
   }
@@ -73,11 +75,14 @@ export class Office {
 
   /* 카페24에서 재고를 가져와 받은파일에 둔다. { n: 품목 수, file: 새로 만든 파일 이름 }.
      quiet: 창을 띄우지 않고 읽는다(저절로 가져오기). keep()이 거짓이고 숫자가 가장 최근 파일과 똑같으면 새 파일을 만들지 않고
-     확인한 때만 적는다(file: null). 사람이 시킨 가져오기는 지금처럼 늘 저장한다. 받은파일의 파일은 지우거나 덮어쓰지 않는다 */
+     확인한 때만 적는다(file: null). 사람이 시킨 가져오기는 지금처럼 늘 저장한다. 받은파일의 파일은 지우거나 덮어쓰지 않는다.
+     상품 목록(판매가·공급가·분류)은 재고와 따로 둔다. 읽혔고 가장 최근 상품 목록과 다를 때만 새 파일을 만든다.
+     그래서 판매가만 바뀐 날에는 상품 목록 파일만 늘고, 재고 파일은 숫자가 같으면 늘지 않는다 */
   async fetch({ quiet = false, keep = () => true } = {}) {
-    const { mall, rows } = await this.cafe24.fetchStock({ quiet });
+    const { mall, rows, goods } = await this.cafe24.fetchStock({ quiet });
     if (!rows.length) throw new Say('카페24에 등록된 품목이 없어요.');
     if (!rows.some((r) => r.use === '사용함')) throw new Say('재고관리를 쓰는 품목이 하나도 없어서 저장하지 않았어요. 카페24에서 상품의 재고관리를 "사용함"으로 바꿔 주세요.');
+    this.#saveGoods(mall, goods);
     const cells = rows.map((r) => toStockCells(r, mall));
     const same = !keep() && sameAsLast(this.shop, cells);
     if (same && this.checkFile) {
@@ -91,6 +96,12 @@ export class Office {
     return { n: rows.length, file };
   }
   async fetchStock() { return (await this.fetch()).n; }
+  /* 못 읽었으면(null) 지난번 것을 그대로 쓴다. 저장하지 못해도 재고 가져오기는 그대로 끝낸다 */
+  #saveGoods(mall, goods) {
+    if (!goods?.length) return;
+    const cells = goods.map((g) => toGoodsCells(g, mall));
+    try { if (!sameAsLast(this.shop, cells, '상품')) saveGoods(this.shop, cells, new Date(this.now())); } catch (e) { console.error('상품 목록 저장:', e?.message ?? e); }
+  }
 
   /* 채팅 도구가 쓰는 글. get: 가져오는 일(저절로 가져오는 중이면 그 일에 얹는다) */
   async fetchStockForChat(get = () => this.fetchStock()) { const n = await get(); return `${clock(Date.now())}에 품목 ${n}개를 새로 가져왔다. 견준 결과는 compare_stock으로 본다.`; }
@@ -120,6 +131,42 @@ export class Office {
       ...(st.settings.reorder_weeks ? { 리오더볼품목: computed.options.filter((o) => o.alert_kind === 'reorder').sort((a, b) => a.weeks_left - b.weeks_left).slice(0, 15).map((o) => ({ 품목: labelOf(o), 남은재고: o.left, 주평균판매: Math.round(o.rate4 * 10) / 10, 며칠뒤소진: Math.round(o.weeks_left * 7) })) } : {}),
       ...(st.unread ? { 읽지못한품목수: st.unread } : {}),
     };
+  }
+
+  /* 채팅의 list_goods: 상품마다 판매가·원가·분류와 어디서 왔는지, 최근 4주에 팔린 수 */
+  goodsForChat() {
+    const { st, goods } = this.#build();
+    if (!st) return '아직 가져온 재고가 없다. 화면에는 예시 숫자가 보이고 있다. 주인에게 위의 [재고 가져오기]를 눌러 달라고 한다.';
+    const from = (g, k) => ({ cafe24: '카페24', owner: '주인' }[g?.from?.[k]] ?? '');
+    const sold = new Map();
+    const since = Date.parse(st.last.date) - 28 * DAY;
+    for (const r of st.records) {
+      if (r.src !== 'cafe24' || Date.parse(r.date) <= since || (r.type !== '판매' && r.type !== '환불')) continue;
+      const p = st.options.find((o) => o.code === r.code)?.product;
+      sold.set(p, (sold.get(p) ?? 0) + (r.type === '판매' ? r.qty : -r.qty));
+    }
+    const list = productsOf(st).map((p) => ({
+      상품: p.name, 상품코드: p.code,
+      판매가: p.price ?? '모름', ...(p.price != null ? { 판매가출처: from(goods.get(p.code), 'price') } : {}),
+      원가: p.cost ?? '모름', ...(p.cost != null ? { 원가출처: from(goods.get(p.code), 'cost') } : {}),
+      분류: p.category || '없음', 최근4주팔린수: sold.get(p.code) ?? 0,
+    }));
+    return {
+      상품수: list.length, 판매가모름: list.filter((x) => x.판매가 === '모름').length, 원가모름: list.filter((x) => x.원가 === '모름').length, 분류없음: list.filter((x) => x.분류 === '없음').length,
+      상품: list.slice(0, 200),
+      ...(list.length > 200 ? { 알림: `상품이 ${list.length}개라 앞의 200개만 보였다.` } : {}),
+    };
+  }
+  /* 채팅의 write_goods: [네]를 받을 글 */
+  planGoods({ items }) {
+    const { st, mall, goods } = this.#real();
+    return planGoods(productsOf(st), goods, items, { mall, date: localDate() });
+  }
+  saveGoods(args) {
+    const p = this.planGoods(args);
+    addGoods(this.shop, p.rows);
+    this.onChange();
+    return p.done;
   }
 
   /* 지금 있는 품목 하나와 그 쇼핑몰 */

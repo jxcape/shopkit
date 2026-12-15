@@ -7,9 +7,39 @@ import { localDate, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
 import { findName, inShop } from './shop.mjs';
 
-// 품목은 몰아이디와 품목코드로 알아본다. 상품명과 품목명은 사람이 읽으라고 같이 적는다
-export const BOOK = { name: '기록', columns: ['날짜', '상품코드', '상품명', '품목명', '종류', '수량', '메모', '품목코드', '몰아이디'] };
-export const COUNT = { name: '실재고', columns: ['날짜', '상품코드', '상품명', '품목명', '수량', '품목코드', '몰아이디'] };
+/* 엑셀이 날짜를 2026/3/2처럼 바꿔 놓아도 읽는다. 못 읽으면 null */
+function readDate(text) {
+  const d = /^(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})/.exec(text);
+  return d ? `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}` : null;
+}
+/* 금액 칸: '12,000', '12,000원'. 비었으면 null, 숫자가 아니면 NaN */
+export function readWon(text) {
+  const t = clean(text ?? '').replace(/원$/, '').trim();
+  if (!t) return null;
+  const n = toInt(t);
+  return n === null || n < 0 ? NaN : n;
+}
+
+// 품목은 몰아이디와 품목코드로 알아본다. 상품명과 품목명은 사람이 읽으라고 같이 적는다.
+// keep(row): 셈에 넣을 수 있게 고친 줄, 어느 품목인지 알 수 없으면 null
+const dated = (row) => {
+  row.수량 = toInt(row.수량);
+  row.날짜 = readDate(row.날짜);
+  return row.날짜 && row.수량 !== null && row.품목코드 && row.몰아이디 ? row : null;
+};
+export const BOOK = { name: '기록', columns: ['날짜', '상품코드', '상품명', '품목명', '종류', '수량', '메모', '품목코드', '몰아이디'], keep: dated };
+export const COUNT = { name: '실재고', columns: ['날짜', '상품코드', '상품명', '품목명', '수량', '품목코드', '몰아이디'], keep: dated };
+/* 상품마다 판매가·원가·분류. 주인이 채팅으로 알려 준 것을 적는다. 줄마다 알려 준 칸만 차 있고, 같은 상품은 뒤에 적은 것이 이긴다 */
+export const GOODS = {
+  name: '상품정보', columns: ['날짜', '상품코드', '상품명', '판매가', '원가', '분류', '몰아이디'],
+  keep(row) {
+    row.날짜 = readDate(row.날짜) ?? '';
+    for (const k of ['판매가', '원가']) row[k] = readWon(row[k]);
+    if (Number.isNaN(row.판매가)) row.판매가 = null; // 엑셀에서 손으로 잘못 적은 칸은 모르는 것으로 둔다
+    if (Number.isNaN(row.원가)) row.원가 = null;
+    return row.상품코드 && row.몰아이디 ? row : null;
+  },
+};
 const CODES = ['품목코드', '몰아이디'];
 /* 종류마다 재고를 늘리는지(+1) 줄이는지(-1). 0은 그때그때 다르다 */
 export const KINDS = { 리오더: 1, 반품: 1, '지인 판매': -1, 씨딩: -1, 불량: -1, '반품(판매 불가)': -1, 기타: 0, 모름: 0 };
@@ -36,12 +66,7 @@ function readTable(shop, kind) {
   for (const { cells } of lines.slice(1)) {
     const row = { cells };
     for (const c of kind.columns) row[c] = header.includes(c) ? clean(cells[header.indexOf(c)] ?? '') : '';
-    row.수량 = toInt(row.수량);
-    // 엑셀이 날짜를 2026/3/2처럼 바꿔 놓아도 읽는다
-    const d = /^(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})/.exec(row.날짜);
-    if (!d || row.수량 === null || !row.품목코드 || !row.몰아이디) { skipped++; continue; }
-    row.날짜 = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`;
-    rows.push(row);
+    if (kind.keep(row)) rows.push(row); else skipped++;
   }
   return { file, text, rows, skipped };
 }
@@ -49,6 +74,7 @@ function readTable(shop, kind) {
 const ofMall = (shop, kind, mall) => { const t = readTable(shop, kind); return { rows: t.rows.filter((r) => r.몰아이디 === mall), skipped: t.skipped }; };
 export const readBook = (shop, mall) => ofMall(shop, BOOK, mall);
 export const readCounts = (shop, mall) => ofMall(shop, COUNT, mall);
+export const readGoodsBook = (shop, mall) => ofMall(shop, GOODS, mall);
 
 /* 지금 판을 지난판에 복사하고, 복사본이 생긴 것을 본 뒤에 돌아온다 */
 export function backup(shop, file, name, ext = '.csv') {
@@ -79,8 +105,8 @@ function rewrite(shop, kind, change) {
   } catch (e) { throw busy(e, kind.name); }
 }
 
-/* row의 칸을 지금 파일의 칸 순서에 맞춰 끝에 붙인다 */
-function append(shop, kind, row) {
+/* 줄들의 칸을 지금 파일의 칸 순서에 맞춰 끝에 붙인다 */
+function append(shop, kind, ...rows) {
   rewrite(shop, kind, (text) => {
     let header = parseCsv(text)[0].cells.map((c) => clean(c));
     const lacks = kind.columns.filter((c) => !header.includes(c));
@@ -89,7 +115,7 @@ function append(shop, kind, row) {
       text = parseCsv(text).filter(({ cells }) => cells.some((c) => c.trim())).map(({ cells }, i) => csvLine(i ? header.map((_, k) => cells[k] ?? '').concat(lacks.map(() => '')) : [...header, ...lacks])).join('');
       header = [...header, ...lacks];
     } else if (lacks.length) throw new Say(`${kind.name} 파일의 맨 윗줄이 바뀌어서 적지 못했어요. 채팅에 "장부 봐 줘"라고 해 주세요.`, 409);
-    return text + csvLine(header.map((c) => row[c] ?? ''));
+    return text + rows.map((row) => csvLine(header.map((c) => row[c] ?? ''))).join('');
   });
 }
 
@@ -109,6 +135,12 @@ export function addCount(shop, { date, mall, item, code, name, option, qty }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new Say('날짜를 다시 골라 주세요.');
   if (!Number.isInteger(qty) || qty < 0 || qty > 1e6) throw new Say('센 수는 0 이상의 숫자로 적어 주세요.');
   append(shop, COUNT, { 날짜: date, 상품코드: code, 상품명: name, 품목명: option, 수량: String(qty), 품목코드: item, 몰아이디: mall });
+}
+
+/* 상품정보에 줄들을 적는다. rows: [{date, mall, code, name, price?, cost?, category?}]. 알려 주지 않은 칸은 비워 둔다 */
+export function addGoods(shop, rows) {
+  if (!rows.length) throw new Say('적을 것이 없어요.');
+  append(shop, GOODS, ...rows.map((r) => ({ 날짜: r.date, 상품코드: r.code, 상품명: plain(r.name), 판매가: r.price ?? '', 원가: r.cost ?? '', 분류: plain(r.category ?? '').slice(0, 30), 몰아이디: r.mall })));
 }
 
 /* 똑같은 줄 하나를 지운다(맨 뒤엣것). 지운 줄을 돌려준다 */
