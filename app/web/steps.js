@@ -1,7 +1,7 @@
 /* 처음 준비: ① Claude 연결 ② 카페24 로그인 ③ 재고. 가운데 팝업 하나로, 끝나면 저절로 다음으로 넘어간다.
    - 이 PC에서 처음 준비를 끝낸 적이 없으면(st.onboarded) 팝업은 닫을 수 없고, 뒤의 대시보드는 보이지도 눌리지도 않는다.
    - 끝낸 뒤에 연결이 풀리면 같은 모양의 팝업으로 알리되 [나중에 하기]로 닫을 수 있다. 닫으면 맨 위 띠로 남는다.
-   - 켜 둔 동안 저절로 가져오다가 카페24 로그인이 풀린 것을 알면 팝업도 띠도 띄우지 않는다(quiet). 위쪽 줄에만 보이고, 대시보드를 다시 열 때 팝업으로 한 번 알린다.
+   - 켜 둔 동안 저절로 가져오다가(하루 한 번 작업이 맡긴 것도) 카페24 로그인이 풀린 것을 알면 팝업도 띠도 띄우지 않는다(quiet). 위쪽 줄에만 보이고, 대시보드를 다시 열 때 팝업으로 한 번 알린다.
    - 단계가 실패하면 무슨 일인지 한 문장과 [다시 하기]. 같은 단계에서 두 번 넘게 실패해야 '예시 숫자로 먼저 둘러보기'가 보인다.
    - ④ 구글 연결(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다(google.js).
    곁길(평소 크롬 탭으로 읽기)은 처음 준비에 넣지 않고, 다 끝난 뒤 위쪽 줄에서 고른다(status.js) */
@@ -91,8 +91,8 @@ const Steps = (() => {
     }
     if (n !== step) { fail = n === fail?.step ? fail : null; step = n; }
     // 열어 둔 동안 저절로 가져오다가 로그인이 풀린 것을 알았다. 열 때 알았으면(open) 여느 때처럼 팝업으로 한 번 알린다
-    const a = st.auto ?? {};
-    if (cafeWas === 'in' && st.cafe24 === 'out' && st.onboarded && (a.running === 'every' || a.lost === 'every')) quiet = true;
+    const a = st.auto ?? {}, later = (why) => Boolean(why) && why !== 'open';
+    if (cafeWas === 'in' && st.cafe24 === 'out' && st.onboarded && (later(a.running) || later(a.lost))) quiet = true;
     if (st.cafe24 !== 'out') quiet = false;
     cafeWas = st.cafe24;
     if (st.chrome?.use && chromeWas && chromeWas !== 'ready' && st.chrome.state === 'ready') toast('크롬과 연결했어요.');

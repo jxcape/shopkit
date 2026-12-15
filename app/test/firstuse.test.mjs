@@ -217,3 +217,22 @@ test('켜 둔 동안 저절로 가져오다 로그인이 풀린 것을 알면 �
   assert.ok(await shown('#first-use'));
   assert.deepEqual(errors, []);
 });
+
+test('하루 한 번: 스위치 설명에 PC가 켜져 있으면 열지 않아도 가져온다고 적고, 작업을 두지 못한 PC는 "켜 둔 동안만 가져와요"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+  const { page, set, text, shown, errors } = await open(t);
+  const sw = page.getByRole('switch', { name: '저절로' });
+  await set({ ...READY, daily: 'on' });
+  assert.match(await sw.getAttribute('title'), /PC가 켜져 있으면 대시보드를 열지 않아도 하루 한 번 가져와요/);
+  assert.doesNotMatch(await text('#status'), /켜 둔 동안만/);
+  await set({ ...READY, daily: 'off' });
+  assert.match(await text('#status'), /켜 둔 동안만 가져와요/);
+  assert.doesNotMatch(await sw.getAttribute('title'), /하루 한 번/);
+  await set({ ...READY, daily: null }); // 윈도우가 아니거나 아직 모른다
+  assert.doesNotMatch(await text('#status'), /켜 둔 동안만/);
+  // 열어 둔 동안 하루 한 번 작업이 맡긴 가져오기에서 로그인이 풀린 것을 알았으면 팝업 없이 위쪽에만
+  await set({ ...READY, daily: 'on' });
+  await set({ ...READY, daily: 'on', cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'daily' } });
+  assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
+  assert.match(await text('#status'), /로그인이 풀려 쉬는 중/);
+  assert.deepEqual(errors, []);
+});
