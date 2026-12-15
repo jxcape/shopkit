@@ -17,7 +17,7 @@
 | `%USERPROFILE%\shopkit` | 프로그램. 지우고 다시 깔아도 된다. AppData에 두면 Claude 앱 안에서 깔 때 앱 전용 폴더로 숨어서 여기에 둔다 |
 | `%USERPROFILE%\shopkit\node\node.exe` | 같이 넣어 둔 Node. PC에 따로 설치하지 않는다 |
 | `%USERPROFILE%\shopkit\app` | 서버와 화면 |
-| `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리(`browser-chrome`처럼 브라우저마다 따로, 엣지는 `browser`), 채팅이 다룬 구글 시트의 이름과 id(`sheets.json`. 시트 내용은 두지 않는다) |
+| `%USERPROFILE%\shopkit\data` | 실행 상태, 기록, 카페24용 브라우저 자리(`browser-chrome`처럼 브라우저마다 따로, 엣지는 `browser`), 채팅이 다룬 구글 시트의 이름과 id(`sheets.json`. 시트 내용은 두지 않는다), 처음 준비를 끝냈는지(`onboard.json`), 대시보드가 연 대화 세션(`chat-sessions.json`. 매장 폴더에서 사람이 따로 연 Claude Code 세션은 대화에 넣지 않는다), 설치한 Claude가 남긴 쪽지(`install-note.md`. 없어도 된다) |
 | `%USERPROFILE%\매장` | 가게 자료. 프로그램이 지우거나 덮어쓰지 않는다 |
 
 개발할 때는 환경 변수 `SHOPKIT_HOME`(프로그램 자리)과 `SHOP_DIR`(가게 자료 자리)로 바꾼다. 시험은 `SHOPKIT_PORT=0`으로 늘 쓰는 자리(47811) 대신 빈 자리를 쓴다.

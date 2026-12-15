@@ -39,7 +39,7 @@ export class Office {
     if (!b.st) throw new Say('아직 가져온 재고가 없어요. 먼저 [재고 가져오기]를 눌러 주세요.', 409);
     return b;
   }
-  last() { const s = this.#files().snapshots.at(-1); return s ? { date: s.date, at: s.mtime, items: s.rows?.length ?? null } : null; }
+  last() { const s = this.#files().snapshots.at(-1); return s ? { date: s.date, at: s.mtime, items: s.rows?.size ?? s.rows?.length ?? null } : null; }
   /* 가장 최근에 가져온 재고를 표로(새 구글 시트를 만들 때). 없으면 null */
   stockTable() {
     const s = this.#files().snapshots.at(-1);

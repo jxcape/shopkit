@@ -1,19 +1,21 @@
-/* 처음 쓸 때의 단계: ① Claude 연결 ② 카페24 로그인 ③ 재고. 끝나면 저절로 다음으로 넘어간다.
-   아직 재고를 한 번도 가져오지 않았으면 가운데 팝업으로 이끌고, [나중에 하기]로 닫으면 맨 위 띠로 남는다.
-   가져온 적이 있는데 연결이 풀린 때는 팝업 없이 띠로만 알린다.
-   기본 길은 따로 열리는 창에서 한 번 로그인하고, 그 뒤 가져올 때는 아무것도 띄우지 않는다.
-   평소 크롬 탭으로 읽는 길은 고른 사람만 쓴다. 고르면 ②에서 크롬 확장을 붙인다.
-   ④ 구글 연결(골라서)은 팝업에서 재고까지 끝낸 사람에게만 이어서 보인다. [나중에 하기]로 넘길 수 있고, 띠로는 알리지 않는다.
-   구글 시트는 채팅이 다루고, 연결은 Claude의 연결 설정에서 한다(google.js) */
+/* 처음 준비: ① Claude 연결 ② 카페24 로그인 ③ 재고. 가운데 팝업 하나로, 끝나면 저절로 다음으로 넘어간다.
+   - 이 PC에서 처음 준비를 끝낸 적이 없으면(st.onboarded) 팝업은 닫을 수 없고, 뒤의 대시보드는 보이지도 눌리지도 않는다.
+   - 끝낸 뒤에 연결이 풀리면 같은 모양의 팝업으로 알리되 [나중에 하기]로 닫을 수 있다. 닫으면 맨 위 띠로 남는다.
+   - 단계가 실패하면 무슨 일인지 한 문장과 [다시 하기]. 같은 단계에서 두 번 넘게 실패해야 '예시 숫자로 먼저 둘러보기'가 보인다.
+   - ④ 구글 연결(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다(google.js).
+   곁길(평소 크롬 탭으로 읽기)은 처음 준비에 넣지 않고, 다 끝난 뒤 위쪽 줄에서 고른다(status.js) */
 'use strict';
 const Steps = (() => {
-  const NAMES = ['Claude 연결', '카페24 로그인', '재고', '구글 연결(골라서)'];
+  const NAMES = ['Claude 연결', '카페24 로그인', '재고'];
   /* 넷째 단계(구글 연결)가 남았나. Google Sheets만 이어져도 쓸 수 있으니 끝난 것으로 본다 */
   const sheetsLeft = (st) => Boolean(st.sheets) && st.sheets.later !== true && !['ready', 'partial'].includes(st.sheets.state);
   async function sheetsLater() { try { setStatus(await api('POST', '/api/sheets/later', { on: true })); } catch (e) { toast(e.message, true); } }
-  let poll = null, closed = false, popupOn = false, chromeWas = null;
+  let poll = null, closed = false, browse = false, popupOn = false, guiding = false, chromeWas = null;
+  let fail = null; // { step, text, count }: 지금 단계에서 실패한 것
+  let step = 0;
   const stop = () => { clearInterval(poll); poll = null; };
   const small = (text, fn) => el('button', { type: 'button', class: 'steps-skip', onclick: fn }, text);
+  const note = (text) => el('p', { class: 'first-use-note' }, text);
 
   /* 지금 할 단계(1~3), 다 했으면 0 */
   function stepOf(st) {
@@ -32,79 +34,92 @@ const Steps = (() => {
       if (r.browser === 'edge') toast('엣지에서는 위쪽의 [다른 스토어의 확장 허용]을 먼저 눌러 주세요.', false, undefined, 8000);
     } catch (e) { toast(e.message, true); }
   }
+  const ACTION = { 1: () => act('/api/claude/login'), 2: () => act('/api/cafe24/connect'), 3: () => act('/api/stock/fetch') };
 
-  /* 지금 단계의 한 줄, 큰 단추, 작은 글 */
+  /* 지금 단계의 한 문장, 큰 단추 하나, 작은 글 한 줄 */
   function now(n, st) {
     const c = st.chrome ?? {};
-    if (n === 4) {
-      const s = st.sheets;
-      if (s.state === 'unknown') return { text: '구글이 이어져 있는지 보는 중이에요.' };
-      return {
-        text: `${s.state === 'off' ? '구글 연결을 확인하지 못했어요.' : '구글은 아직 이어져 있지 않아요.'} 이으면 채팅으로 구글 시트를 찾고, 읽고, 고칠 수 있어요. 단추를 누르면 Claude의 연결 설정이 열려요. Google Sheets는 꼭 켜고, Google Drive는 이름으로 찾기와 새 시트 만들기에 써요. 켜면 저절로 넘어가요.`,
-        main: stBtn('Claude 연결 설정 열기', () => Google.connect(), 'on'),
-      };
-    }
+    if (n === 4) return { text: '구글 시트도 쓸까요?', main: stBtn('구글 연결', () => Google.connect(), 'on'), more: small('나중에 하기', sheetsLater), note: '채팅으로 시트를 찾고 고칠 수 있어요.' };
     if (n === 1) {
-      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 저절로 다음으로 넘어가요.' };
-      return {
-        text: 'Claude에 연결해요. Claude 앱의 로그인은 앱 안에서만 쓰여서 대시보드는 브라우저에서 한 번 더 이어야 해요. 브라우저에 Claude 로그인이 돼 있으면 [승인]만 누르면 돼요.',
-        main: stBtn('Claude 연결', () => act('/api/claude/login'), 'on'),
-      };
+      if (st.claude === 'checking' || st.claude === 'unknown') return { text: 'Claude 연결을 확인하는 중이에요.' };
+      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 저절로 넘어가요.' };
+      if (st.claude === 'missing') return { text: 'Claude 프로그램을 찾지 못했어요.', main: stBtn('다시 찾기', () => act('/api/claude/check'), 'on'), note: '안 되면 설치를 다시 해 주세요.' };
+      return { text: 'Claude에 연결해 주세요.', main: stBtn('Claude 연결', ACTION[1], 'on'), note: 'Claude 앱과 따로 한 번 이어요. 브라우저에서 [승인]만 누르면 돼요.' };
     }
     if (n === 2 && c.use && c.state !== 'ready') {
-      const back = small('기본 창으로 하기', () => choose(false));
-      if (c.state === 'unknown') return { text: '평소 크롬에 Claude 확장이 있는지 보는 중이에요.', more: back };
-      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요. 대시보드와 같은 Claude 계정이에요. 로그인하면 저절로 넘어가요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), more: back };
-      return { text: '평소 크롬에 Claude 확장을 추가해요. 열린 쪽에서 [Chrome에 추가]를 누르면 로그인 화면이 이어서 떠요.', main: stBtn('크롬 확장 열기', store, 'on'), more: back };
-    }
-    if (n === 2 && c.use) {
-      return { text: '평소 크롬의 새 탭으로 카페24를 열어요. 로그인돼 있으면 바로 연결되고, 재고까지 저절로 가져와요.', main: stBtn('카페24 연결', () => act('/api/cafe24/connect'), 'on'), more: small('기본 창으로 하기', () => choose(false)) };
+      if (c.state === 'unknown') return { text: '평소 크롬의 Claude 확장을 확인하는 중이에요.' };
+      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 저절로 넘어가요.' };
+      return { text: '평소 크롬에 Claude 확장을 추가해 주세요.', main: stBtn('크롬 확장 열기', store, 'on'), note: '[Chrome에 추가]를 누르면 로그인 화면이 이어서 떠요.' };
     }
     if (n === 2) {
-      const text = c.had ? '이제부터는 재고를 가져올 때 창이 뜨지 않아요. 그래서 이번 한 번만 새로 열리는 창에서 카페24에 로그인해 주세요. [로그인 다 했어요]를 누르면 재고까지 저절로 가져와요.'
-        : st.cafe24 === 'out' ? '카페24 로그인이 풀렸어요. 새로 열리는 창에서 다시 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.'
-        : '카페24에 로그인해요. 창이 하나 열리면 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요. 재고까지 저절로 가져오고, 그 뒤로는 가져올 때 아무것도 뜨지 않아요.';
-      return { text, main: stBtn('카페24 로그인', () => act('/api/cafe24/connect'), 'on'), more: small('평소 크롬 탭으로 하기', () => choose(true)) };
+      return {
+        text: st.cafe24 === 'out' ? '카페24 로그인이 풀렸어요. 다시 로그인해 주세요.' : '카페24에 로그인해 주세요.',
+        main: stBtn('카페24 로그인', ACTION[2], 'on'),
+        note: c.had ? '이제 가져올 때 창이 안 떠요. 이번 한 번만 로그인해요.' : '창이 하나 열려요. 로그인하고 [로그인 다 했어요]를 누르면 돼요.',
+      };
     }
-    return { text: '카페24에서 재고를 가져와요.', main: stBtn('재고 가져오기', () => act('/api/stock/fetch'), 'on') };
+    return { text: '카페24에서 재고를 가져와요.', main: stBtn('재고 가져오기', ACTION[3], 'on') };
   }
 
-  const row = (n) => el('ol', { class: 'steps-row' }, NAMES.map((name, i) => el('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'now' : '', 'aria-current': i + 1 === n ? 'step' : null }, el('b', null, i + 1 < n ? '✓' : String(i + 1)), name)));
+  const row = (n) => el('ol', { class: 'steps-row' }, [...NAMES, ...(n === 4 ? ['구글(골라서)'] : [])].map((name, i) => el('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'now' : '', 'aria-current': i + 1 === n ? 'step' : null }, el('b', null, i + 1 < n ? '✓' : String(i + 1)), name)));
+
+  /* 팝업이 막는 동안 뒤의 것은 눌리지도 읽히지도 않게 한다 */
+  function block(on) {
+    document.body.classList.toggle('first-use-block', on);
+    for (const n of document.body.children) if (!['first-use', 'toast', 'off'].includes(n.id) && n.tagName !== 'SCRIPT') n.inert = on;
+  }
+
+  /* 단계가 실패했다(서버의 알림이나 로그인이 끝나지 않음). 팝업이 떠 있으면 팝업 안에 보이고 true. redraw가 거짓이면 그리는 것은 부른 쪽이 한다 */
+  function failed(text, redraw = true) {
+    if (!popupOn || !step || step > 3) return false;
+    fail = fail?.step === step ? { step, text, count: fail.count + 1 } : { step, text, count: 1 };
+    if (redraw) setStatus(STATUS_NOW);
+    return true;
+  }
 
   /* job: 위쪽 안내 줄에 보일 것(글과 단추). 팝업이 떠 있으면 팝업 안에 보이고 true를 돌려준다. 그때 위쪽 줄은 숨긴다 */
   function show(st, job = null) {
     let n = stepOf(st);
-    const first = !st.last;
-    if (n === 0 && popupOn && sheetsLeft(st)) n = 4; // 재고까지 끝낸 팝업은 구글 시트로 이어 간다. 이미 끝난 사람에게 새로 띄우지는 않는다
+    const must = !st.onboarded;
+    // 재고까지 끝낸 그 자리에서는 구글 연결을 묻는다. 이미 끝난 사람에게 새로 띄우지는 않는다
+    if (n === 0 && guiding && sheetsLeft(st)) n = 4;
     if (n === 4 && st.sheets.state === 'unknown') Google.check();
-    if (popupOn && n === 0) {
+    if (guiding && n === 0) {
       const items = st.last?.items;
-      setTimeout(() => toast(`처음 준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}${['ready', 'partial'].includes(st.sheets?.state) ? ' 구글 시트는 채팅에 "재고 시트 열어 줘"처럼 말해 보세요.' : ''}`, false, undefined, 9000), 600);
+      setTimeout(() => toast(`준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}`, false, undefined, 6000), 300);
     }
+    if (n !== step) { fail = n === fail?.step ? fail : null; step = n; }
     if (st.chrome?.use && chromeWas && chromeWas !== 'ready' && st.chrome.state === 'ready') toast('크롬과 연결했어요.');
     chromeWas = st.chrome?.state ?? null;
     // 고른 크롬 길의 확장을 기다리는 동안에는 사이사이 확인해 저절로 넘어간다
     if (n === 2 && st.chrome?.use && st.chrome.state !== 'ready') poll ??= setInterval(() => { if (!document.hidden) act('/api/chrome/check'); }, 4000); else stop();
 
-    popupOn = n !== 0 && (first || n === 4) && !closed;
+    // 끝낸 PC는 Claude 확인이 끝나기 전에 띄우지 않는다(켤 때마다 번쩍이지 않게)
+    const settling = st.onboarded && (st.claude === 'checking' || st.claude === 'unknown');
+    popupOn = n !== 0 && !settling && (n === 4 || (must ? !browse : !closed));
+    guiding = popupOn && (must || guiding);
     const pop = $('#first-use'), strip = $('#steps');
     pop.hidden = !popupOn;
-    strip.hidden = n === 0 || n === 4 || popupOn;
+    block(popupOn && must);
     document.body.classList.toggle('first-use-on', popupOn);
+    strip.hidden = n === 0 || n === 4 || popupOn || settling;
     if (n === 0) return false;
     const what = now(n, st);
     if (popupOn) {
+      const failNow = fail?.step === n && !job;
       const body = job ? [el('div', { class: 'first-use-job' }, job)]
-        : [el('p', { class: 'first-use-text' }, what.text), el('div', { class: 'first-use-btns' }, what.main ?? null), what.more ? el('div', { class: 'first-use-more' }, what.more) : null];
-      pop.firstElementChild.replaceChildren(
-        el('h2', { id: 'first-use-title' }, '처음 한 번만 준비해요'), row(n), ...body.filter(Boolean),
-        el('div', { class: 'first-use-foot' }, small('나중에 하기', n === 4 ? sheetsLater : () => { closed = true; setStatus(STATUS_NOW); })));
+        : failNow ? [el('p', { class: 'first-use-text bad' }, fail.text), el('div', { class: 'first-use-btns' }, ACTION[n] ? stBtn('다시 하기', () => { ACTION[n](); }, 'on') : what.main ?? null)]
+          : [el('p', { class: 'first-use-text' }, what.text), el('div', { class: 'first-use-btns' }, what.main ?? null), what.note ? note(what.note) : null];
+      const foot = n === 4 ? what.more
+        : failNow && must && fail.count > 2 ? small('예시 숫자로 먼저 둘러보기', () => { browse = true; setStatus(STATUS_NOW); })
+          : !must ? small('나중에 하기', () => { closed = true; guiding = false; setStatus(STATUS_NOW); }) : null;
+      pop.firstElementChild.replaceChildren(row(n), ...body.filter(Boolean), ...(foot ? [el('div', { class: 'first-use-foot' }, foot)] : []));
       return Boolean(job);
     }
     strip.replaceChildren(row(n), el('div', { class: 'steps-now' },
       el('p', null, st.job ? '위의 안내를 따라 주세요.' : what.text),
-      el('span', { class: 'btns' }, st.job ? null : what.main, st.job ? null : what.more, first ? small('크게 보기', () => { closed = false; setStatus(STATUS_NOW); }) : null)));
+      el('span', { class: 'btns' }, st.job ? null : what.main, small(must ? '처음 준비 이어서 하기' : '크게 보기', () => { closed = false; browse = false; setStatus(STATUS_NOW); }))));
     return false;
   }
-  return { show, stepOf, choose };
+  return { show, stepOf, choose, failed };
 })();

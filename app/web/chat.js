@@ -85,10 +85,24 @@ const Chat = (() => {
   async function loadLatest() {
     const f = await api('GET', '/api/chats/feed');
     older = f.id; more = f.more;
-    if (!f.messages.length) { empty(); return; }
+    if (!f.messages.length) { empty(); await top(); return; }
     log.replaceChildren(...block(f.messages));
     toBottom();
     await fill();
+    if (!more) await top();
+  }
+  /* 대화의 맨 위(더 앞이 없을 때): 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
+     설치할 때 주인이 따로 한 말이 쪽지에 있으면 그 위에 접어서 */
+  async function top() {
+    let w = null;
+    try { w = await api('GET', '/api/chats/welcome'); } catch (e) { return; }
+    log.querySelector('.welcome')?.remove();
+    if (!w.onboarded) return;
+    const hello = log.querySelector('.chat-hello');
+    if (hello) hello.remove();
+    const said = w.said ? el('details', { class: 'install-said' }, el('summary', null, '설치할 때 나눈 말'), el('p', null, w.said)) : null;
+    const first = bubbleClaude(`설치와 연결이 끝났어요.${w.items ? ` 카페24에서 재고 품목 ${w.items}개를 가져왔어요.` : ''} 이렇게 말해 보세요.\n- 이번 주 뭐 팔렸어?\n- 숫자 안 맞는 거 있어?\n- 비니 검정 한 장 지인한테 팔았어`);
+    log.prepend(el('div', { class: 'welcome' }, said, first));
   }
   async function loadOlder() {
     if (loading || !more || !older) return;
@@ -96,6 +110,7 @@ const Chat = (() => {
     try {
       const f = await api('GET', `/api/chats/feed?before=${encodeURIComponent(older)}`);
       more = f.more && Boolean(f.id);
+      if (!more) setTimeout(top, 0);
       if (f.id) older = f.id;
       if (f.messages.length) {
         const top = log.firstElementChild, fromBottom = log.scrollHeight - log.scrollTop;
@@ -228,10 +243,14 @@ const Chat = (() => {
     follow(now.turn);
   }
 
+  let onboarded = null;
   function onStatus(st) {
     const changed = claude !== st.claude;
     claude = st.claude;
     if (changed && (log.querySelector('.chat-hello') || !log.children.length)) empty();
+    // 처음 준비가 막 끝났다: 대화 칸이 비어 있지 않게 첫 말을 보인다
+    if (onboarded === false && st.onboarded && !running) top();
+    onboarded = st.onboarded === true;
   }
 
   $('#chat-quick').append(...QUICK.map((q) => el('button', { type: 'button', class: 'chip', onclick: () => send(q) }, q)));

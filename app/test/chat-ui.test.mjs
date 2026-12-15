@@ -53,6 +53,9 @@ async function open(t, { viewport = WIDE, past = [] } = {}) {
   const projects = path.join(home, '.claude', 'projects', shop.replace(/[^a-zA-Z0-9]/g, '-'));
   for (const [daysAgo, said] of past) seed(projects, shop, daysAgo, said);
   fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
+  // 처음 준비를 끝낸 PC로 연다(끝내기 전의 팝업은 닫히지 않는다)
+  fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'home/data/onboard.json'), JSON.stringify({ done: true }));
   const env = { ...process.env, HOME: home, USERPROFILE: home, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: shopDir, SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir };
   delete env.CLAUDE_CONFIG_DIR;
   const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -205,7 +208,10 @@ test('대화는 한 줄로 이어지고, 위로 올리면 지난 세션이 날�
   await page.evaluate(() => { document.querySelector('#chat-log').scrollTop = 0; });
   await page.waitForFunction(() => document.querySelectorAll('.day-line').length === 3);
   assert.deepEqual(await days(), [label(6), label(3), '어제']);
-  assert.match(await page.locator('#chat-log .msg').first().innerText(), /엿새 전 물음 0/);
+  assert.match(await page.locator('#chat-log > .msg').first().innerText(), /엿새 전 물음 0/);
+  // 더 앞이 없으면 맨 위에 처음 준비가 끝났다는 첫 말(정해진 글)이 있다
+  await page.waitForSelector('#chat-log > .welcome:first-child');
+  assert.match(await page.locator('#chat-log > .welcome').innerText(), /설치와 연결이 끝났어요/);
   // 오늘 말하면 '오늘' 줄이 붙고 같은 줄에 이어진다
   await page.locator('#chat-text').fill('오늘 첫 말');
   await page.locator('#chat-text').press('Enter');

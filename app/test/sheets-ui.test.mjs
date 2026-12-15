@@ -28,6 +28,8 @@ async function open(t, google, { width = 1280, height = 800, popup = 'close', fi
   fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
   fs.writeFileSync(path.join(dir, 'google.json'), JSON.stringify(google));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  // 처음 준비를 끝낸 PC로 연다. 그래야 팝업을 닫을 수 있다(끝내기 전의 팝업은 닫히지 않는다)
+  if (popup === 'close') { fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true }); fs.writeFileSync(path.join(dir, 'home/data/onboard.json'), JSON.stringify({ done: true })); }
   const env = { ...process.env, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir };
   const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -99,34 +101,34 @@ test('채팅으로 칸 고치기: [네] 상자에 시트·탭·칸과 지금 값
 test('처음 준비 팝업: 재고까지 끝내면 넷째 구글 연결(골라서)로 이어 가고, 나중에 하기로 넘긴다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t, { sheets: null, drive: null, files: {} }, { popup: 'keep' });
   await sleep(1500);
-  const base = { claude: 'in', cafe24: 'in', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'none', sheets: 'missing', drive: 'missing', later: false } };
+  const base = { onboarded: false, claude: 'in', cafe24: 'in', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'none', sheets: 'missing', drive: 'missing', later: false } };
   const set = (more) => page.evaluate((st) => setStatus(st), { ...base, ...more });
+  const done = { onboarded: true, last: { date: '2026-12-14', at: Date.now(), items: 3 } }; // 재고까지 가져오면 서버가 끝낸 것으로 적는다
   await set({});
   assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /재고/);
-  assert.match(await page.locator('#first-use').innerText(), /구글 연결\(골라서\)/);
-  await set({ last: { date: '2026-12-14', at: Date.now(), items: 3 } });
-  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /구글 연결/);
+  await set(done);
+  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /구글/);
   const text = await page.locator('#first-use').innerText();
-  assert.match(text, /구글은 아직 이어져 있지 않아요/);
-  assert.match(text, /Google Sheets는 꼭 켜고, Google Drive는 이름으로 찾기와 새 시트 만들기에 써요/);
-  assert.ok(await page.locator('#first-use').getByRole('button', { name: 'Claude 연결 설정 열기' }).isVisible());
+  assert.match(text, /구글 시트도 쓸까요\?/);
+  assert.ok(await page.locator('#first-use').getByRole('button', { name: '구글 연결' }).isVisible());
+  assert.ok(await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).isVisible());
   assert.ok(!(await page.locator('#steps').isVisible()), '띠로는 알리지 않는다');
   // Sheets만 이어져도 끝난 것으로 본다
-  await set({ last: { date: '2026-12-14', at: Date.now(), items: 3 }, sheets: { ...base.sheets, state: 'partial', sheets: 'connected' } });
+  await set({ ...done, sheets: { ...base.sheets, state: 'partial', sheets: 'connected' } });
   assert.ok(!(await page.locator('#first-use').isVisible()));
   await page.reload();
   await page.waitForFunction(() => STATUS_NOW !== null);
   await set({});
-  await set({ last: { date: '2026-12-14', at: Date.now(), items: 3 } });
+  await set(done);
   await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).click();
   await page.waitForFunction(async () => (await (await fetch('/api/status')).json()).sheets.later === true);
-  await set({ last: { date: '2026-12-14', at: Date.now(), items: 3 }, sheets: { ...base.sheets, later: true } });
+  await set({ ...done, sheets: { ...base.sheets, later: true } });
   assert.ok(!(await page.locator('#first-use').isVisible()));
   // 재고까지 끝난 사람에게는 새로 띄우지 않는다. 이 서버의 진짜 상태(카페24 안 이어짐)가 끼어들지 않게 알림 길을 막고 연다
   await page.route('**/api/live', (r) => r.abort());
   await page.reload();
   await page.waitForFunction(() => typeof setStatus === 'function');
-  await set({ last: { date: '2026-12-14', at: Date.now(), items: 3 } });
+  await set(done);
   assert.ok(!(await page.locator('#first-use').isVisible()));
   assert.deepEqual(errors, []);
 });
