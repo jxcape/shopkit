@@ -44,7 +44,7 @@ const item = (stock, sold) => ({ itemCode: 'P1A', code: 'P1', name: '코트', op
    보통 가져오기(quiet가 아님)에서 로그인이 풀려 있으면 로그인 창을 띄운 것으로 센다(windows) */
 function fakeCafe24(clock) {
   const c = {
-    mall: 'mall', state: 'in', mode: 'ok', rows: [item(10, 5)], calls: [], windows: 0, busy: false, gate: null,
+    mall: 'mall', state: 'in', mode: 'ok', rows: [item(10, 5)], goods: null, calls: [], windows: 0, busy: false, gate: null,
     async fetchStock({ quiet = false } = {}) {
       c.calls.push({ at: clock.now(), quiet });
       if (c.gate) await c.gate;
@@ -53,7 +53,7 @@ function fakeCafe24(clock) {
         if (quiet) { c.state = 'out'; throw new LoginLost(); }
         c.windows++; c.state = 'in'; c.mode = 'ok'; // 사람이 로그인 창에서 다시 로그인했다
       }
-      return { mall: c.mall, rows: c.rows.map((r) => ({ ...r })) };
+      return { mall: c.mall, rows: c.rows.map((r) => ({ ...r })), goods: c.goods && c.goods.map((g) => ({ ...g })) };
     },
   };
   return c;
@@ -331,4 +331,18 @@ test('하루 한 번: 저절로 가져오는 중이거나 사람이 가져오는
   other.cafe24.busy = true;
   assert.equal(other.auto.daily(), 'busy');
   assert.equal(cafe24.calls.length, 1);
+});
+
+test('하루 한 번: 상품 목록(판매가·분류)도 같이 읽어 두고, 같으면 다음 날 새로 쌓지 않는다', async (t) => {
+  const { shop, clock, cafe24, auto } = make(t, { closed: true });
+  cafe24.goods = [{ code: 'P1', name: '코트', price: 189000, supply: 74000, category: '아우터' }];
+  const goodsFiles = () => fs.readdirSync(path.join(shop, '받은파일')).filter((n) => n.includes('_상품'));
+  assert.equal(auto.daily(), 'started');
+  await settle();
+  assert.equal(goodsFiles().length, 1);
+  assert.match(fs.readFileSync(path.join(shop, '받은파일', goodsFiles()[0]), 'utf8'), /P1,코트,189000,74000,아우터/);
+  await clock.pass(24 * HOUR);
+  assert.equal(auto.daily(), 'started');
+  await settle();
+  assert.deepEqual([cafe24.calls.length, goodsFiles().length], [2, 1]);
 });
