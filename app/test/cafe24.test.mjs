@@ -9,7 +9,7 @@ import path from 'node:path';
 import test, { describe } from 'node:test';
 import { chromium } from 'playwright-core';
 import { browserAt, listBrowsers } from '../lib/browser.mjs';
-import { Cafe24, LoginLost, SITE } from '../lib/cafe24.mjs';
+import { Cafe24, LoginLost, openWindow, SITE } from '../lib/cafe24.mjs';
 import { openPlain } from '../lib/plain.mjs';
 
 /* 시험에 쓸 브라우저들. 로그인이 남는지 보려면 크롬이나 엣지 그대로여야 한다(headless shell은 안 된다).
@@ -390,11 +390,47 @@ async function tabs(ids) {
 /* 단계가 그 때(ms) 뒤로 처음 ph가 된 때까지 걸린 ms */
 const after = (m, from, ph) => { const hit = m.when.find(([p, at]) => p === ph && at >= from); return hit ? hit[1] - from : null; };
 
-/* 윈도우: 우리 자리로 켜진 브라우저 가운데 사람 눈에 보이는 창이 있는 것 */
-async function visibleWindows(b, profile) {
-  const script = `Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Id) $($_.MainWindowTitle)" }`;
-  return (await ps(script, { P: profile, E: path.basename(b.exe) })).split(/\r?\n/).filter(Boolean);
+/* 윈도우: 우리 자리로 켜진 브라우저의 최상위 창 가운데 주인 없는 것(작업 표시줄에 뜨는 그 창)이면서 '보임' 표시가 있는 것들.
+   창마다 그 자리에서 한꺼번에 본다: kind는 cloaked(DWM이 가려 그리지 않는다), empty(넓이가 없다), 그 밖은 shown(사람 눈에 보인다).
+   보는 사이에 없어져 가렸는지 알 수 없는 창도 shown으로 친다(줄 끝에 gone).
+   화면 없이 띄운 크롬·엣지(크롬은 150.0.7871.113부터)는 넓이가 있는 자기 창을 만들 때부터 DWM으로 가려 둔다.
+   예전 판정(Get-Process의 MainWindowHandle)은 '보임' 표시만 봤다. 그래서 읽는 동안 그 브라우저의 창에 '보임' 표시가 몇 밀리초 붙은 것을
+   보이는 창으로 쳐서 윈도우 Actions에서 가끔 떨어졌다(그 창은 종류를 읽기 전에 없어졌다) */
+const SCAN = String.raw`Add-Type -Namespace T -Name V -UsingNamespace System.Text, System.Collections.Generic -MemberDefinition '
+public delegate bool Each(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+[DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+[DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+[DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+public struct RECT { public int L, T, R, B; }
+public static List<string> Scan(int[] ids) {
+  var o = new List<string>();
+  EnumWindows((h, l) => {
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    if (Array.IndexOf(ids, (int)pid) < 0 || !IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+    int cloak; bool known = DwmGetWindowAttribute(h, 14, out cloak, 4) == 0;
+    RECT r; bool placed = GetWindowRect(h, out r);
+    var c = new StringBuilder(256); GetClassName(h, c, 256);
+    var t = new StringBuilder(256); GetWindowText(h, t, 256);
+    string kind = known && cloak != 0 ? "cloaked" : placed && (r.R <= r.L || r.B <= r.T) ? "empty" : "shown";
+    o.Add(kind + "\t" + pid + " " + t + "\tclass=" + c + " rect=" + r.L + "," + r.T + "," + r.R + "," + r.B + " style=" + GetWindowLong(h, -16).ToString("X") + " cloaked=" + (known ? cloak.ToString() : "?") + (IsWindow(h) ? "" : " gone"));
+    return true;
+  }, IntPtr.Zero);
+  return o;
+}'
+$ids = @(Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) } | ForEach-Object { [int]$_.ProcessId })
+if ($ids.Count) { [T.V]::Scan([int[]]$ids) }`;
+async function windowsOf(b, profile) {
+  return (await ps(SCAN, { P: profile, E: path.basename(b.exe) })).split(/\r?\n/).filter(Boolean).map((l) => { const [kind, ...rest] = l.split('\t'); return { kind, line: rest.join('\t') }; });
 }
+/* 사람 눈에 보이는 창: "pid 제목\tclass=… rect=… cloaked=…" */
+const visibleWindows = async (b, profile) => (await windowsOf(b, profile)).filter((w) => w.kind === 'shown').map((w) => w.line);
 
 each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 다 했어요]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
   const opened = [];
@@ -417,7 +453,9 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     for (const [, c] of lines) assert.doesNotMatch(c, /--enable-automation|--remote-debugging|--headless/);
     assert.deepEqual(m.webdriver, ['false']); // 그 창에서 navigator.webdriver가 true가 아니다
     const ids = lines.map(([id]) => id);
-    log(`로그인한 뒤 창 제목: ${(await visibleWindows(b, m.profile)).join(' | ')}`);
+    const shown = await visibleWindows(b, m.profile);
+    log(`로그인한 뒤 창 제목: ${shown.join(' | ')}`);
+    assert.ok(shown.length); // 사람이 쓰는 보통 창은 보이는 창으로 잡힌다
     if (round === 1) {
       log(`탭: ${(await tabs(ids)).join(' | ')}`);
       // 다른 창 뒤에 숨거나 내려가 있으면 [창 앞으로]
@@ -454,11 +492,12 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     await until(async () => !(await visibleWindows(b, m.profile)).length, 150);
     m.c = m.make({ headless: true, plain });
     const reading = m.c.fetchStock();
-    const seen = new Set();
+    const seen = new Set(), hidden = new Set();
     for (let done = false; !done;) {
       done = await Promise.race([reading.then(() => true), new Promise((r) => setTimeout(r, 300, false))]);
-      for (const line of await visibleWindows(b, m.profile)) seen.add(line);
+      for (const w of await windowsOf(b, m.profile)) (w.kind === 'shown' ? seen : hidden).add(`${w.kind} ${w.line}`);
     }
+    if (hidden.size) log(`'보임' 표시는 있지만 사람 눈에는 안 보이는 창: ${[...hidden].join(' | ')}`);
     assert.equal((await reading).rows.length, 3);
     assert.deepEqual([...seen], []);
     assert.equal(opened.length, round);
@@ -491,6 +530,50 @@ each('진짜 보통 창: 로그인하지 않고 [로그인 다 했어요]를 누
   await p;
   assert.deepEqual([m.c.state, opened.length, m.phases.includes('closed')], ['in', 2, false]);
 }, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 240000 });
+
+/* 윈도우: 그 자리로 켜진 브라우저 본체의 최상위 창(주인 없음) 가운데 DWM이 가린 것에 '보임' 표시(WS_VISIBLE)를 붙이거나(ON=1) 뗀다. 건드린 창 수 */
+const FLIP = String.raw`Add-Type -Namespace T -Name F -MemberDefinition '
+public delegate bool Each(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+[DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+[DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+[DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+public static int Flip(int[] ids, bool on) {
+  int n = 0;
+  EnumWindows((h, l) => {
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    int cloak;
+    if (Array.IndexOf(ids, (int)pid) < 0 || GetWindow(h, 4) != IntPtr.Zero || DwmGetWindowAttribute(h, 14, out cloak, 4) != 0 || cloak == 0) return true;
+    int s = GetWindowLong(h, -16);
+    SetWindowLong(h, -16, on ? s | 0x10000000 : s & ~0x10000000);
+    n++;
+    return true;
+  }, IntPtr.Zero);
+  return n;
+}'
+$ids = @(Get-CimInstance Win32_Process -Filter "Name='$($env:E)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:P) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { [int]$_.ProcessId })
+if ($ids.Count) { [T.F]::Flip([int[]]$ids, $env:ON -eq '1') } else { 0 }
+if ($env:ON -eq '1') { "old=" + @($ids | ForEach-Object { Get-Process -Id $_ } | Where-Object { $_.MainWindowHandle -ne 0 }).Count }`;
+
+// 화면 없이 띄운 읽기용 브라우저의 창에 '보임' 표시가 붙은 순간을 붙들어 두고 본다(윈도우 Actions에서는 그런 순간이 몇 밀리초 동안 가끔 잡혔다).
+// 예전 판정은 이것을 보이는 창으로 쳤고, 지금 판정은 DWM이 가려 둔 창으로 친다. 사람이 쓰는 보통 창은 위의 '진짜 보통 창' 시험에서 보이는 창으로 잡힌다
+each('화면 없이 띄운 창: 브라우저가 DWM으로 가려 둔 창은 보임 표시가 붙어도 보이는 창으로 치지 않는다', async (t, b) => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-cloak-'));
+  const env = { P: profile, E: path.basename(b.exe) };
+  const w = await openWindow({ exe: b.exe, profile, headless: true });
+  t.after(async () => { await ps(FLIP, { ...env, ON: '0' }).catch(() => {}); await w.close(); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
+  await (await w.page()).goto('about:blank');
+  assert.deepEqual(await windowsOf(b, profile), []); // 평소에는 '보임' 표시가 있는 창도 없다
+  const [flipped, old] = (await ps(FLIP, { ...env, ON: '1' })).split(/\r?\n/);
+  t.diagnostic(`'보임' 표시를 붙인 창 ${flipped}개, 예전 판정으로 보이는 창 ${old}`);
+  assert.ok(Number(flipped) >= 1);
+  assert.equal(old, 'old=1'); // 예전 판정(MainWindowHandle)이라면 '보이는 창이 뜬다'로 떨어졌다
+  const now = await windowsOf(b, profile);
+  assert.deepEqual(now.filter((x) => x.kind === 'shown'), []);
+  assert.ok(now.some((x) => x.kind === 'cloaked'), JSON.stringify(now));
+}, { skip: process.platform !== 'win32' && '윈도우에서만' });
 
 each('로그인이 남아 있으면 그 브라우저를, 새로 로그인해야 하면 지금의 기본 브라우저를 쓴다', async (t, b) => {
   const other = BROWSERS.find((x) => x.kind !== b.kind); // 브라우저가 하나뿐인 PC에서는 흉내만 낸다
