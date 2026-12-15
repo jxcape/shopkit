@@ -7,7 +7,7 @@ import { example } from './example.mjs';
 import { Say } from './http.mjs';
 import { clock, ro } from './korean.mjs';
 import { readSnapshots, saveStock, shopInfo } from './shop.mjs';
-import { clean } from './stockfile.mjs';
+import { clean, toInt } from './stockfile.mjs';
 import { toStockCells } from './stockpage.mjs';
 
 const DAY = 86400000;
@@ -40,6 +40,14 @@ export class Office {
     return b;
   }
   last() { const s = this.#files().snapshots.at(-1); return s ? { date: s.date, at: s.mtime, items: s.rows?.length ?? null } : null; }
+  /* 가장 최근에 가져온 재고를 표로(새 구글 시트를 만들 때). 없으면 null */
+  stockTable() {
+    const s = this.#files().snapshots.at(-1);
+    if (!s) return null;
+    const rows = [...s.rows.values()].sort((a, b) => `${a.상품명}${a.품목명}`.localeCompare(`${b.상품명}${b.품목명}`, 'ko'))
+      .map((r) => [r.상품명, r.품목명, toInt(r.재고수량) ?? r.재고수량, toInt(r.안전재고) ?? r.안전재고, toInt(r.총누적판매량) ?? r.총누적판매량, r.재고관리사용, r.상품코드, r.품목코드]);
+    return { date: s.date, header: ['상품명', '품목명', '재고수량', '안전재고', '총누적판매량', '재고관리', '상품코드', '품목코드'], rows };
+  }
 
   async fetchStock() {
     const { mall, rows } = await this.cafe24.fetchStock();

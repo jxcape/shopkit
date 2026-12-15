@@ -8,7 +8,6 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="shell.css">
-<link rel="stylesheet" href="sheets.css">
 </head>
 <body>
 <header class="top">
@@ -24,7 +23,6 @@
     <a href="#overview" role="tab" data-tab="overview">개요</a>
     <a href="#stock" role="tab" data-tab="stock">재고</a>
     <a href="#records" role="tab" data-tab="records">기록</a>
-    <a href="#sheets" role="tab" data-tab="sheets">시트</a>
   </nav>
 </header>
 
@@ -97,16 +95,6 @@
     <div class="card-top"><h2>기록 <span id="rec-count" class="unit"></span></h2></div>
     <ul id="rec-list" class="rec-list"></ul>
   </section>
-
-  <!-- 시트 -->
-  <section id="view-sheets" class="view sheets-view" role="tabpanel" hidden>
-    <div id="sh-link" class="sh-link" hidden></div>
-    <div id="sh-job" class="sh-job" role="status" aria-live="polite" hidden></div>
-    <div id="sh-head" class="sh-head" hidden></div>
-    <div id="sh-edit" class="sh-edit" aria-live="polite" hidden></div>
-    <div id="sh-tabs" class="sh-tabs" role="tablist" aria-label="탭" hidden></div>
-    <div id="sh-grid" class="sh-grid" hidden></div>
-  </section>
 </main>
 
 <aside id="chat" class="chat" aria-label="채팅">
@@ -137,9 +125,9 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="off" class="off" role="alert" hidden><div><p id="off-text"></p></div></div>
 <script src="ledger.js"></script>
-<script src="sheets.js"></script>
 <script src="app.js"></script>
 <script src="chat.js"></script>
+<script src="google.js"></script>
 <script src="steps.js"></script>
 <script src="status.js"></script>
 </body>

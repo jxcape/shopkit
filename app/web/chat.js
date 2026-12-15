@@ -13,8 +13,18 @@ const Chat = (() => {
   const kept = () => { try { return localStorage.getItem(KEEP); } catch (e) { return null; } };
 
   // ---------- 글 그리기: 굵은 글씨, 목록, 표만 알아본다 ----------
+  // 구글 시트 주소만 눌러 열 수 있는 글자로 바꾼다. 다른 주소는 글 그대로 둔다
+  const SHEET_LINK = /(\[[^\]\n]{1,80}\]\()?(https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+[^\s)<>"'\]]*)\)?/;
+  function link(part) {
+    const m = SHEET_LINK.exec(part);
+    if (!m) return [part];
+    const label = m[1] ? m[1].slice(1, -2) : '구글 시트에서 열기';
+    // "구글 시트에서 열기: 주소"로 쓴 것은 같은 말이 두 번 보이지 않게 앞의 말을 뺀다
+    const before = m[1] ? part.slice(0, m.index) : part.slice(0, m.index).replace(/구글\s*시트에서\s*열기\s*[:：]?\s*$/, '');
+    return [before, el('a', { href: m[2], target: '_blank', rel: 'noopener noreferrer', class: 'sheet-link' }, label), ...link(part.slice(m.index + m[0].length))].filter((x) => x !== '');
+  }
   function inline(text) {
-    return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).filter(Boolean).map((p) => (p.startsWith('**') && p.length > 4 ? el('b', null, p.slice(2, -2)) : p.startsWith('`') && p.length > 2 ? p.slice(1, -1) : p));
+    return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).filter(Boolean).flatMap((p) => (p.startsWith('**') && p.length > 4 ? [el('b', null, p.slice(2, -2))] : p.startsWith('`') && p.length > 2 ? [p.slice(1, -1)] : link(p)));
   }
   function rich(text) {
     const out = [];
@@ -109,7 +119,7 @@ const Chat = (() => {
     };
     const part = (title, text, cls) => (text ? el('div', { class: 'ask-detail' + cls }, title ? el('b', null, title) : null, el('div', { tabindex: 0 }, text)) : null);
     return el('div', { class: 'ask chat-ask' }, el('p', { class: 'ask-q' }, e.q),
-      part('없어지는 글', e.removed, ' gone'), part(e.removed ? '새로 들어가는 글' : '', e.added, ''), e.note ? el('p', { class: 'ask-note' }, e.note) : null,
+      part(e.removedTitle ?? '없어지는 글', e.removed, ' gone'), part(e.addedTitle ?? (e.removed ? '새로 들어가는 글' : ''), e.added, ''), e.note ? el('p', { class: 'ask-note' }, e.note) : null,
       el('div', { class: 'ask-btns' }, el('button', { type: 'button', class: 'btn primary', onclick: answer(true) }, '네'), el('button', { type: 'button', class: 'btn', onclick: answer(false) }, '아니요')));
   }
   function closeAsk(box, yes) {

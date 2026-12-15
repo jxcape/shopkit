@@ -1,8 +1,8 @@
-// 구글 시트. 쓰는 사람의 Claude 계정에 이어 둔 구글 커넥터(Google Sheets, Google Drive)로 시트를 가져와 표로 보고, 숫자를 고쳐 새 시트로 저장한다.
-// 대화를 보내지 않는 Claude Code 세션에서 도구를 mcp_call로 바로 부른다. 모델에게 묻지 않으므로 사용량과 승인 창이 없다.
-// 부르는 도구는 Sheets의 get_spreadsheet·update_spreadsheet와 Drive의 copy_file 셋뿐이다. 검색·목록·공유·휴지통은 부르지 않는다.
-// 여는 것은 사람이 붙여 넣은 주소의 시트와 우리가 저장한 새 시트뿐이고, 원래 시트는 고치지 않는다.
-// 가져온 사본은 data/sheets에 시트마다 가장 최근 것 하나만 둔다. 매장 폴더와 섞지 않고, 시트를 닫으면 지운다.
+// 구글 시트를 채팅으로 다룬다. 쓰는 사람의 Claude 계정에 이어 둔 구글 커넥터(Google Sheets, Google Drive)를 쓴다.
+// 채팅(모델)에게는 커넥터 도구를 주지 않는다. 채팅은 shop 도구(find_sheet, read_sheet, change_sheet, add_rows, new_sheet, copy_sheet)를 부르고,
+// 이 파일이 모델 없는 Claude Code 세션에서 정해진 커넥터 도구만 mcp_call로 부른다. 그래서 [네] 상자의 내용은 늘 방금 구글에서 읽은 값이다.
+// 부르는 도구: Sheets get_spreadsheet·get_values·update_spreadsheet(칸 적기와 줄 덧붙이기만), Drive search_files(구글 시트만)·create_file·copy_file.
+// 시트 내용은 PC에 두지 않는다. 기억하는 것은 다룬 시트의 이름과 id뿐이다(data/sheets.json).
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -15,11 +15,16 @@ import { Say } from './http.mjs';
 
 /* claude.ai에서 커넥터를 잇는 화면 */
 export const CONNECTORS_URL = 'https://claude.ai/customize/connectors';
-const ROWS = 1000; // 한 번에 읽는 줄 수
-const CELLS = 24000; // 한 번에 읽는 칸 수의 위. 열이 많으면 줄을 줄인다(칸마다 읽으면 1,000줄 12열이 대답 약 340만 글자다)
-const MAX_COLS = 200;
-const INFO = ['spreadsheetId', 'properties.title', 'properties.locale', 'sheets.properties.sheetId', 'sheets.properties.title', 'sheets.properties.index', 'sheets.properties.sheetType', 'sheets.properties.gridProperties.rowCount', 'sheets.properties.gridProperties.columnCount', 'sheets.merges'];
-const GRID = ['sheets.data.startRow', 'sheets.data.rowData.values.formattedValue', 'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.userEnteredValue.formulaValue', 'sheets.data.rowData.values.effectiveFormat.numberFormat.type'];
+const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+/* 부를 수 있는 커넥터 도구. 이 밖의 것은 부르지 않는다(지우기·공유·옮기기·비우기·다른 파일 읽기는 여기 없다) */
+export const ALLOWED = { sheets: ['get_spreadsheet', 'get_values', 'update_spreadsheet'], drive: ['search_files', 'create_file', 'copy_file'] };
+const INFO = ['spreadsheetId', 'properties.title', 'sheets.properties.sheetId', 'sheets.properties.title', 'sheets.properties.index', 'sheets.properties.sheetType', 'sheets.properties.gridProperties.rowCount', 'sheets.properties.gridProperties.columnCount'];
+const CELLS = ['sheets.data.startRow', 'sheets.data.startColumn', 'sheets.data.rowData.values.formattedValue', 'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.userEnteredValue.formulaValue', 'sheets.data.rowData.values.effectiveFormat.numberFormat.type'];
+const CHUNK = 5000; // 탭 하나를 읽을 때 한 번에 받는 줄 수
+const MAX_ROWS = 50000; // 이보다 긴 탭은 앞부분만 본다
+const MAX_CELLS = 50; // 한 번에 고치는 칸
+const MAX_ADD = 50; // 한 번에 덧붙이는 줄
+const SHOW = 8; // [네] 상자에 보이는 줄
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function within(promise, ms) {
@@ -32,31 +37,29 @@ function within(promise, ms) {
 class Lost extends Error { constructor(which) { super(`커넥터 없음: ${which}`); this.which = which; } }
 /* 구글이 일을 거절했다. 글은 구글의 영어 대답이다 */
 class GoogleError extends Error {}
-/* 대답이 너무 커서 끊겼다. 줄을 줄여 다시 읽는다 */
-class TooBig extends Error {}
 
 /* ---------- 주소와 칸 ---------- */
-/* 붙여 넣은 글에서 구글 시트 id. 다른 곳의 주소면 null */
 export function idOf(text) {
   let u;
   try { u = new URL(String(text ?? '').trim()); } catch { return null; }
   if (u.protocol !== 'https:' || u.hostname !== 'docs.google.com') return null;
   return /^\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})(?:\/|$)/.exec(u.pathname)?.[1] ?? null;
 }
-export const urlOf = (id) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
-const keyOf = (id) => crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
-/* 0 → A, 26 → AA */
+export const urlOf = (id, gid, range) => `https://docs.google.com/spreadsheets/d/${id}/edit${gid != null ? `#gid=${gid}${range ? `&range=${range}` : ''}` : ''}`;
 export function colName(i) {
   let s = '';
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
 }
+const colIndex = (s) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 const quoteTab = (t) => `'${String(t).replaceAll("'", "''")}'`;
 /* 줄과 열은 0부터, 끝은 넣지 않는다 */
 export const a1 = (tab, r0, r1, c0, c1) => `${quoteTab(tab)}!${colName(c0)}${r0 + 1}:${colName(c1 - 1)}${r1}`;
+const refOf = (id) => crypto.createHash('sha256').update(id).digest('hex').slice(0, 8);
+const norm = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
+const short = (s, n = 60) => { const t = String(s ?? '').replace(/[\t\r\n]+/g, ' '); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
-/* 구글의 칸 하나를 화면에 쓸 모양으로. 빈 칸은 null
-   t: 구글에 보이는 글자, n: 숫자 값, k: num(숫자·금액) date(날짜·시각) other(백분율 등) text bool error, f: 식 */
+/* 구글의 칸 하나. t: 보이는 글자, n: 숫자, k: num date other text bool error, f: 식 */
 export function toCell(v) {
   if (!v) return null;
   const e = v.effectiveValue ?? {}, f = v.userEnteredValue?.formulaValue;
@@ -69,12 +72,9 @@ export function toCell(v) {
   if (f) c.f = f;
   return c;
 }
-/* 여기서 고칠 수 있는 칸: 식이 없는 숫자·금액 칸 */
-export const editable = (c) => c?.k === 'num' && !c.f;
-const trim = (row) => { let n = row.length; while (n && row[n - 1] == null) n--; return n ? row.slice(0, n) : null; };
-
-/* 고친 숫자를 원래 칸의 모양(₩, 천 단위 쉼표, 소수 자리, 붙은 글자)대로 쓴다 */
+/* 새 숫자를 원래 칸의 모양(₩, 쉼표, 소수 자리, 붙은 글자)대로 쓴다 */
 export function likeText(text, to) {
+  if (typeof to !== 'number') return String(to);
   const m = /^([^\d-]*?)(-?)(\d[\d,]*(?:\.\d+)?)(\D*)$/.exec(String(text ?? '').trim());
   const decimals = (n) => (String(n).split('.')[1] ?? '').length;
   if (!m) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 }).format(to);
@@ -84,9 +84,23 @@ export function likeText(text, to) {
   return `${to < 0 ? '-' : ''}${pre}${body}${post}`;
 }
 
+/* 고객 정보처럼 보이는 열(가게 규칙 4번). 머리글이 그렇거나, 값의 3할 넘게가 전화번호·메일·주소 꼴이면 */
+const PRIVATE_HEAD = /전화|휴대|핸드폰|연락처|phone|\btel\b|mobile|메일|e-?mail|주소|address|우편번호|zip|수령인|수취인|받는\s*(사람|분)|주문자|구매자|고객\s*(명|이름)|성함/i;
+const PRIVATE_VALUE = [/^\+?\d{2,3}[-.\s]?\d{3,4}[-.\s]?\d{4}$/, /^[^\s@]+@[^\s@]+\.[^\s@]+$/, /(시|도)\s+\S+(구|군|시)\s+\S+(로|길|동)\s*\d/];
+export function privateCols(header, rows) {
+  const out = new Set();
+  const n = Math.max(header.length, ...rows.slice(0, 200).map((r) => r.length));
+  for (let c = 0; c < n; c++) {
+    if (PRIVATE_HEAD.test(String(header[c] ?? ''))) { out.add(c); continue; }
+    const vals = rows.slice(0, 200).map((r) => String(r[c] ?? '').trim()).filter(Boolean);
+    if (vals.length && vals.filter((v) => PRIVATE_VALUE.some((re) => re.test(v))).length / vals.length > 0.3) out.add(c);
+  }
+  return out;
+}
+
 /* ---------- 세션 ---------- */
-/* 대화 없이 Claude Code를 하나 띄운다. claude.ai의 커넥터가 따라 들어온다(chat.mjs처럼 strictMcpConfig를 켜면 들어오지 않는다) */
-export function openSession({ claude, cwd }) {
+/* 대화 없이 Claude Code를 하나 띄운다. servers를 주면 그 커넥터만 이름으로 넣고 나머지는 들이지 않는다(strictMcpConfig) */
+export function openSession({ claude, cwd, servers = null }) {
   let release;
   const prompt = (async function* () { await new Promise((r) => { release = r; }); })();
   const q = query({
@@ -94,7 +108,7 @@ export function openSession({ claude, cwd }) {
     options: {
       cwd, pathToClaudeCodeExecutable: claude, persistSession: false,
       settingSources: [], // 사람이 따로 둔 설정은 읽지 않는다
-      tools: [], mcpServers: {}, permissionMode: 'default',
+      tools: [], mcpServers: servers ?? {}, ...(servers ? { strictMcpConfig: true } : {}), permissionMode: 'default',
       canUseTool: async () => ({ behavior: 'deny', message: '이 세션은 모델 없이 도구만 바로 부른다.' }),
       env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stderr: () => {},
     },
@@ -106,7 +120,6 @@ export function openSession({ claude, cwd }) {
   };
 }
 
-/* 이 PC의 기본 브라우저로 연다 */
 export function openDefault(url) {
   if (process.env.SHOPKIT_NO_BROWSER) { console.log(`열 주소: ${url}`); return; }
   const [cmd, args] = process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
@@ -116,45 +129,48 @@ export function openDefault(url) {
   child.unref();
 }
 
-const isGoogle = (s, what) => typeof s?.name === 'string' && s.name.endsWith(` Google ${what}`) && (s.source ?? s.scope) === 'claudeai';
+const isGoogle = (s, what) => typeof s?.name === 'string' && s.name.endsWith(` Google ${what}`) && ['claudeai', 'dynamic'].includes(s.source ?? s.scope);
 const toolName = (server, tool) => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__${tool}`;
-const NOT_LINKED = '구글 시트가 아직 이어지지 않았어요. 시트 탭의 [구글 연결 열기]로 이어 주세요.';
-const DRIVE_NEEDED = '새 시트로 저장하려면 Google Drive도 이어야 해요. 시트 탭의 [구글 연결 열기]에서 Google Drive를 이어 주세요.';
-const CHANGED = '가져온 뒤에 구글에서 이 시트가 바뀌어서, 고친 칸이 어느 줄인지 확실하지 않아요. 저장하지 않았어요. [다시 가져오기]로 새로 받은 뒤 저장해 주세요.';
+/* 채팅이 주인에게 전할 말(구글이 안 이어졌을 때) */
+export const HOW_TO_LINK = '대시보드 위쪽의 [구글 연결]을 누르면 Claude의 연결 설정이 열린다. 거기서 Google Sheets를 켜야 시트를 읽고 고칠 수 있고, Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 켜고 나서 다시 부탁하면 된다';
 
 export class Sheets {
   #spawn;
-  /* state: unknown 아직 모름, ready 둘 다 이어짐, partial Sheets만(저장은 못 함), none Sheets가 안 이어짐, off 확인하지 못함
-     job: null 또는 { kind: open|reload|save, key, title, phase, done, total } */
-  constructor({ dir, find = findClaude, open = openSession, launch = openDefault, onChange = () => {}, onData = () => {}, settleMs = 12000, pollMs = 500, copyWaitMs = 60000 }) {
-    // open(세션 띄우기)은 #spawn에 둔다. 이 클래스의 open은 [가져오기]다
-    Object.assign(this, { find, launch, onChange, onData, settleMs, pollMs, copyWaitMs, state: 'unknown', found: { sheets: null, drive: null }, job: null, checking: null });
+  /* state: unknown 아직 모름, ready 둘 다 이어짐, partial Sheets만, none Sheets가 안 이어짐, off 확인하지 못함 */
+  constructor({ dir, find = findClaude, open = openSession, launch = openDefault, onChange = () => {}, settleMs = 12000, pollMs = 500, idleMs = 120000, copyWaitMs = 60000, prefix = process.env.SHOPKIT_SHEET_PREFIX ?? '' }) {
+    Object.assign(this, { dir, find, launch, onChange, settleMs, pollMs, idleMs, copyWaitMs, prefix, state: 'unknown', found: { sheets: 'missing', drive: 'missing' }, names: {}, configs: {}, warm: null, checking: null, picks: new Map() });
     this.#spawn = open;
-    this.dir = path.join(dir, 'sheets');
-    this.file = path.join(this.dir, 'list.json');
-    this.saved = { later: false, order: [], current: null, ...(readJson(this.file) ?? {}) };
-    this.saved.order = this.saved.order.filter((k) => fs.existsSync(this.#path(k, 'sheet.json')));
-    this.cache = new Map();
+    this.file = path.join(dir, 'sheets.json');
+    this.saved = { later: false, list: [], ...(readJson(this.file) ?? {}) };
+    this.#migrate();
   }
 
-  get view() {
-    const j = this.job;
-    return { state: this.state, sheets: this.found.sheets ?? 'missing', drive: this.found.drive ?? 'missing', later: this.saved.later === true, job: j && { kind: j.kind, key: j.key, title: j.title, phase: j.phase, done: j.done, total: j.total } };
+  /* 0.3.8은 시트 탭에서 가져온 사본을 data/sheets에 두었다. 이름과 id만 남기고 지운다 */
+  #migrate() {
+    const old = path.join(this.dir, 'sheets');
+    if (!fs.existsSync(old)) return;
+    try {
+      const list = readJson(path.join(old, 'list.json')) ?? {};
+      for (const key of list.order ?? []) {
+        const s = readJson(path.join(old, key, 'sheet.json'));
+        if (s?.id && !this.saved.list.some((x) => x.id === s.id)) this.saved.list.push({ id: s.id, title: s.title ?? '이름 없는 시트', at: s.at ?? Date.now() });
+      }
+      if (list.later === true) this.saved.later = true;
+      this.#keep({});
+      fs.rmSync(old, { recursive: true, force: true });
+    } catch (e) { console.error('지난 시트 사본 정리:', String(e?.message ?? e).slice(0, 200)); }
   }
-  #set(state) { if (this.state !== state) { this.state = state; this.onChange(); } }
+
+  get view() { return { state: this.state, sheets: this.found.sheets, drive: this.found.drive, later: this.saved.later === true }; }
   #keep(more) { this.saved = { ...this.saved, ...more }; writeFileSafe(this.file, JSON.stringify(this.saved)); }
-  #path(key, name) { return path.join(this.dir, key, name); }
-  #phase(phase, more = {}) { if (this.job) { Object.assign(this.job, { phase, ...more }); this.onChange(); } }
+  later(on = true) { this.#keep({ later: on === true }); this.onChange(); return this.view; }
+  openConnectors() { this.launch(CONNECTORS_URL); return { url: CONNECTORS_URL }; }
 
-  #session() {
-    const claude = this.find();
-    if (!claude) throw new Say('Claude 프로그램을 찾지 못했어요. 설치를 다시 해 주세요.', 503);
-    const cwd = path.join(this.dir, 'session');
-    fs.mkdirSync(cwd, { recursive: true });
-    return this.#spawn({ claude, cwd });
-  }
-  /* 커넥터 목록이 다 올라올 때까지 기다린다. 켜자마자는 빈 목록이다 */
-  async #settled(s) {
+  #cwd() { const cwd = path.join(this.dir, 'google'); fs.mkdirSync(cwd, { recursive: true }); return cwd; }
+  #claude() { const c = this.find(); if (!c) throw new Say('Claude 프로그램을 찾지 못했어요. 설치를 다시 해 주세요.', 503); return c; }
+
+  /* 커넥터 목록이 다 올라올 때까지 기다리고, 어떤 것이 이어졌는지 적는다 */
+  async #settled(s, named = false) {
     const end = Date.now() + this.settleMs;
     let list = [];
     for (;;) {
@@ -164,44 +180,62 @@ export class Sheets {
       if (Date.now() > end) break;
       await sleep(this.pollMs);
     }
+    if (named) return list;
     const pick = (what) => list.filter((x) => isGoogle(x, what)).sort((a, b) => (b.status === 'connected') - (a.status === 'connected'))[0] ?? null;
     const sheets = pick('Sheets'), drive = pick('Drive');
     this.names = { sheets: sheets?.status === 'connected' ? sheets.name : null, drive: drive?.status === 'connected' ? drive.name : null };
-    const before = JSON.stringify(this.found);
+    this.configs = { sheets: sheets?.config ?? null, drive: drive?.config ?? null };
+    const before = JSON.stringify(this.view);
     this.found = { sheets: sheets?.status ?? 'missing', drive: drive?.status ?? 'missing' };
-    const state = this.names.sheets ? (this.names.drive ? 'ready' : 'partial') : 'none';
-    if (state !== this.state || before !== JSON.stringify(this.found)) { this.state = state; this.onChange(); }
-    return state;
+    this.state = this.names.sheets ? (this.names.drive ? 'ready' : 'partial') : 'none';
+    if (before !== JSON.stringify(this.view)) this.onChange();
+    return this.state;
   }
 
-  /* 커넥터가 이어졌는지 본다. 새로 이은 커넥터는 새 세션에만 보이므로 매번 새로 띄운다. 여러 번 불러도 한 번만 돈다 */
+  /* 커넥터가 이어졌는지 본다. 새로 이은 커넥터는 새 세션에만 보이므로 매번 새로 띄운다 */
   check() {
     this.checking ??= (async () => {
-      if (this.job) return this.view;
       let s = null;
-      try { s = this.#session(); await this.#settled(s); } catch (e) {
+      try { s = this.#spawn({ claude: this.#claude(), cwd: this.#cwd() }); await this.#settled(s); } catch (e) {
         console.error('구글 커넥터 확인:', String(e?.message ?? e).slice(0, 200));
-        this.#set('off');
+        if (this.state !== 'off') { this.state = 'off'; this.onChange(); }
       } finally { s?.close(); }
+      this.#cool();
       return this.view;
     })().finally(() => { this.checking = null; });
     return this.checking;
   }
-  /* [구글 연결 열기]: 평소 브라우저에 claude.ai의 커넥터 화면을 연다 */
-  openConnectors() { this.launch(CONNECTORS_URL); return { url: CONNECTORS_URL }; }
-  /* 처음 준비의 구글 시트 단계를 [나중에]로 넘겼다 */
-  later(on = true) { this.#keep({ later: on === true }); this.onChange(); return this.view; }
 
-  /* 커넥터 도구를 부른다. 대답은 JSON으로 풀어 준다 */
-  async #call(s, which, tool, args, ms) {
+  /* 일하는 세션. 이어진 구글 커넥터만 이름으로 넣어 띄우고, 한동안 다시 쓴다 */
+  async #session() {
+    if (this.warm) { this.#touch(); return this.warm.s; }
+    if (this.state === 'unknown' || this.state === 'off' || (this.state !== 'none' && !this.names.sheets)) await this.check();
+    if (!this.names.sheets) throw new Lost('sheets');
+    const servers = {};
+    for (const w of ['sheets', 'drive']) if (this.names[w] && this.configs[w]) servers[this.names[w]] = this.configs[w];
+    const named = Boolean(servers[this.names.sheets]);
+    const s = this.#spawn({ claude: this.#claude(), cwd: this.#cwd(), servers: named ? servers : null });
+    try { await this.#settled(s, true); } catch (e) { s.close(); throw e; }
+    this.warm = { s, timer: null };
+    this.#touch();
+    return s;
+  }
+  #touch() { clearTimeout(this.warm.timer); this.warm.timer = setTimeout(() => this.#cool(), this.idleMs); this.warm.timer.unref?.(); }
+  #cool() { if (!this.warm) return; clearTimeout(this.warm.timer); this.warm.s.close(); this.warm = null; }
+  close() { this.#cool(); }
+
+  /* 커넥터 도구 하나. ALLOWED 밖의 것은 부르지 않는다 */
+  async #call(which, tool, args, ms) {
+    if (!ALLOWED[which]?.includes(tool)) throw new Error(`부르지 않는 도구: ${which}.${tool}`);
+    if (this.state === 'unknown' || this.state === 'off') await this.check();
     const server = this.names?.[which];
     if (!server) throw new Lost(which);
+    const s = await this.#session();
     let r;
     try { r = await s.call(toolName(server, tool), args, ms); } catch (e) {
       const m = String(e?.message ?? e);
-      if (/not connected|needs[- ]auth|unknown (mcp )?server/i.test(m)) throw new Lost(which);
-      if (/too large|could not be parsed/i.test(m)) throw new TooBig(m);
-      throw e;
+      if (/not connected|needs[- ]auth|unknown (mcp )?server/i.test(m)) { this.#cool(); throw new Lost(which); }
+      throw new GoogleError(m);
     }
     const res = r?.result ?? r;
     const text = textOf(res);
@@ -213,341 +247,348 @@ export class Sheets {
     if (!data || typeof data !== 'object') throw new GoogleError(`알아볼 수 없는 대답: ${text.slice(0, 200)}`);
     return data;
   }
-
-  /* 오래 걸리는 일 하나. 세션을 띄우고 커넥터를 확인한 뒤 fn을 한다. 한 번에 하나만 */
-  async #run(kind, key, title, fn) {
-    if (this.job) throw new Say('지금 시트를 가져오거나 저장하는 중이에요. 끝나면 다시 해 주세요.', 409);
-    this.job = { kind, key, title, phase: 'start', done: 0, total: 0 };
-    this.onChange();
-    let s = null;
-    try {
-      s = this.#session();
-      if ((await this.#settled(s)) === 'none') throw new Say(NOT_LINKED, 409);
-      return await fn(s);
-    } catch (e) { throw this.#say(e); } finally {
-      s?.close();
-      this.job = null;
-      this.onChange();
-    }
-  }
-  #say(e) {
-    if (e instanceof Say) return e;
+  /* 채팅에 돌려줄 글로 오류를 바꾼다 */
+  #why(e) {
+    if (e instanceof Say) return e.message;
     if (e instanceof Lost) {
-      setTimeout(() => this.check(), 0); // 일이 끝난 뒤 다시 보고 연결이 끊긴 것을 화면에 알린다. 고친 칸은 지우지 않는다
-      return new Say(e.which === 'drive' ? DRIVE_NEEDED : NOT_LINKED, 409);
+      setTimeout(() => this.check(), 0);
+      return e.which === 'drive' ? `Google Drive가 이어져 있지 않아 이 일은 할 수 없다. 주인에게: ${HOW_TO_LINK}.` : `구글 시트가 이어져 있지 않다. 주인에게 이렇게 알린다: ${HOW_TO_LINK}.`;
     }
     const m = String(e?.message ?? e);
-    if (e instanceof GoogleError && /not.?found|404|does not exist/i.test(m)) return new Say('그 시트를 찾지 못했어요. 주소가 맞는지, 지금 이은 구글 계정으로 열 수 있는 시트인지 확인해 주세요.', 404);
-    if (e instanceof GoogleError && /permission|403|forbidden|not have access/i.test(m)) return new Say('지금 이은 구글 계정으로는 그 시트를 열거나 복사할 수 없어요.', 403);
+    if (/not.?found|404|does not exist/i.test(m)) return '그 시트를 찾지 못했다. 지운 시트이거나, 지금 이은 구글 계정으로는 열 수 없는 시트일 수 있다. 주인에게 시트 주소를 다시 붙여 달라고 한다.';
+    if (/permission|403|forbidden|not have access/i.test(m)) return '지금 이은 구글 계정으로는 그 시트를 열거나 고칠 수 없다. 주인에게 구글 시트에서 권한을 확인하라고 한다.';
     console.error('구글 시트:', m.slice(0, 300));
-    return new Say('구글에서 대답을 받지 못했어요. 잠시 뒤에 다시 해 주세요.', 502);
+    return '구글에서 대답을 받지 못했어요. 잠시 뒤에 다시 해 주세요.';
+  }
+  async #safe(fn) { try { return await fn(); } catch (e) { return this.#why(e); } }
+
+  /* ---------- 기억 ---------- */
+  #remember(id, title) {
+    const list = [{ id, title, at: Date.now() }, ...this.saved.list.filter((x) => x.id !== id)].slice(0, 50);
+    this.#keep({ list });
+    this.picks.set(refOf(id), { id, title });
+  }
+  #byRef(ref) {
+    const r = String(ref ?? '').trim();
+    const hit = this.picks.get(r) ?? this.saved.list.find((x) => refOf(x.id) === r);
+    if (hit) return hit;
+    const id = idOf(r);
+    if (id) return { id, title: null };
+    throw new Say('그 시트를 모른다. find_sheet로 먼저 찾는다.');
+  }
+  async #info(id) {
+    const info = await this.#call('sheets', 'get_spreadsheet', { spreadsheetId: id, fields: INFO });
+    const tabs = (info.sheets ?? []).filter((x) => (x.properties?.sheetType ?? 'GRID') === 'GRID').map((x) => ({ id: x.properties.sheetId ?? 0, title: x.properties.title, rows: x.properties.gridProperties?.rowCount ?? 0, cols: Math.min(200, x.properties.gridProperties?.columnCount ?? 26) }));
+    return { id, title: info.properties?.title || '이름 없는 시트', tabs };
+  }
+  #tab(info, name) {
+    if (!info.tabs.length) throw new Say(`‘${info.title}’에는 표가 있는 탭이 없다.`);
+    if (name == null || name === '') return info.tabs[0];
+    const t = info.tabs.find((x) => x.title === name) ?? info.tabs.find((x) => norm(x.title).includes(norm(name)));
+    if (!t) throw new Say(`‘${info.title}’에 ‘${name}’ 탭이 없다. 탭: ${info.tabs.map((x) => x.title).join(', ')}`);
+    return t;
   }
 
-  /* ---------- 저장해 둔 것 ---------- */
-  #sheet(key) {
-    if (!this.saved.order.includes(key)) throw new Say('닫았거나 없는 시트예요. 화면을 새로 고쳐 주세요.', 404);
-    let hit = this.cache.get(key);
-    if (!hit) { hit = readJson(this.#path(key, 'sheet.json')); if (!hit) throw new Say('저장해 둔 시트를 읽지 못했어요. [다시 가져오기]를 눌러 주세요.', 500); this.cache.set(key, hit); }
-    return hit;
-  }
-  #store(key, sheet) { writeFileSafe(this.#path(key, 'sheet.json'), JSON.stringify(sheet)); this.cache.set(key, sheet); }
-  edits(key) { return readJson(this.#path(key, 'edits.json'), []); }
-  #setEdits(key, list) { writeFileSafe(this.#path(key, 'edits.json'), JSON.stringify(list)); }
-  #remember(key, current = true) {
-    const order = [key, ...this.saved.order.filter((k) => k !== key)];
-    this.#keep({ order, current: current ? key : this.saved.current ?? key });
-  }
-
-  /* 화면에 보일 목록. 칸은 빼고 */
-  list() {
-    const sheets = this.saved.order.map((key) => {
-      let s;
-      try { s = this.#sheet(key); } catch { return null; }
-      return { key, title: s.title, url: s.url, at: s.at, loading: s.loading === true, edits: this.edits(key).length, tabs: s.tabs.map(({ id, title, rows, cols, complete }) => ({ id, title, rows, cols, complete })) };
-    }).filter(Boolean);
-    const current = sheets.some((x) => x.key === this.saved.current) ? this.saved.current : sheets[0]?.key ?? null;
-    return { link: this.view, sheets, current };
-  }
-  pick(key) { this.#sheet(key); this.#keep({ current: key }); return { ok: true }; }
-  tab(key, id) {
-    const s = this.#sheet(key);
-    const t = s.tabs.find((x) => x.id === Number(id)) ?? s.tabs[0];
-    if (!t) throw new Say('탭이 없는 시트예요.', 404);
-    return { key, title: s.title, url: s.url, loading: s.loading === true, tab: t, edits: this.edits(key).filter((e) => e.tab === t.id) };
-  }
-
-  /* ---------- 가져오기 ---------- */
-  /* [가져오기]. 이미 연 시트면 그것을 고른다. 끝나면 { key, title, rows } */
-  async open(text) {
-    const id = idOf(text);
-    if (!id) throw new Say('구글 시트 주소를 붙여 넣어 주세요. https://docs.google.com/spreadsheets/d/ 로 시작해요.');
-    const key = keyOf(id);
-    if (this.saved.order.includes(key)) { this.#keep({ current: key }); return { key, title: this.#sheet(key).title, already: true }; }
-    return this.#run('open', key, null, async (s) => {
-      try {
-        const sheet = await this.#fetch(s, id, key, true);
-        this.#store(key, sheet);
-        this.#remember(key);
-        return { key, title: sheet.title, rows: rowsOf(sheet) };
-      } catch (e) {
-        // 받다 만 새 시트는 남기지 않는다
-        this.#keep({ order: this.saved.order.filter((k) => k !== key) });
-        this.cache.delete(key);
-        fs.rmSync(path.join(this.dir, key), { recursive: true, force: true });
-        throw e;
+  /* ---------- 찾기 ---------- */
+  /* name으로 찾거나 url로 연다. 기억한 시트 → Drive 이름 검색(구글 시트만) 순서 */
+  findSheet({ name, url } = {}) {
+    return this.#safe(async () => {
+      const id = idOf(url) ?? idOf(name);
+      if (id) {
+        const info = await this.#info(id);
+        this.#remember(id, info.title);
+        return this.#found([{ id, title: info.title }], info);
       }
+      const want = String(name ?? '').trim();
+      if (!want) return '찾을 시트의 이름을 name에 준다.';
+      if (this.prefix && !want.startsWith(this.prefix)) return `지금은 시험 중이라 이름이 ‘${this.prefix}’(으)로 시작하는 시트만 찾는다.`;
+      if (this.state === 'unknown' || this.state === 'off') await this.check();
+      if (!this.names.sheets) throw new Lost('sheets');
+      const hits = new Map();
+      for (const x of this.saved.list) if (norm(x.title).includes(norm(want))) hits.set(x.id, { id: x.id, title: x.title, known: true });
+      let searched = false;
+      if (this.names.drive) {
+        searched = true;
+        const q = `title contains '${want.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}' and mimeType = '${SHEET_MIME}' and trashed = false`;
+        const r = await this.#call('drive', 'search_files', { query: q, pageSize: 10, orderBy: 'modifiedTime desc', excludeContentSnippets: true });
+        for (const f of r.files ?? r.items ?? []) {
+          if (f.mimeType && f.mimeType !== SHEET_MIME) continue;
+          if (this.prefix && !String(f.title ?? '').startsWith(this.prefix)) continue;
+          hits.set(f.id, { ...hits.get(f.id), id: f.id, title: f.title ?? hits.get(f.id)?.title, modified: f.modifiedTime ?? null });
+        }
+      }
+      const list = [...hits.values()];
+      if (!list.length) {
+        return searched ? `‘${want}’(이)라는 이름의 구글 시트를 찾지 못했다. 주인에게 다른 이름인지 묻거나, 그 시트의 주소를 채팅에 한 번 붙여 달라고 한다.`
+          : `Google Drive가 이어져 있지 않아 이름으로 찾을 수 없고, 전에 다룬 시트 가운데 ‘${want}’도 없다. 주인에게 그 시트의 주소를 채팅에 한 번 붙여 달라고 한다(그 뒤로는 이름으로 된다). Google Drive를 이으면 이름으로 찾을 수 있다는 것도 한 줄로 알린다.`;
+      }
+      if (list.length === 1) {
+        const info = await this.#info(list[0].id);
+        this.#remember(info.id, info.title);
+        return this.#found(list, info);
+      }
+      for (const x of list) this.picks.set(refOf(x.id), { id: x.id, title: x.title });
+      const day = (t) => (t ? new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }) : '모름');
+      return [`이름에 ‘${want}’이(가) 든 구글 시트가 ${list.length}개다. 주인에게 이름과 마지막으로 고친 날로 짧게 보여 주고 어느 것인지 묻는다(시트 값은 아직 읽지 않았다).`,
+        ...list.slice(0, 8).map((x, i) => `${i + 1}. ${x.title} (마지막 고친 날 ${day(x.modified)}) sheet=${refOf(x.id)}`),
+        list.length > 8 ? `외 ${list.length - 8}개` : ''].filter(Boolean).join('\n');
     });
   }
+  #found(list, info) {
+    return [`찾았다: ‘${info.title}’ sheet=${refOf(info.id)}`, `탭: ${info.tabs.map((t) => t.title).join(', ')}`, `구글 시트에서 열기: ${urlOf(info.id)}`,
+      '값은 read_sheet로 필요한 만큼만 읽는다.'].join('\n');
+  }
 
-  /* 시트를 통째로 받는다. publish면 첫 덩어리를 받자마자 목록에 올려 앞부분부터 보여 준다 */
-  async #fetch(s, id, key, publish) {
-    this.#phase('info');
-    const info = await this.#call(s, 'sheets', 'get_spreadsheet', { spreadsheetId: id, fields: INFO });
-    const tabs = (info.sheets ?? []).filter((x) => (x.properties?.sheetType ?? 'GRID') === 'GRID');
-    const sheet = {
-      id, title: info.properties?.title || '이름 없는 시트', url: urlOf(id), at: Date.now(), loading: true,
-      tabs: tabs.map((x) => ({ id: x.properties.sheetId ?? 0, title: x.properties.title, rows: 0, cols: 0, cells: [], complete: false, merges: (x.merges ?? []).map((m) => ({ r0: m.startRowIndex ?? 0, r1: m.endRowIndex ?? 0, c0: m.startColumnIndex ?? 0, c1: m.endColumnIndex ?? 0 })) })),
-    };
-    if (!sheet.tabs.length) throw new Say('표가 있는 탭이 없는 시트예요.', 422);
-    if (this.job) Object.assign(this.job, { title: sheet.title, done: 0, total: tabs.reduce((n, x) => n + (x.properties.gridProperties?.rowCount ?? 0), 0) });
-    let done = 0, shown = false; // done: 지금까지 받은 줄 가운데 빈 줄이 아닌 것
-    for (const [i, x] of tabs.entries()) {
-      const out = sheet.tabs[i], grid = x.properties.gridProperties ?? {};
-      const rowCount = grid.rowCount ?? 0, cols = Math.max(1, Math.min(grid.columnCount ?? 26, MAX_COLS));
-      let per = Math.max(50, Math.min(ROWS, Math.floor(CELLS / cols)));
-      for (let r0 = 0; r0 < rowCount;) {
-        const r1 = Math.min(rowCount, r0 + per);
-        let rows;
-        try { rows = await this.#rows(s, id, out.title, r0, r1, cols); } catch (e) {
-          if (e instanceof TooBig && per > 50) { per = Math.max(50, Math.floor(per / 2)); continue; }
-          throw e;
-        }
-        // 통째로 빈 덩어리를 만나면 표가 끝난 것으로 본다(줄이 수만 개인 빈 격자를 끝까지 읽지 않게)
-        if (r0 > 0 && !rows.some(Boolean)) break;
-        rows.forEach((row, k) => { out.cells[r0 + k] = row; });
-        done += rows.filter(Boolean).length;
-        r0 = r1;
-        this.#phase('read', { done });
-        if (publish && !shown) { shown = true; this.#tidy(out); this.#store(key, sheet); this.#remember(key); this.onData({ key }); }
-      }
-      this.#tidy(out);
-      out.complete = true;
+  /* ---------- 읽기 ---------- */
+  /* 탭의 값을 끝까지 받는다(보이는 글자). 큰 탭은 5,000줄씩 */
+  async #values(info, t) {
+    const rows = [];
+    const last = colName(Math.max(1, t.cols) - 1);
+    for (let r0 = 0; r0 < Math.min(t.rows || MAX_ROWS, MAX_ROWS); r0 += CHUNK) {
+      const got = await this.#call('sheets', 'get_values', { spreadsheetId: info.id, range: `${quoteTab(t.title)}!A${r0 + 1}:${last}${r0 + CHUNK}` });
+      const vals = got.values ?? [];
+      vals.forEach((v, i) => { rows[r0 + i] = v; });
+      if (vals.length < CHUNK) break;
     }
-    sheet.loading = false;
-    return sheet;
+    return Array.from({ length: rows.length }, (_, i) => rows[i] ?? []);
   }
-  #tidy(t) {
-    const cells = Array.from({ length: t.cells.length }, (_, r) => t.cells[r] ?? null);
-    let n = cells.length;
-    while (n && !cells[n - 1]) n--;
-    t.cells = cells.slice(0, n);
-    t.rows = n;
-    t.cols = Math.max(0, ...t.cells.map((r) => r?.length ?? 0), ...t.merges.map((m) => m.c1));
-  }
-  /* 줄 r0~r1(끝은 빼고)을 칸마다 읽는다. 빈 줄은 null */
-  async #rows(s, id, title, r0, r1, cols) {
-    const data = await this.#call(s, 'sheets', 'get_spreadsheet', { spreadsheetId: id, ranges: [a1(title, r0, r1, 0, cols)], fields: GRID });
-    const d = data.sheets?.[0]?.data?.[0] ?? {};
-    const out = new Array(r1 - r0).fill(null), at = (d.startRow ?? r0) - r0;
-    (d.rowData ?? []).forEach((row, k) => { if (at + k < out.length) out[at + k] = trim((row.values ?? []).map(toCell)); });
+  /* 칸들을 하나씩 읽는다(식과 숫자 종류까지). 돌려주는 것: Map('r/c' → 칸) */
+  async #cells(info, t, spots) {
+    const out = new Map();
+    const ranges = [...new Set(spots.map(([r, c]) => a1(t.title, r, r + 1, c, c + 1)))];
+    for (let i = 0; i < ranges.length; i += 100) {
+      const data = await this.#call('sheets', 'get_spreadsheet', { spreadsheetId: info.id, ranges: ranges.slice(i, i + 100), fields: CELLS });
+      for (const d of data.sheets?.[0]?.data ?? []) out.set(`${d.startRow ?? 0}/${d.startColumn ?? 0}`, toCell(d.rowData?.[0]?.values?.[0]));
+    }
     return out;
   }
 
-  /* [다시 가져오기]. 아직 저장하지 않은 고친 칸은 keep이면 줄이 그대로인 것만 남기고, 아니면 버린다 */
-  async reload(key, keep) {
-    const old = this.#sheet(key), edits = this.edits(key);
-    if (edits.length && typeof keep !== 'boolean') throw new Say(`아직 저장하지 않은 고친 칸이 ${edits.length}개 있어요.`, 409);
-    return this.#run('reload', key, old.title, async (s) => {
-      const fresh = await this.#fetch(s, old.id, key, false);
-      let kept = [];
-      if (keep) kept = edits.filter((e) => sameRow(old, fresh, e.tab, e.r, edits) && fresh.tabs.find((t) => t.id === e.tab)?.cells[e.r]?.[e.c]?.n === e.from && editable(fresh.tabs.find((t) => t.id === e.tab).cells[e.r][e.c]));
-      this.#store(key, fresh);
-      this.#setEdits(key, kept);
-      return { key, title: fresh.title, rows: rowsOf(fresh), kept: kept.length, dropped: edits.length - kept.length };
+  /* 좁게 읽는다. tab 없이: 탭과 제목 줄. find: 그 글이 든 줄만(제목 줄과 함께, 30줄까지). rows: "12-40"처럼(100줄까지). 아무것도 없으면 앞의 20줄 */
+  readSheet({ sheet, tab, find, rows } = {}) {
+    return this.#safe(async () => {
+      const s = this.#byRef(sheet);
+      const info = await this.#info(s.id);
+      this.#remember(info.id, info.title);
+      if (tab == null && find == null && rows == null && info.tabs.length > 1) {
+        const heads = await Promise.all(info.tabs.map(async (t) => (await this.#call('sheets', 'get_values', { spreadsheetId: info.id, range: `${quoteTab(t.title)}!A1:${colName(Math.max(1, t.cols) - 1)}1` })).values?.[0] ?? []));
+        return [`‘${info.title}’의 탭 ${info.tabs.length}개. 탭을 골라 다시 읽는다.`, ...info.tabs.map((t, i) => `- ${t.title}: 제목 줄 ${heads[i].map((h, c) => `${colName(c)} ${short(h, 20)}`).join(' | ') || '(비어 있음)'}`), `구글 시트에서 열기: ${urlOf(info.id)}`].join('\n');
+      }
+      const t = this.#tab(info, tab);
+      const all = await this.#values(info, t);
+      const header = all[0] ?? [];
+      const hidden = privateCols(header, all.slice(1));
+      let picked, what;
+      if (find != null && String(find).trim()) {
+        const want = norm(find);
+        const hit = [];
+        for (let r = 1; r < all.length; r++) if ((all[r] ?? []).some((v, c) => !hidden.has(c) && norm(v).includes(want))) hit.push(r);
+        picked = hit.slice(0, 30);
+        what = `‘${find}’이(가) 든 줄 ${hit.length}개${hit.length > 30 ? ' 가운데 앞의 30개' : ''}`;
+      } else if (rows != null && /^\s*\d+\s*(-\s*\d+\s*)?$/.test(String(rows))) {
+        const [a, b = a] = String(rows).split('-').map((x) => Number(x.trim()));
+        const from = Math.max(2, a), to = Math.min(all.length, b, from + 99);
+        picked = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from - 1 + i);
+        what = `${from}~${to}번째 줄`;
+      } else {
+        picked = Array.from({ length: Math.min(20, Math.max(0, all.length - 1)) }, (_, i) => i + 1);
+        what = '앞의 줄';
+      }
+      // 고르는 줄의 식 칸을 알아 둔다(고칠 때 도움이 되게)
+      const width = Math.max(header.length, ...picked.map((r) => all[r]?.length ?? 0));
+      const formulas = new Set();
+      if (picked.length && width) {
+        for (let i = 0; i < picked.length; i += 30) {
+          const data = await this.#call('sheets', 'get_spreadsheet', { spreadsheetId: info.id, ranges: picked.slice(i, i + 30).map((r) => a1(t.title, r, r + 1, 0, width)), fields: ['sheets.data.startRow', 'sheets.data.rowData.values.userEnteredValue.formulaValue'] });
+          for (const d of data.sheets?.[0]?.data ?? []) (d.rowData?.[0]?.values ?? []).forEach((v, c) => { if (v?.userEnteredValue?.formulaValue) formulas.add(`${d.startRow}/${c}`); });
+        }
+      }
+      const cell = (r, c) => `${colName(c)}=${short(all[r]?.[c])}${formulas.has(`${r}/${c}`) ? '(식)' : ''}`;
+      const line = (r) => `${r + 1}행: ${(all[r] ?? []).map((v, c) => (hidden.has(c) || v === '' || v == null ? null : cell(r, c))).filter(Boolean).join(' | ')}`;
+      const out = [
+        `시트 ‘${info.title}’ sheet=${refOf(info.id)} 탭 ‘${t.title}’: 줄 ${all.length}개 가운데 ${what}. 칸 이름은 열 글자와 줄 번호다(예: K12).`,
+        `1행(제목): ${header.map((h, c) => (hidden.has(c) ? null : `${colName(c)}=${short(h, 30)}`)).filter(Boolean).join(' | ')}`,
+        ...picked.map(line),
+        hidden.size ? `연락처처럼 보이는 열(${[...hidden].map((c) => `${colName(c)} ${short(header[c], 20)}`).join(', ')})은 가게 규칙대로 읽어 오지 않았다. 주인에게 그렇게 했다고 한 줄로 알린다.` : '',
+        `구글 시트에서 열기: ${urlOf(info.id, t.id)}`,
+      ];
+      return out.filter(Boolean).join('\n');
     });
   }
 
-  /* ---------- 고치기 ---------- */
-  /* 칸 하나를 고친다. to가 null이면 원래대로 */
-  edit({ key, tab, r, c, to }) {
-    const s = this.#sheet(key);
-    if (this.job && this.job.key === key && this.job.kind !== 'open') throw new Say('지금 이 시트를 가져오거나 저장하는 중이에요. 끝나면 다시 해 주세요.', 409);
-    const cell = s.tabs.find((t) => t.id === tab)?.cells[r]?.[c];
-    if (!cell) throw new Say('그 칸을 찾지 못했어요. 화면을 새로 고쳐 주세요.', 409);
-    if (cell.f) throw new Say('식으로 계산되는 칸이라 고칠 수 없어요.');
-    if (!editable(cell)) throw new Say('숫자 칸만 고칠 수 있어요.');
-    const list = this.edits(key).filter((e) => !(e.tab === tab && e.r === r && e.c === c));
-    if (to !== null && to !== undefined) {
-      if (typeof to !== 'number' || !Number.isFinite(to) || Math.abs(to) > 1e15) throw new Say('숫자로 적어 주세요.');
-      if (to !== cell.n) list.push({ tab, r, c, from: cell.n, fromText: cell.t, to, toText: likeText(cell.t, to), at: Date.now() });
-    }
-    this.#setEdits(key, list);
-    return { edits: list.filter((e) => e.tab === tab), count: list.length };
+  /* ---------- 고치기: 확인받을 계획 → [네] → 적기 ---------- */
+  /* kind: change_sheet | add_rows | new_sheet | copy_sheet. { deny: 채팅에 돌려줄 글 } 또는 { ask: 화면 물음, plan } */
+  async plan(kind, args, extra = {}) {
+    try {
+      if (kind === 'change_sheet') return await this.#planChange(args);
+      if (kind === 'add_rows') return await this.#planAdd(args);
+      if (kind === 'new_sheet') return await this.#planNew(args, extra.stock);
+      if (kind === 'copy_sheet') return await this.#planCopy(args);
+      return { deny: '모르는 일이다.' };
+    } catch (e) { return { deny: this.#why(e) }; }
   }
-  revert(key) { this.#sheet(key); this.#setEdits(key, []); return { count: 0 }; }
+  apply(plan) {
+    return this.#safe(() => ({ change_sheet: () => this.#applyChange(plan), add_rows: () => this.#applyAdd(plan), new_sheet: () => this.#applyNew(plan), copy_sheet: () => this.#applyCopy(plan) })[plan.kind]());
+  }
 
-  /* ---------- 저장 ---------- */
-  /* [구글에 새 시트로 저장]. 원본을 복사한 새 시트에 고친 칸만 적고, 다시 읽어 확인한다. 새 시트가 지금 보는 시트가 된다.
-     복사와 적기는 따로다. 어디까지 했는지 save.json에 남겨, 중간에 멈춘 뒤 다시 누르면 같은 새 시트에서 이어 간다 */
-  async save(key) {
-    const sheet = this.#sheet(key), edits = this.edits(key);
-    if (!edits.length) throw new Say('고친 칸이 없어요.');
-    if (sheet.loading) throw new Say('아직 시트를 받는 중이에요. 다 받은 뒤에 저장해 주세요.', 409);
-    const planFile = this.#path(key, 'save.json');
-    return this.#run('save', key, sheet.title, async (s) => {
-      if (!this.names.drive) throw new Lost('drive');
-      this.#phase('check');
-      await this.#unchanged(s, sheet, edits);
-      // 같은 가져오기에서 시작한 저장이면 그때 만든 새 시트를 이어 쓴다
-      let plan = readJson(planFile);
-      if (!plan || plan.from !== sheet.id || plan.base !== sheet.at || !plan.copy) {
-        this.#phase('copy');
-        const made = await this.#call(s, 'drive', 'copy_file', { fileId: sheet.id, title: copyTitle(sheet.title) });
-        if (!made.id) throw new GoogleError('복사한 파일의 id가 없음');
-        plan = { from: sheet.id, base: sheet.at, copy: made.id, written: [], at: Date.now() };
-        writeFileSafe(planFile, JSON.stringify(plan));
+  async #planChange({ sheet, tab, cells, replace_formula: replace = false }) {
+    const s = this.#byRef(sheet);
+    if (!Array.isArray(cells) || !cells.length) return { deny: '고칠 칸을 cells에 준다.' };
+    if (cells.length > MAX_CELLS) return { deny: `한 번에 ${MAX_CELLS}칸까지 고친다. 나눠서 부른다.` };
+    const info = await this.#info(s.id);
+    const t = this.#tab(info, tab);
+    const want = [];
+    for (const x of cells) {
+      const m = /^\s*([A-Za-z]{1,3})(\d{1,7})\s*$/.exec(String(x?.cell ?? ''));
+      if (!m) return { deny: `‘${x?.cell}’은(는) 칸 이름이 아니다. K12처럼 칸 하나씩 준다.` };
+      want.push({ r: Number(m[2]) - 1, c: colIndex(m[1].toUpperCase()), value: x.value });
+    }
+    if (new Set(want.map((w) => `${w.r}/${w.c}`)).size !== want.length) return { deny: '같은 칸이 두 번 들었다.' };
+    // 지금 값과 줄·열 이름(첫 열, 제목 줄)을 구글에서 읽는다
+    const spots = want.flatMap((w) => [[w.r, w.c], [0, w.c], [w.r, 0]]);
+    const got = await this.#cells(info, t, spots);
+    const head = await this.#call('sheets', 'get_values', { spreadsheetId: info.id, range: `${quoteTab(t.title)}!A1:${colName(Math.max(1, t.cols) - 1)}1` });
+    const hidden = privateCols(head.values?.[0] ?? [], []);
+    const items = [];
+    for (const w of want) {
+      const now = got.get(`${w.r}/${w.c}`) ?? null;
+      const ref = `${colName(w.c)}${w.r + 1}`;
+      if (w.r === 0) return { deny: `${ref}은(는) 제목 줄이라 고치지 않는다.` };
+      if (hidden.has(w.c)) return { deny: `${ref}은(는) 연락처처럼 보이는 열이라 가게 규칙대로 고치지 않는다.` };
+      if (now?.f && !replace) return { deny: `${ref}에는 식(${now.f})이 들어 있어 고치지 않는다. 주인이 식을 없애고 값으로 바꾸라고 분명히 말한 때만 replace_formula를 true로 다시 부른다.` };
+      if (now?.k === 'date') return { deny: `${ref}은(는) 날짜 칸이라 여기서는 고치지 않는다. 구글 시트에서 고치라고 알린다.` };
+      let value = w.value;
+      if (typeof value === 'string' && (now?.k === 'num' || now?.k === 'other' || (now?.f && now?.n != null))) {
+        const raw = value.replace(/[₩$원,\s]/g, '');
+        if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw)) return { deny: `${ref}은(는) 숫자 칸이다. 숫자로 준다.` };
+        value = Number(raw);
       }
-      this.#phase('write');
-      const info = await this.#arrived(s, plan.copy);
-      const tabOf = new Map(sheet.tabs.map((t, i) => [t.id, (info.sheets.find((x) => x.properties.title === t.title) ?? info.sheets[i])?.properties.sheetId]));
-      if (edits.some((e) => tabOf.get(e.tab) == null)) throw new Say('새 시트에서 같은 탭을 찾지 못했어요. 다시 눌러 주세요.', 502);
-      // 지난번에 적었는데 그사이 되돌린 칸은 원래 숫자로 돌려 적는다
-      const now = new Set(edits.map((e) => `${e.tab}/${e.r}/${e.c}`));
-      const cells = [...edits.map((e) => ({ ...e, value: e.to })), ...plan.written.filter((w) => !now.has(`${w.tab}/${w.r}/${w.c}`)).map((w) => ({ ...w, value: w.from }))];
-      await this.#call(s, 'sheets', 'update_spreadsheet', {
-        spreadsheetId: plan.copy,
-        requests: cells.map((x) => ({ updateCells: { start: { sheetId: tabOf.get(x.tab), rowIndex: x.r, columnIndex: x.c }, rows: [{ values: [{ userEnteredValue: { numberValue: x.value } }] }], fields: 'userEnteredValue' } })),
-      });
-      plan.written = edits.map(({ tab, r, c, from }) => ({ tab, r, c, from }));
-      writeFileSafe(planFile, JSON.stringify(plan));
-      this.#phase('verify', { done: 0 });
-      const copyKey = keyOf(plan.copy);
-      const fresh = await this.#fetch(s, plan.copy, copyKey, false);
-      const { bad, other } = compare(sheet, fresh, edits, tabOf);
-      if (bad.length) throw new Say(`새 시트를 다시 읽어 보니 고친 칸 ${bad.length}개가 다르게 보여요. 다시 눌러 주세요.`, 502);
-      // 새 시트가 지금 보는 시트가 된다. 원래 시트는 목록에 남고 고친 표시는 비운다
-      this.#store(copyKey, fresh);
-      this.#setEdits(copyKey, []);
-      this.#setEdits(key, []);
-      fs.rmSync(planFile, { force: true });
-      this.#remember(copyKey);
-      return { key: copyKey, title: fresh.title, url: fresh.url, count: edits.length, other: other.length };
+      if (typeof value !== 'number' && typeof value !== 'string') return { deny: `${ref}의 새 값은 숫자나 글로 준다.` };
+      if (typeof value === 'number' && !Number.isFinite(value)) return { deny: `${ref}의 새 값이 숫자가 아니다.` };
+      if (typeof value === 'string' && value.length > 1000) return { deny: `${ref}의 글이 너무 길다.` };
+      const label = [short(got.get(`${w.r}/0`)?.t, 20), short(got.get(`0/${w.c}`)?.t, 20)].filter((x, i) => x && !(i === 0 && w.c === 0) && !(i === 0 && hidden.has(0))).join(' · ');
+      items.push({ ref, r: w.r, c: w.c, now, value, label });
+    }
+    const show = (x) => `${x.ref}${x.label ? ` (${x.label})` : ''}: ${x.now?.t || '(빈 칸)'} → ${typeof x.value === 'number' && x.now?.t ? likeText(x.now.t, x.value) : x.value === '' ? '(빈 칸)' : x.value}`;
+    const fx = items.filter((x) => x.now?.f);
+    const lines = items.slice(0, SHOW).map(show);
+    if (items.length > SHOW) lines.push(`외 ${items.length - SHOW}칸`);
+    this.#remember(info.id, info.title);
+    return {
+      ask: {
+        q: `‘${info.title}’의 ‘${t.title}’ 탭에서 칸 ${items.length}개를 바꿀까요?`,
+        addedTitle: '바뀌는 칸 (지금 → 새 값)', added: lines.join('\n'),
+        ...(fx.length ? { removedTitle: '없어지는 식', removed: fx.slice(0, SHOW).map((x) => `${x.ref}: ${x.now.f}`).join('\n') } : {}),
+        note: `구글 시트의 원래 칸에 바로 적어요.${fx.length ? ' 식은 없어지고 적은 값만 남아요.' : ''}`,
+      },
+      plan: { kind: 'change_sheet', id: info.id, title: info.title, tab: t.title, gid: t.id, items },
+    };
+  }
+  async #applyChange(p) {
+    const info = await this.#info(p.id);
+    const t = this.#tab(info, p.tab);
+    // [네] 뒤에 다시 읽어, 상자에 보인 지금 값과 같을 때만 적는다
+    const now = await this.#cells(info, t, p.items.map((x) => [x.r, x.c]));
+    const moved = p.items.filter((x) => !same(now.get(`${x.r}/${x.c}`), x.now));
+    if (moved.length) return `확인한 뒤에 구글에서 값이 바뀐 칸이 있어 아무것도 적지 않았다: ${moved.slice(0, 5).map((x) => `${x.ref} ${x.now?.t || '(빈 칸)'} → 지금 ${now.get(`${x.r}/${x.c}`)?.t || '(빈 칸)'}`).join(', ')}. 주인에게 알리고, 다시 읽은 뒤 물어본다.`;
+    await this.#call('sheets', 'update_spreadsheet', {
+      spreadsheetId: p.id,
+      requests: p.items.map((x) => ({ updateCells: { start: { sheetId: t.id, rowIndex: x.r, columnIndex: x.c }, rows: [{ values: [{ userEnteredValue: typeof x.value === 'number' ? { numberValue: x.value } : { stringValue: x.value } }] }], fields: 'userEnteredValue' } })),
     });
-  }
-  /* 원본을 다시 읽어, 고친 칸이 있는 줄이 가져올 때와 같은지 본다. 줄이 밀리거나 정렬이 바뀌었으면 멈춘다 */
-  async #unchanged(s, sheet, edits) {
-    const info = await this.#call(s, 'sheets', 'get_spreadsheet', { spreadsheetId: sheet.id, fields: INFO });
-    for (const t of sheet.tabs) {
-      const rows = [...new Set(edits.filter((e) => e.tab === t.id).map((e) => e.r))];
-      if (!rows.length) continue;
-      const now = info.sheets?.find((x) => x.properties?.sheetId === t.id);
-      if (!now) throw new Say(CHANGED, 409);
-      const cols = Math.max(1, t.cols);
-      for (let i = 0; i < rows.length; i += 100) {
-        const part = rows.slice(i, i + 100);
-        const data = await this.#call(s, 'sheets', 'get_spreadsheet', { spreadsheetId: sheet.id, ranges: part.map((r) => a1(now.properties.title, r, r + 1, 0, cols)), fields: GRID });
-        const got = data.sheets?.[0]?.data ?? [];
-        part.forEach((r, k) => {
-          const fresh = trim((got[k]?.rowData?.[0]?.values ?? []).map(toCell));
-          if (!sameCells(t.cells[r], fresh)) throw new Say(CHANGED, 409);
-        });
-      }
-    }
-  }
-  /* 드라이브로 만든 새 시트가 Sheets에 보일 때까지 기다린다(만든 직후에는 잠깐 안 보일 때가 있다) */
-  async #arrived(s, id) {
-    const end = Date.now() + this.copyWaitMs;
-    for (;;) {
-      try {
-        const info = await this.#call(s, 'sheets', 'get_spreadsheet', { spreadsheetId: id, fields: INFO });
-        if (info.sheets?.length) return info;
-      } catch (e) { if (!(e instanceof GoogleError) || Date.now() > end) throw e; }
-      if (Date.now() > end) throw new GoogleError('복사한 시트가 보이지 않음');
-      await sleep(Math.max(this.pollMs, 1000));
-    }
+    const after = await this.#cells(info, t, p.items.map((x) => [x.r, x.c]));
+    const bad = p.items.filter((x) => { const a = after.get(`${x.r}/${x.c}`); return typeof x.value === 'number' ? a?.n !== x.value : (a?.t ?? '') !== x.value; });
+    const done = p.items.map((x) => `${x.ref}${x.label ? ` (${x.label})` : ''}: ${x.now?.t || '(빈 칸)'} → ${after.get(`${x.r}/${x.c}`)?.t || '(빈 칸)'}`);
+    return [bad.length ? `적었지만 다시 읽어 보니 ${bad.map((x) => x.ref).join(', ')}이(가) 기대와 다르게 보인다. 주인에게 구글 시트에서 확인하라고 한다.` : `적고 다시 읽어 확인했다. ‘${p.title}’ ‘${p.tab}’ 탭:`,
+      ...done.slice(0, 20), done.length > 20 ? `외 ${done.length - 20}칸` : '', `구글 시트에서 열기: ${urlOf(p.id, t.id, p.items[0].ref)}`].filter(Boolean).join('\n');
   }
 
-  /* [시트 닫기]. 목록에서 빼고 가져온 사본을 지운다. 저장하지 않은 고친 칸이 있으면 force일 때만 */
-  close(key, force = false) {
-    this.#sheet(key);
-    if (this.job?.key === key) throw new Say('지금 이 시트를 가져오거나 저장하는 중이에요.', 409);
-    const n = this.edits(key).length;
-    if (n && !force) throw new Say(`아직 저장하지 않은 고친 칸이 ${n}개 있어요.`, 409);
-    const order = this.saved.order.filter((k) => k !== key);
-    this.#keep({ order, current: this.saved.current === key ? order[0] ?? null : this.saved.current });
-    this.cache.delete(key);
-    fs.rmSync(path.join(this.dir, key), { recursive: true, force: true });
-    return { ok: true };
+  async #planAdd({ sheet, tab, rows }) {
+    const s = this.#byRef(sheet);
+    if (!Array.isArray(rows) || !rows.length || !rows.every(Array.isArray)) return { deny: '덧붙일 줄을 rows에 [[칸, 칸, …], …]로 준다.' };
+    if (rows.length > MAX_ADD) return { deny: `한 번에 ${MAX_ADD}줄까지 덧붙인다.` };
+    const info = await this.#info(s.id);
+    const t = this.#tab(info, tab);
+    const all = await this.#values(info, t);
+    const header = all[0] ?? [];
+    const hidden = privateCols(header, all.slice(1));
+    for (const row of rows) {
+      if (row.some((v, c) => hidden.has(c) && v != null && v !== '')) return { deny: `연락처처럼 보이는 열(${[...hidden].map(colName).join(', ')})에는 가게 규칙대로 적지 않는다. 그 칸을 비우고 다시 부른다.` };
+      if (row.some((v) => v != null && typeof v !== 'number' && typeof v !== 'string')) return { deny: '칸은 숫자나 글로 준다.' };
+    }
+    const show = (row) => row.map((v, c) => (v === '' || v == null ? null : `${short(header[c], 12) || colName(c)}=${short(v, 30)}`)).filter(Boolean).join(' · ');
+    const lines = rows.slice(0, SHOW).map(show);
+    if (rows.length > SHOW) lines.push(`외 ${rows.length - SHOW}줄`);
+    this.#remember(info.id, info.title);
+    return {
+      ask: { q: `‘${info.title}’의 ‘${t.title}’ 탭 맨 아래에 줄 ${rows.length}개를 덧붙일까요?`, addedTitle: `덧붙일 줄 (${all.length + 1}번째 줄부터)`, added: lines.join('\n'), note: '구글 시트의 원래 탭에 바로 적어요. 있던 줄은 건드리지 않아요.' },
+      plan: { kind: 'add_rows', id: info.id, title: info.title, tab: t.title, count: all.length, rows },
+    };
+  }
+  async #applyAdd(p) {
+    const info = await this.#info(p.id);
+    const t = this.#tab(info, p.tab);
+    const all = await this.#values(info, t);
+    if (all.length !== p.count) return `확인한 뒤에 ‘${p.tab}’ 탭의 줄 수가 바뀌어(${p.count} → ${all.length}) 아무것도 적지 않았다. 다시 읽은 뒤 물어본다.`;
+    await this.#call('sheets', 'update_spreadsheet', {
+      spreadsheetId: p.id,
+      requests: [{ appendCells: { sheetId: t.id, rows: p.rows.map((row) => ({ values: row.map((v) => (v === '' || v == null ? {} : { userEnteredValue: typeof v === 'number' ? { numberValue: v } : { stringValue: String(v) } })) })), fields: 'userEnteredValue' } }],
+    });
+    const after = await this.#values(info, t);
+    const added = after.slice(p.count, p.count + p.rows.length);
+    const ok = added.length === p.rows.length;
+    return [ok ? `덧붙이고 다시 읽어 확인했다. ‘${p.title}’ ‘${p.tab}’ 탭 ${p.count + 1}~${p.count + p.rows.length}번째 줄.` : '덧붙였지만 다시 읽어 보니 줄 수가 기대와 다르다. 주인에게 구글 시트에서 확인하라고 한다.',
+      `구글 시트에서 열기: ${urlOf(p.id, t.id, `A${p.count + 1}`)}`].join('\n');
   }
 
-  /* ---------- 채팅 ---------- */
-  /* 채팅이 가져온 시트를 읽는다. sheet·tab은 이름의 일부, from은 1부터 */
-  forChat({ sheet, tab, from_row: from = 1, rows: count = 100 } = {}) {
-    const all = this.list().sheets;
-    if (!all.length) return '가져온 구글 시트가 없다. 주인에게 위쪽 [시트] 탭에서 구글 시트 주소를 붙여 넣어 가져오라고 안내한다.';
-    const day = (at) => new Date(at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    if (!sheet && !tab) {
-      return ['가져온 구글 시트:', ...all.map((s) => `- ${s.title} (${day(s.at)}에 가져옴${s.edits ? `, 아직 구글에 저장하지 않은 고친 칸 ${s.edits}개` : ''}): 탭 ${s.tabs.map((t) => `${t.title} ${t.rows}줄`).join(', ')}`), '탭 하나를 보려면 sheet와 tab을 주고 다시 부른다.'].join('\n');
+  async #planNew({ title, source = 'stock', rows }, stock) {
+    if (!this.names.drive && this.state !== 'unknown') throw new Lost('drive');
+    if (this.state === 'unknown') { await this.check(); if (!this.names.sheets) throw new Lost('sheets'); if (!this.names.drive) throw new Lost('drive'); }
+    let table;
+    if (source === 'stock') {
+      table = stock?.();
+      if (!table?.rows?.length) return { deny: '가져온 카페24 재고가 없다. 주인에게 위의 [재고 가져오기]를 먼저 눌러 달라고 한다.' };
+    } else {
+      if (!Array.isArray(rows) || rows.length < 2 || !rows.every(Array.isArray)) return { deny: 'rows에 [[제목 칸들], [칸들], …]을 준다.' };
+      if (rows.length > 5001) return { deny: '5,000줄까지 만든다.' };
+      table = { header: rows[0].map(String), rows: rows.slice(1) };
     }
-    const want = (a, b) => String(a).normalize('NFC').toLowerCase().includes(String(b ?? '').normalize('NFC').toLowerCase());
-    const s = all.find((x) => x.key === this.saved.current && (!sheet || want(x.title, sheet))) ?? all.find((x) => !sheet || want(x.title, sheet));
-    if (!s) return `"${sheet}"(이)라는 시트를 가져온 적이 없다. 가져온 시트: ${all.map((x) => x.title).join(', ')}`;
-    const t = s.tabs.find((x) => !tab || want(x.title, tab));
-    if (!t) return `"${s.title}"에 "${tab}" 탭이 없다. 탭: ${s.tabs.map((x) => x.title).join(', ')}`;
-    const { tab: full, edits } = this.tab(s.key, t.id);
-    const a = Math.max(1, Math.floor(from)), b = Math.min(full.rows, a + Math.min(200, Math.max(1, Math.floor(count))) - 1);
-    const by = new Map(edits.map((e) => [`${e.r}/${e.c}`, e]));
-    const lines = [];
-    for (let r = a - 1; r < b; r++) {
-      const row = full.cells[r] ?? [];
-      const cells = Array.from({ length: full.cols }, (_, c) => {
-        const e = by.get(`${r}/${c}`);
-        return e ? `${e.toText}(고침, 아직 구글에 저장 안 함. 원래 ${e.fromText})` : String(row[c]?.t ?? '').replace(/[\t\r\n]+/g, ' ');
-      });
-      lines.push(`${r + 1}\t${cells.join('\t')}`);
-    }
-    return [`시트 "${s.title}" 탭 "${full.title}", ${full.rows}줄 가운데 ${a}~${b}줄(${day(s.at)}에 가져옴). 칸은 탭으로 나눴고 맨 앞은 줄 번호다. 식이 든 칸은 계산된 값이다.`, ...lines].join('\n');
+    const name = String(title ?? '').trim() || (source === 'stock' ? `카페24 재고 ${table.date ?? ''}`.trim() : '새 시트');
+    if (name.length > 200) return { deny: '이름이 너무 길다.' };
+    const lines = [table.header.join(' · '), ...table.rows.slice(0, 3).map((r) => r.map((v) => short(v, 20)).join(' · '))];
+    if (table.rows.length > 3) lines.push(`외 ${table.rows.length - 3}줄`);
+    return {
+      ask: { q: `구글 드라이브에 새 시트 ‘${name}’를 만들까요?`, addedTitle: `들어갈 표 (줄 ${table.rows.length}개, 열 ${table.header.length}개)`, added: lines.join('\n'), note: '새 시트를 만들어요. 있는 시트는 건드리지 않아요.' },
+      plan: { kind: 'new_sheet', title: name, header: table.header, rows: table.rows },
+    };
+  }
+  async #applyNew(p) {
+    const cell = (v) => { const s = String(v ?? ''); const t = /^[=+\-@]/.test(s) && typeof v !== 'number' ? `'${s}` : s; return /[",\r\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t; };
+    const csv = [p.header, ...p.rows].map((r) => r.map(cell).join(',')).join('\n');
+    const made = await this.#call('drive', 'create_file', { title: p.title, textContent: csv, contentMimeType: 'text/csv' });
+    if (!made.id) throw new GoogleError('만든 파일의 id가 없음');
+    this.#remember(made.id, p.title);
+    return `새 구글 시트 ‘${p.title}’를 만들었다(줄 ${p.rows.length}개). 만든 직후에는 구글에서 내용이 보이기까지 몇 초 걸릴 수 있다.\nsheet=${refOf(made.id)}\n구글 시트에서 열기: ${urlOf(made.id)}`;
+  }
+
+  async #planCopy({ sheet, title }) {
+    const s = this.#byRef(sheet);
+    if (this.state === 'unknown') await this.check();
+    if (!this.names.drive) throw new Lost('drive');
+    const info = await this.#info(s.id);
+    const name = String(title ?? '').trim() || `${info.title} 사본`;
+    return {
+      ask: { q: `‘${info.title}’의 사본을 ‘${name}’(으)로 만들까요?`, note: '원래 시트는 그대로 두고 새 사본을 만들어요.' },
+      plan: { kind: 'copy_sheet', id: info.id, title: info.title, name },
+    };
+  }
+  async #applyCopy(p) {
+    const made = await this.#call('drive', 'copy_file', { fileId: p.id, title: p.name });
+    if (!made.id) throw new GoogleError('복사한 파일의 id가 없음');
+    this.#remember(made.id, p.name);
+    return `‘${p.title}’의 사본 ‘${p.name}’를 만들었다.\nsheet=${refOf(made.id)}\n구글 시트에서 열기: ${urlOf(made.id)}`;
   }
 }
 
-const rowsOf = (sheet) => sheet.tabs.reduce((n, t) => n + t.rows, 0);
-function copyTitle(title) {
-  const d = new Date(), p = (n) => String(n).padStart(2, '0');
-  return `${title} (대시보드에서 고침 ${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())})`;
-}
-/* 두 줄의 칸이 같은지: 보이는 글자, 숫자 값, 식 */
-function sameCells(a, b) {
-  const n = Math.max(a?.length ?? 0, b?.length ?? 0);
-  for (let c = 0; c < n; c++) {
-    const x = a?.[c] ?? null, y = b?.[c] ?? null;
-    if ((x?.t ?? '') !== (y?.t ?? '') || (x?.n ?? null) !== (y?.n ?? null) || (x?.f ?? null) !== (y?.f ?? null)) return false;
-  }
-  return true;
-}
-/* 고친 칸이 있는 줄에서 고친 칸을 뺀 나머지가 같은지 */
-function sameRow(a, b, tab, r, edits) {
-  const skip = new Set(edits.filter((e) => e.tab === tab && e.r === r).map((e) => e.c));
-  const strip = (row) => (row ?? []).map((x, c) => (skip.has(c) ? null : x));
-  return sameCells(strip(a.tabs.find((t) => t.id === tab)?.cells[r]), strip(b.tabs.find((t) => t.id === tab)?.cells[r]));
-}
-/* 원본(가져온 것)과 저장한 새 시트를 견준다. bad: 고친 칸인데 숫자가 다른 것, other: 고치지 않았고 식도 아닌데 글자가 다른 것 */
-function compare(orig, fresh, edits, tabOf) {
-  const bad = [], other = [];
-  const by = new Map(edits.map((e) => [`${e.tab}/${e.r}/${e.c}`, e]));
-  for (const t of orig.tabs) {
-    const f = fresh.tabs.find((x) => x.id === tabOf.get(t.id));
-    if (!f) { other.push(`${t.title}`); continue; }
-    const rows = Math.max(t.rows, f.rows);
-    for (let r = 0; r < rows; r++) {
-      const n = Math.max(t.cells[r]?.length ?? 0, f.cells[r]?.length ?? 0);
-      for (let c = 0; c < n; c++) {
-        const x = t.cells[r]?.[c] ?? null, y = f.cells[r]?.[c] ?? null;
-        const e = by.get(`${t.id}/${r}/${c}`);
-        if (e) { if (y?.n !== e.to) bad.push([t.id, r, c]); continue; }
-        if (x?.f || y?.f) continue; // 식의 결과는 구글이 다시 계산한다
-        if ((x?.t ?? '') !== (y?.t ?? '')) other.push([t.id, r, c]);
-      }
-    }
-  }
-  return { bad, other };
+/* 상자에 보인 칸과 지금 칸이 같은지(보이는 글자, 숫자, 식) */
+function same(a, b) {
+  return (a?.t ?? '') === (b?.t ?? '') && (a?.n ?? null) === (b?.n ?? null) && (a?.f ?? null) === (b?.f ?? null);
 }

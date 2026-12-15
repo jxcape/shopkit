@@ -105,19 +105,10 @@ async function main() {
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
   const reader = { get mall() { return mallNow(); }, fetchStock: async () => (chrome.use ? await chrome.fetchStock(mallNow() ?? office.lastMall()) : null) ?? cafe24.fetchStock() };
   const office = new Office({ shop, cafe24: reader, onChange: () => tellData() });
-  // 구글 시트: Claude 계정의 구글 커넥터를 모델 없이 부른다. 가져온 사본은 data/sheets에
-  const sheets = new Sheets({ dir: P.data, onChange: () => tellStatus(), onData: (d) => tell('sheets', d) });
-  /* 시트를 가져오거나 저장하는 일: 곧바로 끝나지 않으면(주소가 틀렸거나 다른 일을 하는 중이 아니면) 바로 대답하고, 끝나면 시트 화면과 알림에 알린다 */
-  const sheetJob = async (promise, done) => {
-    const quick = await Promise.race([promise, new Promise((r) => setTimeout(() => r(null), 50))]);
-    if (quick?.already) return quick;
-    promise.then((v) => { tell('sheets', { key: v.key, ...(v.url ? { saved: { url: v.url, title: v.title, count: v.count, other: v.other } } : {}) }); tell('notice', { s: done(v) }); }, (e) => {
-      if (!(e instanceof Say)) console.error('시트 오류:', e?.stack || e);
-      tell('sheets', {});
-      tell('notice', { s: e instanceof Say ? e.message : '잠시 문제가 생겼어요. 다시 해 주세요.', bad: true });
-    });
-    return { started: true };
-  };
+  // 구글 시트: 채팅이 Claude 계정의 구글 커넥터로 다룬다. 커넥터는 모델 없는 세션에서 정해진 도구만 부르고, 시트 내용은 PC에 두지 않는다
+  const sheets = new Sheets({ dir: P.data, onChange: () => tellStatus() });
+  /* 채팅 도구가 쓰는 것. 새 시트를 카페24 재고로 만들 때의 표는 대시보드가 만든다 */
+  const sheetWork = { findSheet: (a) => sheets.findSheet(a), readSheet: (a) => sheets.readSheet(a), plan: (k, a) => sheets.plan(k, a, { stock: () => office.stockTable() }), apply: (p) => sheets.apply(p) };
   const working = () => cafe24.job ?? chrome.job;
   /* 카페24 연결: 보통 창으로(크롬 길을 골랐으면 평소 크롬의 새 탭으로, 안 되면 보통 창으로). 창을 닫아 연결되면 재고까지 한 번 가져온다 */
   const startConnect = () => {
@@ -129,7 +120,7 @@ async function main() {
   };
   const chat = new Chat({
     shop,
-    work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), readSheet: (a) => sheets.forChat(a) },
+    work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), sheets: sheetWork },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });
@@ -150,14 +141,14 @@ async function main() {
     tell('bye');
     const s = readJson(P.serverFile);
     if (s && s.pid === process.pid) fs.rmSync(P.serverFile, { force: true });
-    cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop();
+    cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop(); sheets.close();
     app.server.close();
     for (let i = 0; i < 25 && (working() || (chat.turn && !chat.turn.done)); i++) await sleep(200);
     process.exit(0);
   }
   let idleSince = Date.now();
   setInterval(() => {
-    if (live.size || working() || sheets.job || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
+    if (live.size || working() || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
     else if (Date.now() - idleSince > IDLE_MS) quit();
   }, Math.min(5000, IDLE_MS / 2));
 
@@ -179,6 +170,7 @@ async function main() {
       res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
       res.on('close', () => { live.delete(res); idleSince = Date.now(); });
       claude.check();
+      if (claude.state === 'in' && sheets.state === 'unknown') sheets.check(); // 위쪽에 구글 연결 상태를 보이려고 한 번 본다
       checkFiles();
       if (wantOpen && chrome.use && claude.state === 'in') chrome.check(); // 그사이 크롬 확장을 끄거나 켰을 수 있다
     },
@@ -206,22 +198,9 @@ async function main() {
     'POST /api/records/restore': ({ body }) => changed(office.restore(body)),
     'POST /api/count': ({ body }) => changed(office.count(body)),
 
-    'GET /api/sheets': () => sheets.list(),
-    'GET /api/sheets/tab': ({ url }) => sheets.tab(url.searchParams.get('key') ?? '', url.searchParams.get('tab')),
     'POST /api/sheets/check': async () => { if (claude.state === 'in') await sheets.check(); return status(); },
     'POST /api/sheets/connect': () => { if (claude.state !== 'in') throw new Say('먼저 Claude에 연결해 주세요. 구글 연결은 Claude 계정에 붙어요.', 409); return sheets.openConnectors(); },
     'POST /api/sheets/later': ({ body }) => { sheets.later(body.on !== false); return status(); },
-    'POST /api/sheets/open': ({ body }) => {
-      if (claude.state !== 'in') throw new Say('먼저 Claude에 연결해 주세요.', 409);
-      // 이미 연 시트면 바로 고른다
-      return sheetJob(sheets.open(String(body.url ?? '')), (v) => `‘${v.title}’ 시트를 가져왔어요.`);
-    },
-    'POST /api/sheets/reload': ({ body }) => sheetJob(sheets.reload(String(body.key ?? ''), body.keep), (v) => `‘${v.title}’ 시트를 새로 받았어요.${v.dropped ? ` 구글에서 바뀐 줄의 고친 칸 ${v.dropped}개는 뺐어요.` : ''}`),
-    'POST /api/sheets/current': ({ body }) => sheets.pick(String(body.key ?? '')),
-    'POST /api/sheets/edit': ({ body }) => sheets.edit({ key: String(body.key ?? ''), tab: Number(body.tab), r: Number(body.r), c: Number(body.c), to: body.to ?? null }),
-    'POST /api/sheets/revert': ({ body }) => sheets.revert(String(body.key ?? '')),
-    'POST /api/sheets/save': ({ body }) => sheetJob(sheets.save(String(body.key ?? '')), (v) => `구글에 새 시트로 저장했어요. 고친 칸 ${v.count}개를 적었어요.`),
-    'POST /api/sheets/close': ({ body }) => sheets.close(String(body.key ?? ''), body.force === true),
 
     'POST /api/icon/again': () => icon.again(),
     'POST /api/icon/seen': () => { icon.seen(); return status(); },
