@@ -139,9 +139,17 @@ function showTab() {
   closePops();
   hideRowTip();
   if (!S) return;
+  redrawTab();
+  if (cur === 'records' && PENDING_FORM) applyPendingForm();
+}
+/* 보이는 탭의 그래프·표를 지금 폭으로 다시 그린다(탭을 옮길 때, 창이나 그릇의 폭이 바뀔 때).
+   자료(S)를 받기 전에도 불린다. 휴대폰 크기 창은 페이지를 여는 중에 resize를 한 번 내고, 사람이 여는 중에 창 크기를 바꿀 수도 있다.
+   그때는 그리지 않는다. 자료가 오면 renderAll이 그린다 */
+function redrawTab() {
+  if (!S) return;
+  const cur = currentTab();
   if (cur === 'overview') { drawOverviewChart(); drawItemChart(); Overview.drawProfit(); }
   if (cur === 'stock') renderStock();
-  if (cur === 'records' && PENDING_FORM) applyPendingForm();
 }
 window.addEventListener('hashchange', () => { showTab(); window.scrollTo(0, 0); });
 
@@ -288,14 +296,14 @@ function table(head, rows, rowAttrs) {
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (currentTab() === 'stock') renderStock(); if (currentTab() === 'overview') { drawOverviewChart(); drawItemChart(); Overview.drawProfit(); } }, 150);
+  resizeTimer = setTimeout(redrawTab, 150);
 });
 // 그래프는 그릇의 폭이 바뀔 때마다 다시 그린다 (숨겨졌다 보일 때, 창 크기가 바뀔 때)
 let chartWidth = 0;
 if (window.ResizeObserver) {
   new ResizeObserver((entries) => {
     const w = Math.round(entries[0].contentRect.width);
-    if (w > 0 && w !== chartWidth) { chartWidth = w; if (S && currentTab() === 'overview') { drawOverviewChart(); drawItemChart(); Overview.drawProfit(); } }
+    if (w > 0 && w !== chartWidth) { chartWidth = w; redrawTab(); }
   }).observe(document.getElementById('big-chart'));
 }
 

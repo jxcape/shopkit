@@ -1,5 +1,5 @@
 // 메인 화면(개요)을 실제로 띄워 본다: 네 덩어리의 순서, 판매 흐름의 점 숨김과 올렸을 때·눌렀을 때의 표시, 범례로 선 끄기와 기억,
-// 상품이 많을 때의 '그 밖', 알림에서 품목 줄로 가기와 채팅 입력칸 채우기. Claude Code는 가짜(fake-claude.mjs)다.
+// 상품이 많을 때의 '그 밖', 알림에서 품목 줄로 가기와 채팅 입력칸 채우기, 자료를 받기 전의 창 크기 바뀜. Claude Code는 가짜(fake-claude.mjs)다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -60,7 +60,7 @@ async function open(t, { viewport = WIDE, fill = null, touch = false } = {}) {
   };
   await page.goto(`http://127.0.0.1:${info.port}/?token=${info.token}`);
   await ready();
-  return { page, errors, shop, reload: async () => { await page.reload(); await ready(); } };
+  return { page, errors, shop, ready, reload: async () => { await page.reload(); await ready(); } };
 }
 const flow = (page) => page.evaluate(() => {
   const g = document.querySelector('#big-chart svg.chart:not(.bars)');
@@ -117,6 +117,35 @@ test('판매 흐름(좁은 창, 터치): 누른 날짜에서 점과 값이 보�
   assert.deepEqual([a.marks, a.tip], [3, true]);
   await page.touchscreen.tap(20, (await page.locator('#flow-card h2').boundingBox()).y + 4);
   assert.equal((await flow(page)).tip, false);
+  assert.deepEqual(errors, []);
+});
+
+// 휴대폰 크기 창은 페이지를 여는 중에 resize를 한 번 낸다. 그 뒤 150ms 안에 자료가 오지 않으면(느린 PC)
+// 예전에는 다시 그리기가 자료 없이 돌아 'Cannot read properties of null (reading 'start')'가 났다
+test('자료를 받기 전에 창 크기가 바뀌고, 탭을 옮기고, 다시 받기가 겹쳐도 화면 오류가 없고, 자료가 오면 그대로 그린다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors, ready } = await open(t, { viewport: NARROW, touch: true });
+  const held = [];
+  let hold = true;
+  await page.route((url) => url.pathname === '/api/state', (route) => (hold ? held.push(route) : route.continue()));
+  await page.reload();
+  await page.waitForFunction(() => typeof reload === 'function');
+  for (let i = 0; i < 100 && !held.length; i++) await sleep(20);
+  assert.equal(held.length, 1, '자료를 붙잡아 두었다');
+  await page.setViewportSize({ width: 380, height: NARROW.height });
+  await page.evaluate(() => { location.hash = '#stock'; });
+  await page.setViewportSize({ width: 360, height: NARROW.height });
+  await page.evaluate(() => { location.hash = '#overview'; });
+  await page.setViewportSize(NARROW);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // 다시 받기(저절로 가져오기 알림과 같은 reload)
+  await sleep(500); // 크기 바뀜 뒤의 다시 그리기(150ms)가 자료 없이 돈다
+  assert.equal(await page.evaluate(() => S), null, '아직 자료가 없다');
+  assert.deepEqual(errors, []);
+  assert.ok(held.length >= 2, '여는 것과 다시 받기가 둘 다 기다리는 중');
+  hold = false;
+  for (const r of held) await r.continue();
+  await ready();
+  assert.equal((await flow(page)).lines, 3);
+  assert.ok(await page.locator('#profit-chart rect.p-rev').count());
   assert.deepEqual(errors, []);
 });
 
