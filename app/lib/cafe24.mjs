@@ -8,7 +8,7 @@ import { browserAt, listBrowsers, runnable } from './browser.mjs';
 import { monthlyDefaults, PageError, readAllGoods, readAllPages, readMonthlyPage } from './stockpage.mjs';
 import { localDate, readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
-import { openPlain } from './plain.mjs';
+import { endProcesses, holders, openPlain } from './plain.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NOT_MALL = new Set(['www', 'eclogin', 'login', 'user', 'auth', 'account', 'accounts', 'support', 'ecsupport', 'store', 'hosting', 'echosting', 'img', 'partners', 'developers', 'm']);
@@ -126,9 +126,11 @@ export class Cafe24 {
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
      headless: 앱이 붙는 창을 화면 없이 띄우나. 같은 전용 자리를 쓰므로 보통 창에서 한 로그인이 그대로 쓰인다
-     hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다 */
-  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = true, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000 }) {
-    Object.assign(this, { dir, linkFile, site, browsers, headless, plain, lastMall, onChange, loginTimeout, hiddenMs, job: null });
+     hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다
+     freeMs: 로그인 창을 띄우기 전에, 우리가 띄웠던 브라우저가 그 자리에서 나가기를 더 기다리는 시간. 넘으면 끝낸다
+     holders: 그 자리를 쓰는 브라우저 본체의 프로세스 번호들 */
+  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = true, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000, freeMs = 30000, holders: holding = holders }) {
+    Object.assign(this, { dir, linkFile, site, browsers, headless, plain, lastMall, onChange, loginTimeout, hiddenMs, freeMs, holding, job: null });
     /* 남기는 것: mall 쇼핑몰, out 로그인이 풀렸나, exe 로그인한 브라우저, kept '이전 세션의 탭 열기'를 켜 둔 브라우저들 */
     this.link = readJson(linkFile, {}) ?? {};
   }
@@ -341,10 +343,11 @@ export class Cafe24 {
     if (this.mall && !this.link.out) this.#save({ out: true });
     await this.#close();
     const b = await this.#keepSignIn();
-    await sleep(500); // 설정을 바꾸려고 잠깐 띄웠던 브라우저가 자리를 비우도록
     for (const until = Date.now() + this.loginTimeout; ;) {
       this.job.done = false;
-      this.#phase('plain');
+      // 창이 보일 때까지는 '열린 창에서 로그인'이라고 하지 않는다(#untilClosed가 창을 보면 plain으로 바꾼다)
+      this.#phase('open');
+      await this.#free(b);
       const other = this.plain({ exe: b.run, profile: b.profile, url: this.site.login });
       this.job.other = other;
       try { await this.#untilClosed(other); this.#phase('check'); } finally { this.job.other = null; await other.end(); }
@@ -371,12 +374,33 @@ export class Cafe24 {
     const b = await this.#browser();
     const kept = this.link.kept ?? (this.link.plain ? ['edge'] : []); // 엣지만 쓰던 때에는 적어 두지 않았다
     if (kept.includes(b.kind)) return b;
+    await this.#free(b); // 앞서 읽던 창이 아직 나가는 중이면 이 자리에 붙지 못한다
     const w = await this.#attach({ headless: true });
-    try {
-      if (await w.keepSignIn()) this.#save({ kept: [...new Set([...kept, w.browser.kind])] });
-      else console.error(`${w.browser.label} 설정을 바꾸지 못함: 창을 닫으면 로그인이 지워질 수 있음`);
-    } finally { await w.close(); }
+    let set = false;
+    try { set = await w.keepSignIn(); } finally { await w.close(); }
+    // 바꾼 설정은 브라우저가 나가면서 파일에 남는다. 나가기 전에 끝내야 했으면 남았다고 믿지 않고 다음에 또 켠다
+    const ended = (await this.#free(w.browser)) === 'ended';
+    if (set && !ended) this.#save({ kept: [...new Set([...kept, w.browser.kind])] });
+    else console.error(`${w.browser.label} 설정을 ${set ? '바꿨지만 브라우저를 끝내야 해서 남았는지 모름' : '바꾸지 못함'}: 창을 닫으면 로그인이 지워질 수 있음`);
     return w.browser; // 띄우지 못해 다른 브라우저로 물러났을 수 있다
+  }
+  /* 로그인 창을 띄우기 전에 그 자리를 쓰는 브라우저 본체가 다 나갔는지 본다. 크롬 계열은 같은 자리에 본체가 살아 있으면 새로 켠 것을 거기에 넘기고 끝나서,
+     그 본체가 화면 없이 띄운 우리 창이면 로그인 창이 화면에 뜨지 않는다(크롬·엣지 모두 4/4. 느린 PC에서는 우리 창을 닫는 데 15초를 넘기기도 한다).
+     남아 있으면 나가기를 기다리고, freeMs를 넘으면 닫아 달라고 한 뒤 끝낸다. 그 자리에는 우리가 띄운 브라우저만 뜬다.
+     'free' 처음부터 비었다, 'waited' 기다리니 나갔다, 'ended' 끝냈다 */
+  async #free(b) {
+    let ids = await this.holding(b.run, b.profile);
+    if (!ids.length) return 'free';
+    const until = Date.now() + this.freeMs;
+    while (ids.length && Date.now() < until) { this.#check(); await sleep(500); ids = await this.holding(b.run, b.profile); }
+    if (!ids.length) return 'waited';
+    console.error(`${b.label}: 숨은 창이 ${Math.round(this.freeMs / 1000)}초 넘게 남아 끝냄`);
+    for (const force of [false, true]) {
+      endProcesses(ids, force);
+      for (let i = 0; i < 10 && ids.length; i++) { await sleep(500); ids = await this.holding(b.run, b.profile); }
+      if (!ids.length) return 'ended';
+    }
+    throw new Say('로그인 창을 띄우지 못했어요. 잠시 뒤에 다시 눌러 주세요.', 500);
   }
   /* 보통 창이 닫힐 때까지 기다린다. 창이 없어지면 바로 '로그인을 확인하는 중'으로 보이고, 브라우저가 끝나면 넘어간다 */
   async #untilClosed(other) {
@@ -391,8 +415,9 @@ export class Cafe24 {
         if (s === 'open' && Date.now() - asked > 15000) return; // 닫히지 않으면(묻는 창이 떴을 때 등) 끝낸다
       }
       if (s === 'open') { seen = true; hidden = 0; if (!asked) this.#phase('plain'); }
-      if (s === 'none' && (seen || Date.now() - born > 15000)) return; // 켜지자마자 스스로 다시 켜지며 잠깐 사라지는 브라우저도 있다(엣지)
-      if (s === 'start' && Date.now() - born > 30000) throw new Say('브라우저를 열지 못했어요. 다시 눌러 주세요.', 500);
+      if (s === 'none' && seen) return;
+      // 창을 한 번도 못 봤다. 켜지자마자 스스로 다시 켜지며 잠깐 사라지는 브라우저도 있어(엣지) 조금 기다린다. 창이 없는데 '열린 창에서 로그인'이라고 하지 않는다
+      if (!seen && !asked && Date.now() - born > (s === 'none' ? 15000 : 30000)) throw new Say('로그인 창을 띄우지 못했어요. 다시 눌러 주세요.', 500);
       // 창이 없어졌다. 브라우저가 곧 끝나거나, 끝나지 않고 뒤에서 계속 도는 설정이다
       if (s === 'hidden' && seen) {
         hidden ||= Date.now();

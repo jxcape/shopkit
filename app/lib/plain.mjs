@@ -47,6 +47,30 @@ function watch(exe, profile, tell) {
   return () => clearInterval(timer);
 }
 
+/* 우리 자리(profile)로 켜진 브라우저 본체의 프로세스 번호들. 지켜보는 쪽(WATCH)과 같은 것을 센다.
+   크롬 계열은 같은 자리로 새로 켜면 이미 도는 본체에 넘기고 스스로 끝난다. 그 본체가 화면 없이 띄운 우리 창이면 새 창은 화면에 뜨지 않는다 */
+const HOLDERS = `
+$ErrorActionPreference = 'SilentlyContinue'
+@(Get-CimInstance Win32_Process -Filter "Name='$($env:SHOPKIT_EXE)'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SHOPKIT_PROFILE) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { $_.ProcessId }) -join ' '`;
+export function holders(exe, profile) {
+  return new Promise((ok) => {
+    if (process.platform === 'win32') {
+      execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(HOLDERS, 'utf16le').toString('base64')],
+        { windowsHide: true, timeout: 20000, env: { ...process.env, SHOPKIT_EXE: path.basename(exe), SHOPKIT_PROFILE: profile } },
+        (e, out) => ok(String(out ?? '').trim().split(/\s+/).filter(Boolean).map(Number)));
+      return;
+    }
+    execFile('ps', ['-axo', 'pid=,command='], { maxBuffer: 1 << 24 }, (e, out) => ok(e ? [] : String(out).split('\n').filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type=')).map((l) => parseInt(l, 10))));
+  });
+}
+/* 닫아 달라고 하거나(force가 아니면. 창이 있으면 사람이 X를 누른 것과 같다) 바로 끝낸다 */
+export function endProcesses(ids, force) {
+  for (const id of ids) {
+    if (process.platform === 'win32') execFile('taskkill', force ? ['/F', '/PID', String(id)] : ['/PID', String(id)], { windowsHide: true }, () => {});
+    else try { process.kill(id, force ? 'SIGKILL' : 'SIGTERM'); } catch { /* 이미 꺼졌다 */ }
+  }
+}
+
 /* 숨은 창을 앞으로 부른다: 내렸다가 다시 올린다. 윈도우는 뒤에 있는 프로그램이 창을 앞으로 가져오는 것을 막지만, 내렸던 창을 되살리면 앞으로 온다.
    우리 자리로 켜진 브라우저의 창을 그때그때 찾는다(엣지는 켜지면서 프로세스가 바뀐다). 바쁜 브라우저를 기다리지 않도록 Async로 부탁만 한다 */
 const FRONT = `
@@ -85,12 +109,7 @@ export function openPlain({ exe, profile, url, args = [] }) {
   const child = spawn(exe, [`--user-data-dir=${profile}`, '--restore-last-session', '--no-first-run', '--no-default-browser-check', ...args, url], { stdio: 'ignore' });
   child.on('error', () => { state = 'none'; });
   child.unref();
-  const kill = (force) => {
-    for (const id of ids) {
-      if (process.platform === 'win32') execFile('taskkill', force ? ['/F', '/PID', String(id)] : ['/PID', String(id)], { windowsHide: true }, () => {});
-      else try { process.kill(id, force ? 'SIGKILL' : 'SIGTERM'); } catch { /* 이미 꺼졌다 */ }
-    }
-  };
+  const kill = (force) => endProcesses(ids, force);
   return {
     state: () => state,
     async front() {

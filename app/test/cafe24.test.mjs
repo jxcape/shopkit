@@ -313,6 +313,9 @@ each('로그인하지 않고 닫은 뒤 그만두면 아무것도 남기지 않�
   assert.ok(!m.saved().mall);
 });
 
+// 이 시험과 아래 '로그인하지 않고 [로그인 다 했어요]를 누르면…'은 바쁜 윈도우 Actions의 엣지에서 드물게(로그인 창 약 700번에 1번) 떨어진다.
+// 사람 흉내 창이 로그인하고 닫혔는데 다시 붙은 창에 로그인이 없었다. 사람 흉내가 엣지를 닫는 방식(CDP Browser.close) 때문으로 보지만 확인하지 못했다
+// (앱이 쓰는 방식, 곧 창에 닫아 달라고 한 뒤 나가기를 기다리면 크롬·엣지 113번 모두 남았다)
 each('창을 닫아도 브라우저가 뒤에서 계속 돌면 끝내고 이어 간다', async (t, b) => {
   const m = await mall(t, b, { person: { after: 'hidden' }, hiddenMs: 4000 });
   await m.c.connect();
@@ -330,6 +333,7 @@ each('[로그인 다 했어요]를 누르면 앱이 창을 닫고 재고까지 �
   assert.throws(() => m.c.loginDone(), /지나간/);
 });
 
+// 위 '창을 닫아도 브라우저가 뒤에서 계속 돌면…'과 같은 까닭으로 바쁜 윈도우 Actions의 엣지에서 드물게 떨어진다(확인하지 못했다)
 each('로그인하지 않고 [로그인 다 했어요]를 누르면 알리고 창을 바로 다시 연다', async (t, b) => {
   const m = await mall(t, b, { person: { logins: [false, true], after: 'open' } });
   const p = m.c.connect();
@@ -434,9 +438,11 @@ const visibleWindows = async (b, profile) => (await windowsOf(b, profile)).filte
 
 each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 다 했어요]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
   const opened = [];
-  const plain = (o) => { const w = openPlain(o); opened.push(w); return w; };
+  let m = null;
+  // 이번에 띄운 창이 받은 요청만 보려고 띄울 때 지운다(창이 보인 뒤에 지우면, 그사이 저절로 된 로그인을 놓친다)
+  const plain = (o) => { m.asked.length = 0; m.webdriver.length = 0; const w = openPlain(o); opened.push(w); return w; };
   // 로그인은 보통 창에서만 된다: 붙은 창이 스스로 로그인해서 로그인이 남지 않은 것을 가리지 않게
-  const m = await mall(t, b, { loginMs: 1500, onlyPlain: true, loginTimeout: 120000, plain });
+  m = await mall(t, b, { loginMs: 1500, onlyPlain: true, loginTimeout: 120000, plain });
   const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
   let last = null;
   const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
@@ -444,8 +450,6 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
   // 1, 3번째: 사람이 창을 닫는다. 2번째: 사람이 [로그인 다 했어요]를 누르고 앱이 창을 닫는다
   const signIn = async (round) => {
     await until(() => m.c.job?.phase === 'plain' && opened.length === round, 600);
-    m.asked.length = 0;
-    m.webdriver.length = 0;
     await until(() => m.asked.includes('/testmall/admin/main'), 600);
     const lines = await (async () => { for (let i = 0; i < 20; i++) { const l = await commandLines(b, m.profile); if (l.length) return l; await new Promise((r) => setTimeout(r, 500)); } return []; })();
     log(`명령줄: ${lines.map(([, c]) => c.replace(m.profile, '<자리>')).join(' | ')}`);
@@ -530,6 +534,29 @@ each('진짜 보통 창: 로그인하지 않고 [로그인 다 했어요]를 누
   await p;
   assert.deepEqual([m.c.state, opened.length, m.phases.includes('closed')], ['in', 2, false]);
 }, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 240000 });
+
+each('진짜 보통 창: 앞서 숨겨 띄운 창이 같은 자리에서 아직 살아 있어도, 로그인 창은 사람 눈에 보이게 뜬다', async (t, b) => {
+  // 느린 PC에서 앱이 화면 없이 띄웠던 창을 닫는 데 15초를 넘기면, 그 브라우저가 같은 자리에서 아직 돈다. 그때 로그인 창을 띄우면
+  // 새로 켠 브라우저가 도는 쪽에 넘기고 끝나서 창이 화면에 뜨지 않았다(크롬·엣지 4/4). 그런 브라우저를 띄워 두고 닫지 않는다
+  const opened = [];
+  const m = await mall(t, b, { loginMs: 600000, onlyPlain: true, loginTimeout: 120000, freeMs: 5000, link: { kept: [b.kind] }, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
+  fs.mkdirSync(m.profile, { recursive: true });
+  const hidden = await openWindow({ exe: b.exe, profile: m.profile, headless: true });
+  const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);
+  let last = null;
+  const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
+  t.after(async () => { clearInterval(watching); m.c.cancel(); for (const w of opened) await w.end(); await hidden.close(); });
+  log(`숨은 창의 명령줄: ${(await commandLines(b, m.profile)).map(([, c]) => (/--headless/.test(c) ? 'headless' : 'normal')).join(', ')}`);
+  const p = m.c.connect();
+  p.catch(() => {});
+  let shown = [];
+  for (const end = Date.now() + 45000; !shown.length && Date.now() < end;) { shown = await visibleWindows(b, m.profile); if (!shown.length) await new Promise((r) => setTimeout(r, 500)); }
+  log(`보이는 창: ${shown.join(' | ') || '없음'} / 쇼핑몰이 받은 /login ${m.logins}번 / 지금 본체: ${(await commandLines(b, m.profile)).map(([, c]) => (/--headless/.test(c) ? 'headless' : 'normal')).join(', ')}`);
+  assert.ok(shown.length, '사람 눈에 보이는 로그인 창이 없다');
+  await until(() => m.logins >= 1, 300);
+  assert.ok((await commandLines(b, m.profile)).every(([, c]) => !/--headless/.test(c)), '숨은 창은 끝났다');
+  await until(() => m.c.job?.phase === 'plain', 300); // 창을 본 뒤에야 '열린 창에서 로그인'
+}, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 180000 });
 
 /* 윈도우: 그 자리로 켜진 브라우저 본체의 최상위 창(주인 없음) 가운데 DWM이 가린 것에 '보임' 표시(WS_VISIBLE)를 붙이거나(ON=1) 뗀다. 건드린 창 수 */
 const FLIP = String.raw`Add-Type -Namespace T -Name F -MemberDefinition '
