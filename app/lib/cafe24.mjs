@@ -458,7 +458,8 @@ export class Cafe24 {
       let here = null;
       try { here = new URL(page.url()); } catch { /* 넘어가는 중 */ }
       if (here && here.host === want.host && here.pathname.toLowerCase() === want.pathname.toLowerCase()) {
-        const parsed = (await quick(page.evaluate(() => document.readyState))) ?? 'loading';
+        // 물어보지 못하면(넘어가는 중이라 대답이 없으면) 전처럼 글을 본다. 'loading'이라고 대답할 때만 기다린다
+        const parsed = await quick(page.evaluate(() => document.readyState), 1500);
         const html = parsed === 'loading' ? '' : await quick(page.content()) ?? '';
         if (ready(html)) return html;
       } else if (Date.now() - start > 3000) return null; // 다른 곳으로 넘어가 3초가 지났다

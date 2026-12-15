@@ -449,7 +449,9 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     const checking = after(m, from, 'check');
     assert.ok(checking !== null && checking < 5000, String(checking)); // 창이 없어지면 곧바로 '로그인을 확인하는 중'
     // 대시보드를 껐다 켜도 다시 묻지 않는다: 세션 쿠키가 창을 닫고 다시 띄운 뒤에도 남는다.
-    // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도)
+    // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도). 사람이 닫은 보통 창이 아직 정리되는 중이면 그것이 보이니,
+    // 그 창이 다 없어진 뒤부터 본다(읽기가 빨라져 닫은 지 1초쯤 뒤에 다음 읽기가 시작되기도 한다)
+    await until(async () => !(await visibleWindows(b, m.profile)).length, 150);
     m.c = m.make({ headless: true, plain });
     const reading = m.c.fetchStock();
     const seen = new Set();
