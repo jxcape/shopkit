@@ -201,7 +201,8 @@ export class SessionBook {
     this.data = saved && Number.isFinite(saved.since) && Array.isArray(saved.ids) ? saved : { since: now, ids: [] };
     if (this.data !== saved) this.#save();
   }
-  #save() { writeFileSafe(this.file, JSON.stringify(this.data)); }
+  /* 아이콘을 두 번 눌러 둘이 거의 같이 켜지면 윈도우에서는 같은 파일을 함께 바꾸다 실패할 수 있다. 켜지는 것을 막지 않고 다음에 다시 적는다 */
+  #save() { try { writeFileSafe(this.file, JSON.stringify(this.data)); } catch { /* 다음에 */ } }
   mine(s) { return s.created < this.data.since || this.data.ids.includes(s.id); }
   add(id) { if (SESSION_ID.test(id) && !this.data.ids.includes(id)) { this.data.ids.push(id); this.#save(); } }
 }

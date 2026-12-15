@@ -238,6 +238,11 @@ test('매장 폴더에서 사람이 따로 연 Claude Code 세션은 대화에 �
   assert.ok(!s.systems()[0].includes('설치해줘'));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'chat-sessions.json'), 'utf8')).ids, ['11111111-2222-4333-8444-555555555555']); // 새로 연 세션은 장부에 적는다
   assert.equal(new SessionBook(path.join(dir, 'chat-sessions.json')).mine({ id: 'x', created: noon(0) }), false);
+  // 장부를 적지 못해도(둘이 같이 켜져 같은 파일을 바꾸는 때처럼) 켜지는 것과 대화를 막지 않는다
+  fs.writeFileSync(path.join(dir, 'file'), '');
+  const stuck = new SessionBook(path.join(dir, 'file', 'chat-sessions.json'), 5);
+  stuck.add('11111111-2222-4333-8444-555555555555');
+  assert.equal(stuck.mine({ id: '11111111-2222-4333-8444-555555555555', created: 9 }), true);
 });
 
 test('설치 쪽지는 앞 대화가 없는 첫 세션에만 붙는다. 쪽지가 없어도 된다', async (t) => {
