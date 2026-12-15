@@ -1,6 +1,13 @@
-<!-- 카페24 관리자 [상품 > 상품목록] 화면의 일부: 대분류 고르기, 상품 수, 표, 쪽 넘김. 2026-12-15 시험 쇼핑몰에서 받았고 쇼핑몰 주소는 testmall로 바꿨다 -->
+<!-- 카페24 관리자 [상품 > 상품목록] 화면의 일부: 대분류 고르기, N개씩보기, 상품 수, 표, 쪽 넘김. 2026-12-15 시험 쇼핑몰에서 받았고 쇼핑몰 주소는 testmall로 바꿨다 -->
 <form action="/disp/admin/shop1/product/productmanage" method="GET" id="eProductSearchForm">
 <select class="fSelect category eCategory" id="eCategory1" depth="1" name="categorys[]"> <option value="">- 대분류 선택 -</option> <option value="23">(대분류) 미진열</option> <option value="24">(대분류) Outerwear</option> <option value="25">(대분류) Tops</option> <option value="26">(대분류) Dresses</option> <option value="27">(대분류) Bottoms</option> <option value="28">(대분류) Accessories</option> </select>
+<select class="fSelect" name="limit">
+                <option value="10">10개씩보기</option>
+                <option value="20" selected="selected">20개씩보기</option>
+                <option value="30">30개씩보기</option>
+                <option value="50">50개씩보기</option>
+                <option value="100">100개씩보기</option>
+            </select>
 <p class="total">
                 총 <strong>2</strong>개                            </p>
 <table border="1" summary="" class="eChkColor">

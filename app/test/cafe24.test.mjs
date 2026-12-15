@@ -51,15 +51,25 @@ const monthlyPage = (rows) => MONTHLY.replace(/(<caption>월별 매출내역<\/c
 const IN_CATEGORY = { 23: ['P0000102'], 24: ['P0000101'], 25: ['P0000101', 'P0000102'], 26: [], 27: [], 28: [] };
 const ITEMS = [['P0000101', '상품101', '39,000'], ['P0000102', '상품102', '49,000']];
 const head = /<table[\s\S]*<\/thead>/.exec(fixture)[0];
-const stockPage = (rows, total) => `<!doctype html><meta charset="utf-8">${head}<tbody id="eStockManageTable">${rows.join('')}</tbody></table><p class="total">[상품 총 1개 / 품목 총 ${total}개]</p>`;
+/* 재고 화면 한 쪽. 진짜처럼 'N개씩보기'(name="limit")에 지금 기억된 수가 골라져 있다 */
+const stockPage = (rows, total, size) => `<!doctype html><meta charset="utf-8"><select class="fSelect" name="limit">${[1, 2, 10, 20, 100].map((v) => `<option value="${v}"${v === size ? ' selected="selected"' : ''}>${v}개씩보기</option>`).join('')}</select>${head}<tbody id="eStockManageTable">${rows.join('')}</tbody></table><p class="total">[상품 총 1개 / 품목 총 ${total}개]</p>`;
 
 /* 가짜 쇼핑몰. 로그인 화면을 열면 m.loginMs 뒤에 m.as로 로그인된다. 처음에는 저절로 로그인되지 않고(앱이 붙은 창에서는 구글 로그인이 막히는 것처럼),
    보통 창을 쓰는 사람(person)이 로그인하는 동안만 짧아진다. 로그인은 브라우저를 닫으면 사라지는 쿠키(세션 쿠키)다.
    로그인 화면은 자기 navigator.webdriver 값을 알려 온다(m.webdriver). onlyPlain이면 프로그램이 붙은 창(webdriver true)에서는 로그인되지 않는다.
-   m.when: 단계가 바뀐 때 */
-/* goods: 상품 목록과 월별 매출 화면도 둔다('ok' 진짜 모양, 'other' 모르는 화면) */
-async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, goods = null, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [] };
+   m.when: 단계가 바뀐 때. m.size: 이 쇼핑몰이 기억하는 재고 화면의 'N개씩보기'(진짜 카페24처럼 주소에 limit이 붙으면 그 수로 바뀐다), m.queries: 재고 화면을 연 주소의 뒤 */
+/* goods: 상품 목록과 월별 매출 화면도 둔다('ok' 진짜 모양, 'other' 모르는 화면, 'short' 상품 수와 줄 수가 안 맞는 목록).
+   slow(밀리초): 재고와 상품 목록 쪽을 표의 줄 앞까지 먼저 보내고 그만큼 뒤에 나머지를 보낸다(느린 PC나 느린 연결) */
+async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, goods = null, slow = 0, ...more } = {}) {
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [], size: 2, queries: [] };
+  /* 표의 줄(<tbody …>) 바로 뒤에서 끊어 보낸다 */
+  const send = (res, html) => {
+    if (!slow) return res.end(html);
+    const at = html.search(/<tbody[^>]*>/);
+    const cut = at < 0 ? html.length : at + /<tbody[^>]*>/.exec(html.slice(at))[0].length;
+    res.write(html.slice(0, cut) + ' '.repeat(2048)); // 브라우저가 받은 데까지 그리게 조금 채운다
+    setTimeout(() => res.end(html.slice(cut)), slow);
+  };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     m.asked.push(u.pathname);
@@ -73,8 +83,10 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
     if (what === 'main') return res.end('<!doctype html><title>관리자</title><p>관리자</p>');
     if (what === 'stock') {
       if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>alert('로그인이 필요합니다'); location = '/login';</script>");
-      const n = Number(u.searchParams.get('page'));
-      return res.end(stockPage(n === 1 ? [row(101), row(102)] : n === 2 ? [row(103)] : [], total));
+      m.queries.push(u.search);
+      if (u.searchParams.get('limit')) m.size = Number(u.searchParams.get('limit'));
+      const n = Number(u.searchParams.get('page') || 1);
+      return send(res, stockPage([row(101), row(102), row(103)].slice((n - 1) * m.size, n * m.size), total, m.size));
     }
     if (what === 'goods' || what === 'monthly') {
       if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>location = '/login';</script>");
@@ -85,7 +97,8 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
         return res.end(monthlyPage([['2026-11', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000'], ['합계', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000']]));
       }
       const cat = u.searchParams.get('category');
-      return res.end(goodsPage(cat ? ITEMS.filter(([code]) => IN_CATEGORY[cat].includes(code)) : ITEMS));
+      const html = goodsPage(cat ? ITEMS.filter(([code]) => IN_CATEGORY[cat].includes(code)) : ITEMS);
+      return send(res, goods === 'short' ? html.replace(/총 <strong>\d+<\/strong>개/, '총 <strong>3</strong>개') : html);
     }
     res.statusCode = 404; res.end();
   });
@@ -99,7 +112,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
     dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
-    site: { login: `${origin}/login`, stock: (id, p) => `${origin}/${id}/admin/stock?limit=100&page=${p}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
+    site: { login: `${origin}/login`, stock: (id, p = 1, size = null) => `${origin}/${id}/admin/stock${size || p > 1 ? `?${size ? `limit=${size}&` : ''}page=${p}` : ''}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
     ...more, ...extra,
@@ -144,9 +157,10 @@ each('로그인할 때는 처음부터 보통 창을 띄우고, 로그인한 뒤
   assert.equal(id, 'testmall');
   assert.deepEqual(rows.map((r) => [r.itemCode, r.name, r.option, r.stock, r.sold]), [['P0000101000A', '상품101', '검정/M', '101', '101'], ['P0000102000A', '상품102', '검정/M', '102', '102'], ['P0000103000A', '상품103', '검정/M', '103', '103']]);
   assert.equal(m.c.state, 'in');
-  const { extrasOn, ...saved } = m.saved();
+  const { extras, ...saved } = m.saved();
   assert.deepEqual(saved, { kept: [b.kind], mall: 'testmall', out: false, exe: b.exe }); // 비밀번호나 쿠키는 남기지 않는다
-  assert.match(extrasOn, /^\d{4}-\d{2}-\d{2}$/); // 상품 목록과 월별 매출을 읽은 날
+  assert.match(extras.on, /^\d{4}-\d{2}-\d{2}$/); // 상품 목록과 월별 매출을 읽은 날
+  assert.equal(extras.ok, true);
   assert.deepEqual([m.plain.length, m.plain[0].ended], [1, true]);
   assert.ok(!m.phases.includes('login') && !m.phases.includes('dialog'));
   assert.ok(m.phases.indexOf('plain') < m.phases.indexOf('check') && m.phases.indexOf('check') < m.phases.indexOf('read'));
@@ -156,6 +170,41 @@ each('로그인할 때는 처음부터 보통 창을 띄우고, 로그인한 뒤
   m.c = m.make();
   assert.equal((await m.c.fetchStock()).rows.length, 3);
   assert.deepEqual([m.plain.length, m.logins], [1, 1]);
+});
+
+each('느린 PC: 쪽의 글을 다 받기 전에는 읽지 않는다. 표 머리만 온 쪽을 읽어 재고나 상품 목록을 놓치지 않는다', async (t, b) => {
+  const m = await mall(t, b, { goods: 'ok', slow: 700 });
+  const got = await m.c.fetchStock();
+  assert.equal(got.rows.length, 3);
+  assert.deepEqual(got.goods?.map((g) => [g.code, g.category]), [['P0000101', 'Outerwear'], ['P0000102', 'Tops']]);
+  assert.equal(m.saved().extras.ok, true);
+});
+
+each('상품 목록을 못 읽은 날은 다음 가져오기에서 다시 읽는다. 하루 세 번까지', async (t, b) => {
+  const m = await mall(t, b, { goods: 'short' });
+  const goodsAsked = () => m.asked.filter((p) => p.endsWith('/admin/goods')).length;
+  const tries = [];
+  for (let i = 0; i < 4; i++) {
+    const before = goodsAsked();
+    const got = await m.c.fetchStock();
+    assert.equal(got.goods, null);
+    tries.push([goodsAsked() > before, m.saved().extras.tries]);
+  }
+  assert.deepEqual(tries, [[true, 1], [true, 2], [true, 3], [false, 3]]);
+  assert.equal(m.saved().extras.ok, false);
+});
+
+each('재고 화면의 N개씩보기를 바꾸지 않는다: 첫 쪽은 아무것도 붙이지 않고, 둘째 쪽부터 그 수 그대로', async (t, b) => {
+  const m = await mall(t, b);
+  for (const size of [2, 1, 100]) {
+    m.size = size;
+    m.queries = [];
+    const { rows } = await m.c.fetchStock();
+    assert.equal(rows.length, 3, `${size}개씩`);
+    assert.equal(m.size, size, '기억값이 그대로다');
+    assert.equal(m.queries[0], '', '첫 쪽은 주소에 아무것도 붙이지 않는다'); // 처음에는 로그인 전에 한 번 더 열 수 있다
+    assert.deepEqual(m.queries.filter(Boolean), Array.from({ length: Math.ceil(3 / size) - 1 }, (_, i) => `?limit=${size}&page=${i + 2}`));
+  }
 });
 
 each('재고를 다 읽은 뒤 상품 목록(판매가, 대분류마다 거른 목록으로 분류)과 월별 매출을 하루에 한 번 읽는다. 모르는 화면이면 재고만 돌려준다', async (t, b) => {
@@ -400,7 +449,9 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     const checking = after(m, from, 'check');
     assert.ok(checking !== null && checking < 5000, String(checking)); // 창이 없어지면 곧바로 '로그인을 확인하는 중'
     // 대시보드를 껐다 켜도 다시 묻지 않는다: 세션 쿠키가 창을 닫고 다시 띄운 뒤에도 남는다.
-    // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도)
+    // 이때 사람 눈에 보이는 창은 하나도 뜨지 않는다(작업 표시줄에도). 사람이 닫은 보통 창이 아직 정리되는 중이면 그것이 보이니,
+    // 그 창이 다 없어진 뒤부터 본다(읽기가 빨라져 닫은 지 1초쯤 뒤에 다음 읽기가 시작되기도 한다)
+    await until(async () => !(await visibleWindows(b, m.profile)).length, 150);
     m.c = m.make({ headless: true, plain });
     const reading = m.c.fetchStock();
     const seen = new Set();

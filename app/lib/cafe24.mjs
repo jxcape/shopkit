@@ -19,12 +19,23 @@ function mallHost(host) {
   return m && !NOT_MALL.has(m[1]) ? m[1] : null;
 }
 
+/* 목록 화면 주소의 뒤: 첫 쪽이고 거르는 것이 없으면 아무것도 붙이지 않는다 */
+function listQuery(page, size, more = []) {
+  const q = new URLSearchParams(more);
+  if (size) q.set('limit', String(size));
+  if (page > 1) q.set('page', String(page));
+  const t = q.toString();
+  return t ? `?${t}` : '';
+}
+
 /* 카페24의 주소들. 시험에서는 가짜 쇼핑몰로 바꾼다 */
 export const SITE = {
   login: 'https://eclogin.cafe24.com/Shop/',
-  stock: (mall, page) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ManageStockManage?limit=100&page=${page}`,
+  // 목록 화면은 주소에 붙은 limit(N개씩보기)을 이 계정의 기억값으로 남긴다(2026-12-15 시험 쇼핑몰에서 확인, docs/cafe24.md).
+  // 그래서 첫 쪽은 아무것도 붙이지 않고 열고, 둘째 쪽부터는 첫 쪽에 골라져 있던 수(size)를 그대로 붙인다. 쓰는 사람의 'N개씩보기'가 바뀌지 않는다
+  stock: (mall, page = 1, size = null) => `https://${mall}.cafe24.com/disp/admin/shop1/product/ManageStockManage${listQuery(page, size)}`,
   // 상품 목록(상품 > 상품목록). category가 있으면 그 대분류와 그 아래 분류의 상품만(하위분류 포함검색)
-  goods: (mall, page, category = null) => `https://${mall}.cafe24.com/disp/admin/shop1/product/productmanage?limit=100&page=${page}${category ? `&category=${category}&sub_cate=T` : ''}`,
+  goods: (mall, page = 1, category = null, size = null) => `https://${mall}.cafe24.com/disp/admin/shop1/product/productmanage${listQuery(page, size, category ? [['category', category], ['sub_cate', 'T']] : [])}`,
   // 월별 매출(통계 > 매출분석 > 월별 매출). query가 없으면 기본 화면(최근 석 달)
   monthly: (mall, query = '') => `https://${mall}.cafe24.com/disp/admin/shop1/report/DailyMonthly${query ? `?${query}` : ''}`,
   /* 관리자 화면이면 몰 아이디, 아니면 null */
@@ -39,6 +50,7 @@ export const SITE = {
 };
 
 const IN_USE = /ProcessSingleton|existing browser session|user data directory is already in use/i;
+const EXTRA_TRIES = 3; // 상품 목록과 월별 매출을 못 읽었을 때 하루에 다시 읽는 횟수(처음 포함)
 const NOT_YET = '로그인했는데도 재고 화면이 열리지 않아요. 카페24에 로그인한 사람이 재고를 볼 수 있는지 확인해 주세요.';
 /* 대답이 늦으면(다른 쪽으로 넘어가는 중) null */
 function quick(promise, ms = 3000) {
@@ -161,10 +173,10 @@ export class Cafe24 {
       if (!this.mall) { if (quiet) throw new LoginLost(); await this.#plainLogin(); }
       for (;;) {
         const mall = this.mall;
-        const getPage = async (n) => {
+        const getPage = async (n, size) => {
           for (let tries = 0; tries < 2; tries++) {
             this.#phase('read', { page: n });
-            const html = await this.#stockHtml(mall, n);
+            const html = await this.#stockHtml(mall, n, 'read', size);
             if (html) return html;
             if (quiet) { this.#save({ out: true }); throw new LoginLost(); }
             await this.#plainLogin();
@@ -175,10 +187,12 @@ export class Cafe24 {
         try {
           const rows = await readAllPages(getPage, { onPage: () => this.#check() });
           this.#save({ out: false });
-          // 상품 목록과 월별 매출은 하루에 한 번만 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null
-          if (this.link.extrasOn === localDate()) return { mall, rows, goods: null, monthly: null };
+          // 상품 목록과 월별 매출은 하루에 한 번 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null.
+          // 못 읽었으면 그날 다음 가져오기에서 다시 읽되 하루 세 번까지(화면이 바뀌어 늘 못 읽을 때 가져오기마다 길어지지 않게)
+          const today = localDate(), was = this.link.extras?.on === today ? this.link.extras : { tries: 0 };
+          if (was.ok || was.tries >= EXTRA_TRIES) return { mall, rows, goods: null, monthly: null };
           const goods = await this.#goods(mall), monthly = await this.#monthly(mall);
-          this.#save({ extrasOn: localDate() });
+          this.#save({ extras: { on: today, ok: (goods !== null || !this.site.goods) && (monthly !== null || !this.site.monthly), tries: was.tries + 1 } });
           return { mall, rows, goods, monthly };
         } catch (e) {
           if (e instanceof MallChanged) continue;
@@ -202,9 +216,9 @@ export class Cafe24 {
     if (!this.site.goods) return null;
     const list = (category = null) => {
       let first = null;
-      return readAllGoods(async (n) => {
+      return readAllGoods(async (n, size) => {
         this.#phase('goods', { page: n });
-        const html = await this.#pageHtml(this.site.goods(mall, n, category), (h) => /판매가/.test(h) && /<table/i.test(h), 'goods', n, 16);
+        const html = await this.#pageHtml(this.site.goods(mall, n, category, size), (h) => /판매가/.test(h) && /<table/i.test(h), 'goods', n, 16);
         if (!html) throw new PageError('상품 목록이 열리지 않음');
         return html;
       }, { onFirst: (p) => { first = p; } }).then((rows) => ({ rows, first }));
@@ -428,24 +442,31 @@ export class Cafe24 {
   }
 
   /* 재고 화면의 글. 로그인 화면으로 넘어가면 null */
-  #stockHtml(mall, n, phase = 'read') {
-    return this.#pageHtml(this.site.stock(mall, n), (html) => /id="eStockManageTable"/.test(html) && /품목\s*총/.test(html), phase, n);
+  #stockHtml(mall, n, phase = 'read', size = null) {
+    return this.#pageHtml(this.site.stock(mall, n, size), (html) => /id="eStockManageTable"/.test(html) && /품목\s*총/.test(html), phase, n);
   }
   /* 관리자 화면 하나의 글. ready(html)이 참이 될 때까지 0.5초마다 tries번 본다. 다른 곳으로 넘어가거나 끝까지 아니면 null */
   async #pageHtml(url, ready, phase, n, tries = 40) {
+    // 0.5초마다 tries번 보던 것과 같은 시간을 기다리되, 더 자주(0.15초마다) 본다. 쪽이 많을 때 한 쪽에 0.5초씩 더 걸리지 않게.
+    // 글을 다 받기 전(document.readyState가 loading)에는 받지 않는다. 표 머리만 오고 줄이 아직 안 온 쪽을 읽으면 수가 모자란다
     const want = new URL(url);
     const page = await this.#go(url);
-    for (let i = 0; i < tries; i++) {
+    const start = Date.now(), until = start + tries * 500;
+    while (Date.now() < until) {
       this.#check();
       this.#phase(phase, { page: n });
       let here = null;
       try { here = new URL(page.url()); } catch { /* 넘어가는 중 */ }
       if (here && here.host === want.host && here.pathname.toLowerCase() === want.pathname.toLowerCase()) {
-        const html = await quick(page.content()) ?? '';
+        // 물어보지 못하면(넘어가는 중이라 대답이 없으면) 전처럼 글을 본다. 'loading'이라고 대답할 때만 기다린다
+        const parsed = await quick(page.evaluate(() => document.readyState), 1500);
+        const html = parsed === 'loading' ? '' : await quick(page.content()) ?? '';
         if (ready(html)) return html;
-      } else if (i >= 6) return null; // 다른 곳으로 넘어가 3초가 지났다
-      await sleep(500);
+      } else if (Date.now() - start > 3000) return null; // 다른 곳으로 넘어가 3초가 지났다
+      await sleep(150);
     }
     return null;
   }
+
+
 }

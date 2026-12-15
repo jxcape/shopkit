@@ -45,7 +45,8 @@ export function unmark(text, decode = true) {
   return m ? (decode ? decodeURIComponent(m[1]) : m[1]) : null;
 }
 /* 지금 탭이 어디이고, 재고 표가 다 떴는지 */
-export const LOOK = mark(`JSON.stringify({ url: location.href, table: !!document.getElementById('eStockManageTable') && /품목\\s*총/.test(document.body ? document.body.innerText : '') })`);
+// table: 재고 표가 있고 글을 다 받았다(readyState가 loading이면 표 머리만 오고 줄이 아직 없을 수 있다)
+export const LOOK = mark(`JSON.stringify({ url: location.href, table: document.readyState !== 'loading' && !!document.getElementById('eStockManageTable') && /품목\\s*총/.test(document.body ? document.body.innerText : '') })`);
 /* 쪽의 글을 저장해 두고 길이를 준다. 읽는 데 쓰지 않는 것(스크립트, 꾸밈, 고르지 않은 선택지)은 덜어 낸다 */
 export const GRAB = `(() => {
   const keep = new Set(['id', 'class', 'name', 'value', 'selected', 'rowspan', 'colspan', 'type']);
@@ -205,7 +206,7 @@ export class ChromeLink {
   fetchStock(mall) {
     return this.#work(mall, async (s, tab) => {
       mall ??= await this.#signIn(s, tab);
-      const rows = await readAllPages((n) => this.#stockPage(s, tab, mall, n), { onPage: () => this.#check() });
+      const rows = await readAllPages((n, size) => this.#stockPage(s, tab, mall, n, 'read', size), { onPage: () => this.#check() });
       this.#keep({ mall });
       return { mall, rows };
     });
@@ -283,8 +284,8 @@ export class ChromeLink {
   }
 
   /* 재고 화면 한 쪽의 글 */
-  async #stockPage(s, tab, mall, n, phase = 'read') {
-    const url = this.site.stock(mall, n), want = new URL(url);
+  async #stockPage(s, tab, mall, n, phase = 'read', size = null) {
+    const url = this.site.stock(mall, n, size), want = new URL(url);
     this.#phase(phase, n);
     await s.call('navigate', { url, tabId: tab }, 60000);
     let away = 0;

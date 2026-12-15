@@ -28,6 +28,16 @@ function grid(rows) {
   return out;
 }
 
+/* 화면의 'N개씩보기'에서 지금 골라진 수(카페24가 이 계정에 기억해 둔 수). 없으면 null */
+function pageSizeOf(doc) {
+  const pick = first(doc, (n) => n.tagName === 'select' && attr(n, 'name') === 'limit');
+  if (!pick) return null;
+  const options = all(pick, (n) => n.tagName === 'option');
+  const chosen = options.find((o) => attr(o, 'selected') !== undefined) || options[0];
+  const v = Number(chosen && attr(chosen, 'value'));
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+
 const NEED = { name: '상품명', option: '품목명', use: '재고관리사용', basis: '수량체크기준', stock: '재고수량', safe: '안전재고', total: '총누적판매량' };
 /* 상품명 칸 안의 (P000000A) */
 function codeIn(td) {
@@ -45,7 +55,7 @@ function valueOf(td, itemCode) {
   return chosen ? textOf(chosen) : '';
 }
 
-/* { total: 품목 총 M개(없으면 null), rows: [{itemCode, code, name, option, use, basis, stock, safe, sold}] } */
+/* { total: 품목 총 M개(없으면 null), rows: [{itemCode, code, name, option, use, basis, stock, safe, sold}], size: 지금 'N개씩보기'(없으면 null) } */
 export function readStockPage(html) {
   const doc = parse(html);
   const total = /품목\s*총\s*([\d,]+)\s*개/.exec(textOf(doc))?.[1];
@@ -86,7 +96,7 @@ export function readStockPage(html) {
     check(item);
     rows.push(item);
   }
-  return { total: total === undefined ? null : toInt(total), rows };
+  return { total: total === undefined ? null : toInt(total), rows, size: pageSizeOf(doc) };
 }
 /* 카페24가 화면을 바꾸면 빈칸이나 엉뚱한 글이 읽힌다. 그런 숫자를 저장하느니 멈춘다 */
 function check({ itemCode, name, use, stock, sold }) {
@@ -97,12 +107,15 @@ function check({ itemCode, name, use, stock, sold }) {
 }
 const optionText = (td) => (td ? textOf(td) : '') || '-';
 
-/* 여러 쪽을 이어 읽는다. getPage(n) → html. 품목 총 M개와 읽은 수가 다르면 멈춘다 */
-export async function readAllPages(getPage, { onPage = () => {}, maxPages = 500 } = {}) {
+/* 여러 쪽을 이어 읽는다. getPage(n, size) → html. size는 첫 쪽에 골라져 있던 'N개씩보기'다.
+   카페24는 주소에 붙은 limit을 그 계정의 'N개씩보기'로 기억하므로, 둘째 쪽부터도 그 수를 그대로 붙여 쓰는 사람의 기억값을 바꾸지 않는다.
+   품목 총 M개와 읽은 수가 다르면 멈춘다 */
+export async function readAllPages(getPage, { onPage = () => {}, maxPages = 1000 } = {}) {
   const seen = new Map();
-  let total = null;
+  let total = null, size = null;
   for (let n = 1; n <= maxPages; n++) {
-    const page = readStockPage(await getPage(n));
+    const page = readStockPage(await getPage(n, size));
+    if (n === 1) size = page.size;
     if (page.total === null) throw new PageError('품목이 모두 몇 개인지 나오지 않음');
     if (total !== null && page.total !== total) throw new PageError(`읽는 사이에 품목 수가 바뀜 (${total} → ${page.total})`);
     total = page.total;
@@ -178,19 +191,19 @@ export function readGoodsPage(html) {
         rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cell('category') ? topCategory(cell('category')) : '' });
       }
     }
-    return { total: total === null ? null : toInt(total), rows, categories, hasSupply: at.supply !== undefined, hasCategory: at.category !== undefined };
+    return { total: total === null ? null : toInt(total), rows, categories, hasSupply: at.supply !== undefined, hasCategory: at.category !== undefined, size: pageSizeOf(doc) };
   }
   throw new PageError('상품 목록 표가 없음');
 }
 
 /* 여러 쪽을 이어 읽는다. 상품 총 N개와 읽은 수가 다르면 멈춘다 */
-export async function readAllGoods(getPage, { maxPages = 100, onFirst = () => {} } = {}) {
+export async function readAllGoods(getPage, { maxPages = 1000, onFirst = () => {} } = {}) {
   const seen = new Map();
-  let total = null;
+  let total = null, size = null;
   for (let n = 1; n <= maxPages; n++) {
-    const page = readGoodsPage(await getPage(n));
+    const page = readGoodsPage(await getPage(n, size));
     if (page.total === null) throw new PageError('상품이 모두 몇 개인지 나오지 않음');
-    if (n === 1) onFirst(page);
+    if (n === 1) { onFirst(page); size = page.size; }
     total = page.total;
     const before = seen.size;
     for (const r of page.rows) if (!seen.has(r.code)) seen.set(r.code, r);

@@ -42,7 +42,7 @@ function fakeChrome({ dialog = { allowed: true, subscriber: true, wsl: false, in
   const pageAt = (u) => {
     const x = new URL(u);
     if (x.host === `${mallName}.cafe24.com` && x.pathname.endsWith('ManageStockManage')) {
-      const n = Number(x.searchParams.get('page'));
+      const n = Number(x.searchParams.get('page') || 1); // 첫 쪽은 주소에 아무것도 붙이지 않는다
       return page(n === 1 ? [row(101), row(102)] : n === 2 ? [row(103)] : [], total);
     }
     return '<p>다른 쪽</p>';
