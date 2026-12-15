@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { APP_DIR, localDate, localHm, localHms } from './env.mjs';
 import { COLUMNS, readStock, StockError } from './stockfile.mjs';
-import { csvLine } from './csv.mjs';
+import { csvLine, parseCsv } from './csv.mjs';
 
 const TEMPLATE = path.join(APP_DIR, 'shop-template');
 const FOLDERS = ['받은파일', '장부', '장부/지난판', '보고', '규칙'];
@@ -47,11 +47,21 @@ export function stockFiles(shop) {
 }
 
 const cache = new Map();
+/* 품목 줄은 지난 파일과 같은 것이 대부분이다. 같은 줄은 한 벌만 두고 같이 쓴다. 받은 파일이 천 개쯤 쌓여도 메모리가 늘지 않게 */
+const shared = new Map();
+const sameRow = (a, b) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((c) => a[c] === b[c]); };
+function share(stock) {
+  for (const [code, row] of stock.rows) {
+    const key = `${stock.mall}\u0001${code}`, old = shared.get(key);
+    if (old && sameRow(old, row)) stock.rows.set(code, old); else shared.set(key, row);
+  }
+  return stock;
+}
 function readCached(f) {
   const sig = `${f.mtime}:${f.size}`;
   let hit = cache.get(f.file);
   if (hit?.sig !== sig) {
-    try { hit = { sig, stock: readStock(f.file) }; } catch (e) {
+    try { hit = { sig, stock: share(readStock(f.file)) }; } catch (e) {
       if (!(e instanceof StockError)) throw e;
       hit = { sig, stock: null };
     }
@@ -69,6 +79,20 @@ export function readSnapshots(shop, mall = null) {
   const which = mall ?? all.at(-1)?.mall ?? null;
   const snapshots = all.filter((s) => s.mall === which);
   return { mall: which, snapshots, others: all.length - snapshots.length, uncounted: uncounted.map((n) => n.normalize('NFC').replace(/\.csv$/i, '')) };
+}
+
+/* 가장 최근에 받은 파일이 이 줄들과 똑같으면 그 파일({ id, date, file, mtime }), 아니면 null. 줄의 순서는 보지 않는다.
+   저절로 가져온 숫자가 지난번과 같으면 새 파일을 만들지 않으려고 쓴다 */
+export function sameAsLast(shop, rows) {
+  const last = stockFiles(shop).at(-1);
+  if (!last) return null;
+  let text;
+  try { text = fs.readFileSync(last.file, 'utf8'); } catch { return null; }
+  const key = (cells) => JSON.stringify(cells.map((c) => String(c ?? '')));
+  const old = parseCsv(text.replace(/^\ufeff/, '')).map((l) => l.cells).filter((cells) => cells.some((c) => c.trim()));
+  if (!old.length || key(old[0]) !== key(COLUMNS) || old.length - 1 !== rows.length) return null;
+  const a = old.slice(1).map(key).sort(), b = rows.map(key).sort();
+  return a.every((x, i) => x === b[i]) ? last : null;
 }
 
 /* 가져온 재고를 받은파일에 둔다. 앞에 둔 파일은 덮어쓰지 않는다 */

@@ -1,12 +1,13 @@
 // 화면과 채팅이 함께 쓰는 가게 일: 재고 가져오기, 견주기, 장부 적기, 화면 자료 만들기.
+import path from 'node:path';
 import '../web/ledger.js';
 import { addCount, addRecord, KINDS, readBook, readCounts, removeRecord } from './book.mjs';
 import { build, labelOf, pastDays, soldSince } from './dashboard.mjs';
-import { localDate } from './env.mjs';
+import { localDate, localHms, readJson, writeFileSafe } from './env.mjs';
 import { example } from './example.mjs';
 import { Say } from './http.mjs';
 import { clock, ro } from './korean.mjs';
-import { readSnapshots, saveStock, shopInfo } from './shop.mjs';
+import { readSnapshots, sameAsLast, saveStock, shopInfo, signature } from './shop.mjs';
 import { clean, toInt } from './stockfile.mjs';
 import { toStockCells } from './stockpage.mjs';
 
@@ -14,18 +15,39 @@ const DAY = 86400000;
 const { Ledger } = globalThis;
 
 export class Office {
-  constructor({ shop, cafe24, onChange = () => {} }) { Object.assign(this, { shop, cafe24, onChange }); }
+  /* checkFile: 저절로 가져온 숫자가 가장 최근 파일과 같아서 새 파일을 만들지 않았을 때, 언제 확인했는지 적는 곳(data 안).
+     now: 지금 시각(시험은 가짜 시계를 준다) */
+  constructor({ shop, cafe24, onChange = () => {}, checkFile = null, now = () => Date.now() }) {
+    Object.assign(this, { shop, cafe24, onChange, checkFile, now });
+    this.checked = (checkFile && readJson(checkFile)) || null; // { file, mall, at }
+  }
 
-  /* 지금 보는 쇼핑몰의 재고 파일들. 카페24에 연결한 적이 없으면 가장 최근 파일의 쇼핑몰 */
-  #files() { return readSnapshots(this.shop, this.cafe24?.mall ?? null); }
+  /* 지금 보는 쇼핑몰의 재고 파일들. 카페24에 연결한 적이 없으면 가장 최근 파일의 쇼핑몰.
+     가장 최근 파일과 같은 숫자를 그 뒤에 또 확인했으면, 그때 같은 파일을 하나 더 받은 것처럼 끝에 하나 더 둔다.
+     예전처럼 같은 파일을 저장했을 때와 셈(기준 날짜, 주평균 판매, 지난번 뒤로 팔린 수)이 같다 */
+  #files() {
+    const f = readSnapshots(this.shop, this.cafe24?.mall ?? null);
+    const last = f.snapshots.at(-1), c = this.checked;
+    if (last && c && c.file === path.basename(last.file) && c.mall === last.mall && c.at > last.mtime) {
+      const d = new Date(c.at), date = localDate(d), id = `${date} ${localHms(d)}`;
+      if (id > last.id) f.snapshots = [...f.snapshots, { ...last, id, date, mtime: c.at, checked: true }];
+    }
+    return f;
+  }
   /* 마지막으로 쓴 쇼핑몰. 파일만 남고 연결 정보가 지워졌어도 파일에서 알아낸다 */
   lastMall() { return this.#files().mall; }
+  /* 화면 자료는 받은 파일, 장부, 가게 정보가 바뀌었을 때만 다시 셈한다. 받은 파일이 천 개쯤이면 한 번 셈하는 데 0.1초가 넘는다 */
+  #made = { key: null, out: null };
   #build() {
+    const key = [signature(this.shop), this.cafe24?.mall ?? '', JSON.stringify(this.checked)].join('\u0002');
+    if (this.#made.key === key) return this.#made.out;
     const { mall, snapshots, others, uncounted } = this.#files();
     const book = readBook(this.shop, mall), counts = readCounts(this.shop, mall);
     const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop) });
     const note = { uncounted, skipped: book.skipped + counts.skipped };
-    return { st: st && { ...st, ...note }, mall, snapshots, others, note };
+    const out = { st: st && { ...st, ...note }, mall, snapshots, others, note };
+    this.#made = { key, out };
+    return out;
   }
   state() {
     const { st, others, note } = this.#build();
@@ -49,17 +71,29 @@ export class Office {
     return { date: s.date, header: ['상품명', '품목명', '재고수량', '안전재고', '총누적판매량', '재고관리', '상품코드', '품목코드'], rows };
   }
 
-  async fetchStock() {
-    const { mall, rows } = await this.cafe24.fetchStock();
+  /* 카페24에서 재고를 가져와 받은파일에 둔다. { n: 품목 수, file: 새로 만든 파일 이름 }.
+     quiet: 창을 띄우지 않고 읽는다(저절로 가져오기). keep()이 거짓이고 숫자가 가장 최근 파일과 똑같으면 새 파일을 만들지 않고
+     확인한 때만 적는다(file: null). 사람이 시킨 가져오기는 지금처럼 늘 저장한다. 받은파일의 파일은 지우거나 덮어쓰지 않는다 */
+  async fetch({ quiet = false, keep = () => true } = {}) {
+    const { mall, rows } = await this.cafe24.fetchStock({ quiet });
     if (!rows.length) throw new Say('카페24에 등록된 품목이 없어요.');
     if (!rows.some((r) => r.use === '사용함')) throw new Say('재고관리를 쓰는 품목이 하나도 없어서 저장하지 않았어요. 카페24에서 상품의 재고관리를 "사용함"으로 바꿔 주세요.');
-    saveStock(this.shop, rows.map((r) => toStockCells(r, mall)));
+    const cells = rows.map((r) => toStockCells(r, mall));
+    const same = !keep() && sameAsLast(this.shop, cells);
+    if (same && this.checkFile) {
+      this.checked = { file: path.basename(same.file), mall, at: this.now() };
+      writeFileSafe(this.checkFile, JSON.stringify(this.checked));
+      this.onChange();
+      return { n: rows.length, file: null };
+    }
+    const file = saveStock(this.shop, cells, new Date(this.now()));
     this.onChange();
-    return rows.length;
+    return { n: rows.length, file };
   }
+  async fetchStock() { return (await this.fetch()).n; }
 
-  /* 채팅 도구가 쓰는 글 */
-  async fetchStockForChat() { const n = await this.fetchStock(); return `${clock(Date.now())}에 품목 ${n}개를 새로 가져왔다. 견준 결과는 compare_stock으로 본다.`; }
+  /* 채팅 도구가 쓰는 글. get: 가져오는 일(저절로 가져오는 중이면 그 일에 얹는다) */
+  async fetchStockForChat(get = () => this.fetchStock()) { const n = await get(); return `${clock(Date.now())}에 품목 ${n}개를 새로 가져왔다. 견준 결과는 compare_stock으로 본다.`; }
 
   /* since: last=지난번(다른 날), week=일주일 전쯤, month=4주 전쯤 */
   compareForChat(since) {

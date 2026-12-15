@@ -9,7 +9,7 @@ import path from 'node:path';
 import test, { describe } from 'node:test';
 import { chromium } from 'playwright-core';
 import { browserAt, listBrowsers } from '../lib/browser.mjs';
-import { Cafe24, SITE } from '../lib/cafe24.mjs';
+import { Cafe24, LoginLost, SITE } from '../lib/cafe24.mjs';
 import { openPlain } from '../lib/plain.mjs';
 
 /* 시험에 쓸 브라우저들. 로그인이 남는지 보려면 크롬이나 엣지 그대로여야 한다(headless shell은 안 된다).
@@ -144,6 +144,24 @@ each('로그인이 풀렸으면 보통 창을 다시 띄운다. 연결 단추도
   m.phases.length = 0;
   await m.c.connect();
   assert.deepEqual([m.plain.length, m.c.state, m.phases.includes('read')], [2, 'in', false]);
+});
+
+each('저절로 가져오기(quiet): 로그인이 살아 있으면 창 없이 읽고, 풀렸으면 창을 띄우지 않고 풀렸다고 적는다', async (t, b) => {
+  const m = await mall(t, b);
+  await m.c.fetchStock(); // 사람이 한 번 로그인했다
+  assert.equal(m.plain.length, 1);
+  m.phases.length = 0;
+  assert.equal((await m.c.fetchStock({ quiet: true })).rows.length, 3);
+  assert.equal(m.plain.length, 1);
+  assert.ok(m.phases.includes('read'));
+  m.valid++; // 카페24 로그인이 풀렸다
+  await assert.rejects(m.c.fetchStock({ quiet: true }), LoginLost);
+  assert.deepEqual([m.plain.length, m.c.state, m.saved().out, m.c.job], [1, 'out', true, null]);
+  assert.ok(!m.phases.includes('plain'));
+  // 연결한 적이 없으면 아무것도 띄우지 않고 끝난다
+  const n = await mall(t, b);
+  await assert.rejects(n.c.fetchStock({ quiet: true }), LoginLost);
+  assert.deepEqual([n.plain.length, n.asked.length], [0, 0]);
 });
 
 each('다른 쇼핑몰로 로그인하면 묻고, 그만두면 아무것도 바꾸지 않는다', async (t, b) => {

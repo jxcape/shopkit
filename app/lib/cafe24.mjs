@@ -93,6 +93,10 @@ export async function openWindow({ exe, profile, headless = false }) {
 
 /* 읽는 사이에 쇼핑몰이 바뀌었다. 처음부터 다시 읽는다 */
 class MallChanged extends Error {}
+/* 창 없이 읽다가(quiet) 카페24 로그인이 풀린 것을 알았다. 로그인 창은 띄우지 않았다 */
+export class LoginLost extends Say {
+  constructor() { super('카페24 로그인이 풀렸어요. 다시 로그인하면 이어서 가져와요.', 409); }
+}
 
 export class Cafe24 {
   #win = null; // 지금 붙어 있는 창
@@ -101,6 +105,7 @@ export class Cafe24 {
        open 여는 중, plain 보통 창에서 로그인하고 [로그인 다 했어요]나 창 닫기를 기다림, closed 로그인하지 않고 창을 닫음(다시 열기를 기다림),
        check 로그인이 됐는지 보는 중, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄.
        notYet: [로그인 다 했어요]를 눌렀는데 로그인이 안 돼 있어서 창을 다시 열었다
+       quiet: 저절로 가져오는 중이다. 창을 띄우지 않고, 화면에도 안내를 띄우지 않는다
      dir: 브라우저들의 전용 자리를 두는 곳
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
@@ -145,10 +150,11 @@ export class Cafe24 {
 
   connect() { return this.#work(() => this.#plainLogin()); }
 
-  /* 재고 화면을 끝까지 읽는다. { mall, rows }. 로그인이 풀려 있으면 사람이 보통 창에서 로그인하기를 기다린다 */
-  fetchStock() {
+  /* 재고 화면을 끝까지 읽는다. { mall, rows }. 로그인이 풀려 있으면 사람이 보통 창에서 로그인하기를 기다린다.
+     quiet(저절로 가져오기): 창을 하나도 띄우지 않는다. 로그인이 풀려 있으면 풀렸다고 적고 LoginLost로 끝낸다 */
+  fetchStock({ quiet = false } = {}) {
     return this.#work(async () => {
-      if (!this.mall) await this.#plainLogin();
+      if (!this.mall) { if (quiet) throw new LoginLost(); await this.#plainLogin(); }
       for (;;) {
         const mall = this.mall;
         const getPage = async (n) => {
@@ -156,6 +162,7 @@ export class Cafe24 {
             this.#phase('read', { page: n });
             const html = await this.#stockHtml(mall, n);
             if (html) return html;
+            if (quiet) { this.#save({ out: true }); throw new LoginLost(); }
             await this.#plainLogin();
             if (this.mall !== mall) throw new MallChanged();
           }
@@ -172,16 +179,16 @@ export class Cafe24 {
           throw new Say('재고 화면에서 숫자를 다 읽지 못해서 저장하지 않았어요. 잠시 뒤에 다시 해 보고, 또 그러면 카페24 화면이 바뀐 것이니 만든 사람에게 알려 주세요.', 502);
         }
       }
-    });
+    }, { quiet });
   }
 
   #check() {
     if (this.job?.cancelled) throw new Say('그만뒀어요.', 409);
   }
 
-  async #work(fn) {
+  async #work(fn, { quiet = false } = {}) {
     if (this.job) throw new Say('지금 카페24를 보는 중이에요. 잠시만 기다려 주세요.', 409);
-    this.job = { phase: 'open', page: null, browser: null, cancelled: false, failed: new Set() };
+    this.job = { phase: 'open', page: null, browser: null, cancelled: false, failed: new Set(), quiet };
     this.onChange();
     try { return await fn(); } catch (e) {
       if (e instanceof Say) throw e;

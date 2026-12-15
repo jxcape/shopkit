@@ -74,6 +74,7 @@ async function main() {
   const { Onboard, noteForPrompt, readNote } = await import('./lib/onboard.mjs');
   const { Icon } = await import('./lib/icon.mjs');
   const { Sheets } = await import('./lib/sheets.mjs');
+  const { AutoFetch } = await import('./lib/auto.mjs');
   fs.mkdirSync(P.data, { recursive: true });
   keepLog();
   ensureShop(P.shop);
@@ -82,7 +83,8 @@ async function main() {
   // ── 열린 화면들에 알리기
   const live = new Set();
   const tell = (event, data = {}) => { for (const res of live) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-  const tellStatus = () => tell('status', status());
+  let auto = null; // 저절로 가져오기(아래). 상태가 바뀔 때마다 다음 때를 다시 잡는다
+  const tellStatus = () => { const st = status(); if (auto) { auto.changed(); st.auto = auto.view; } tell('status', st); };
   const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
 
   // 크롬 확장 확인은 크롬 길을 고른 사람만, Claude에 연결된 뒤에. 시험처럼 --open 없이 켤 때는 저절로 하지 않는다
@@ -104,13 +106,27 @@ async function main() {
   const cafe24 = new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
   mall = mallNow();
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
-  const reader = { get mall() { return mallNow(); }, fetchStock: async () => (chrome.use ? await chrome.fetchStock(mallNow() ?? office.lastMall()) : null) ?? cafe24.fetchStock() };
-  const office = new Office({ shop, cafe24: reader, onChange: () => tellData() });
+  // 저절로 가져오기(quiet)는 크롬 탭을 열지 않고 늘 보이지 않는 창으로 읽는다
+  const reader = { get mall() { return mallNow(); }, fetchStock: async (o = {}) => (chrome.use && !o.quiet ? await chrome.fetchStock(mallNow() ?? office.lastMall()) : null) ?? cafe24.fetchStock(o) };
+  const office = new Office({ shop, cafe24: reader, onChange: () => tellData(), checkFile: path.join(P.data, 'checked.json') });
   // 구글 시트: 채팅이 Claude 계정의 구글 커넥터로 다룬다. 커넥터는 모델 없는 세션에서 정해진 도구만 부르고, 시트 내용은 PC에 두지 않는다
   const sheets = new Sheets({ dir: P.data, onChange: () => tellStatus() });
   /* 채팅 도구가 쓰는 것. 새 시트를 카페24 재고로 만들 때의 표는 대시보드가 만든다 */
   const sheetWork = { findSheet: (a) => sheets.findSheet(a), readSheet: (a) => sheets.readSheet(a), plan: (k, a) => sheets.plan(k, a, { stock: () => office.stockTable() }), apply: (p) => sheets.apply(p) };
   const working = () => cafe24.job ?? chrome.job;
+  const onboard = new Onboard({ dir: P.data });
+  /* 저절로 가져오기. 처음 준비를 끝냈고, 기본 길(보이지 않는 창)이고, 카페24 로그인이 살아 있고, 대시보드가 열려 있을 때만.
+     열린 화면이 없으면(설치가 켜지는지만 볼 때, 탭을 닫은 뒤 꺼지기 전 10분) 하지 않는다 */
+  auto = new AutoFetch({
+    file: path.join(P.data, 'auto.json'),
+    why: () => (!onboard.done ? 'first' : chrome.use ? 'chrome' : cafe24.state !== 'in' ? 'out' : !live.size ? 'closed' : null),
+    busy: () => Boolean(working()),
+    last: () => office.last()?.at ?? null,
+    fetch: (keep) => office.fetch({ quiet: true, keep }),
+    onChange: () => tellStatus(),
+  });
+  /* 사람이 시킨 가져오기(단추, 채팅). 저절로 가져오는 중이면 그 일에 얹는다 */
+  const fetchByHand = () => auto.manual(() => office.fetchStock());
   /* 카페24 연결: 보통 창으로(크롬 길을 골랐으면 평소 크롬의 새 탭으로, 안 되면 보통 창으로). 창을 닫아 연결되면 재고까지 한 번 가져온다 */
   const startConnect = () => {
     if (working()) return;
@@ -119,12 +135,11 @@ async function main() {
       return office.fetchStock();
     })(), (n) => `카페24에 연결하고 재고를 가져왔어요. 품목 ${n}개예요.`);
   };
-  const onboard = new Onboard({ dir: P.data });
   const chat = new Chat({
     shop,
     book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
     firstNote: () => noteForPrompt(readNote(P.data)),
-    work: { fetchStock: () => office.fetchStockForChat(), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), sheets: sheetWork },
+    work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), sheets: sheetWork },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });
@@ -132,7 +147,8 @@ async function main() {
   function status() {
     const last = office.last();
     onboard.see({ claude: claude.state, cafe24: cafe24Shown(), last });
-    return { onboarded: onboard.done, claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true }, last, busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
+    const a = auto?.view ?? null;
+    return { onboarded: onboard.done, claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true, quiet: working().quiet === true && !a?.joined }, last, auto: a, busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -147,7 +163,7 @@ async function main() {
     tell('bye');
     const s = readJson(P.serverFile);
     if (s && s.pid === process.pid) fs.rmSync(P.serverFile, { force: true });
-    cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop(); sheets.close();
+    auto.stop(); cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop(); sheets.close();
     app.server.close();
     for (let i = 0; i < 25 && (working() || (chat.turn && !chat.turn.done)); i++) await sleep(200);
     process.exit(0);
@@ -174,11 +190,12 @@ async function main() {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
       live.add(res);
       res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
-      res.on('close', () => { live.delete(res); idleSince = Date.now(); });
+      res.on('close', () => { live.delete(res); idleSince = Date.now(); auto.changed(); });
       claude.check();
       if (claude.state === 'in' && sheets.state === 'unknown') sheets.check(); // 위쪽에 구글 연결 상태를 보이려고 한 번 본다
       checkFiles();
       if (wantOpen && chrome.use && claude.state === 'in') chrome.check(); // 그사이 크롬 확장을 끄거나 켰을 수 있다
+      auto.opened(); // 마지막으로 확인한 지 오래됐으면 창 없이 한 번 가져온다
     },
     'POST /api/quit': () => { setTimeout(quit, 50); return { ok: true }; },
 
@@ -187,7 +204,9 @@ async function main() {
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
     'POST /api/cafe24/connect': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); startConnect(); },
-    'POST /api/stock/fetch': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); background(office.fetchStock(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
+    // 저절로 가져오는 중에 누르면 그 일에 얹는다(같은 숫자여도 저장하고, 로그인이 풀렸으면 이어서 로그인 창을 띄운다)
+    'POST /api/stock/fetch': () => { if (working() && !working().quiet) throw new Say('지금 카페24를 보는 중이에요.', 409); background(fetchByHand(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
+    'POST /api/auto': ({ body }) => { auto.turn(body.on === true); return status(); },
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); chrome.cancel(); },
     'POST /api/cafe24/front': async () => { await cafe24.front(); },
     'POST /api/cafe24/reopen': () => { cafe24.reopen(); },
@@ -245,6 +264,7 @@ async function main() {
   writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
   claude.check();
+  auto.changed();
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
   if (wantOpen) { openPage(me); icon.start(); } // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다
 }

@@ -13,8 +13,14 @@ const SPACE = new RegExp('[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u
 /* 파일을 읽을 수 없을 때 */
 export class StockError extends Error {}
 
+// 고칠 빈칸이 있는지만 먼저 본다. 대부분의 칸은 그대로라서 나누고 붙이지 않아도 된다(받은 파일을 처음 읽는 시간이 반쯤 준다)
+const ODD_SPACE = new RegExp('[\\t-\\r\\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]|^ | $|  ');
+
 /* 한글 저장 방식(NFC/NFD)과 빈칸 차이를 없앤다 */
-export const clean = (text) => String(text).normalize('NFC').split(SPACE).filter(Boolean).join(' ');
+export const clean = (text) => {
+  const s = String(text).normalize('NFC');
+  return ODD_SPACE.test(s) ? s.split(SPACE).filter(Boolean).join(' ') : s;
+};
 const squeeze = (text) => clean(text).replaceAll(' ', '');
 
 /* 숫자면 정수, 아니면 null */
@@ -54,7 +60,9 @@ export function readStock(file) {
   return { mall: [...malls][0], rows, bad };
 }
 
+/* 받은 파일들은 같은 줄을 같이 쓴다(shop.mjs). 줄마다 한 번만 읽어 둔다 */
+const once = (fn) => { const seen = new WeakMap(); return (row) => { if (!seen.has(row)) seen.set(row, fn(row)); return seen.get(row); }; };
 /* [재고수량, 총누적판매량]. 숫자가 아닌 칸은 null */
-export const readNumbers = (row) => NUMBER_COLUMNS.map((column) => toInt(row[column]));
-export const isUnused = (row) => NOT_USED.has(squeeze(row.재고관리사용).toLowerCase());
-export const isOrderBased = (row) => squeeze(row.수량체크기준).includes('주문기준');
+export const readNumbers = once((row) => NUMBER_COLUMNS.map((column) => toInt(row[column])));
+export const isUnused = once((row) => NOT_USED.has(squeeze(row.재고관리사용).toLowerCase()));
+export const isOrderBased = once((row) => squeeze(row.수량체크기준).includes('주문기준'));

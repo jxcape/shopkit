@@ -26,7 +26,7 @@ function run(dir, extra = {}, args = []) {
 /* files: 켜기 전에 FAKE_DIR에 둘 것. 켤 때 한 번 하는 확인(Claude 로그인 같은)이 볼 것은 여기에 둔다. 켠 뒤에 두면 그 확인과 앞뒤를 다툰다 */
 async function start(t, extra, files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-server-'));
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); }
   const p = run(dir, extra);
   const file = path.join(dir, 'home/data/server.json');
   t.after(async () => { p.kill('SIGKILL'); await p.done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
@@ -243,6 +243,37 @@ test('크롬 길을 골라 둔 PC를 켤 때: 확장이 이어지면 아무것�
   const done = await until(async () => { const x = await status(); return x.claude === 'in' && x.cafe24 === 'in' && x.last && !x.job && x; }, 40000);
   assert.equal(done.chrome.state, 'ready');
   assert.ok(fs.readdirSync(path.join(dir, '매장/받은파일')).some((n) => n.endsWith('.csv')));
+});
+
+test('저절로 가져오기: 대시보드를 열면 창 없이 한 번 해 보고, 안 되면 알림 없이 위쪽에만 남긴다. 끄고 켠 것은 남는다', async (t) => {
+  // 카페24 로그인이 살아 있다고 적혀 있지만 브라우저를 띄울 수 없는 PC. 읽기는 실패한다
+  const s = await start(t, { SHOPKIT_BROWSER: path.join(os.tmpdir(), '없는-브라우저.exe') }, {
+    'home/data/onboard.json': JSON.stringify({ done: true }),
+    'home/data/cafe24.json': JSON.stringify({ mall: 'testmall', out: false }),
+  });
+  // 열린 화면이 없으면 하지 않는다(설치가 켜지는지만 볼 때처럼)
+  await sleep(1000);
+  assert.deepEqual((await s.status()).auto, { on: true, why: 'closed', running: null, joined: false, fails: 0, next: null, lost: null });
+  const events = [];
+  let buf = '';
+  const live = http.get({ host: '127.0.0.1', port: s.info.port, path: '/api/live', headers: { Cookie: s.cookie } }, (res) => res.setEncoding('utf8').on('data', (c) => {
+    const parts = (buf + c).split('\n\n');
+    buf = parts.pop();
+    for (const part of parts) { const m = /^event: (\w+)\ndata: (.*)$/m.exec(part); if (m) events.push([m[1], JSON.parse(m[2])]); }
+  }));
+  live.on('error', () => {});
+  t.after(() => live.destroy());
+  const done = await until(async () => { const x = await s.status(); return x.auto.fails === 1 && !x.job && x; }, 20000);
+  assert.ok(events.some(([e, d]) => e === 'status' && d.job?.quiet === true)); // 읽는 동안 화면은 안내를 띄우지 않는다
+  assert.ok(!events.some(([e]) => e === 'notice')); // 끝나도 알림 글을 띄우지 않는다
+  assert.ok(Math.abs(done.auto.next - Date.now() - 30 * 60 * 1000) < 60 * 1000, String(done.auto.next - Date.now())); // 30분 뒤에 다시
+  assert.equal(done.cafe24, 'in');
+  assert.deepEqual(fs.readdirSync(path.join(s.dir, '매장/받은파일')), []);
+  // 끄면 이 PC에 남는다
+  assert.equal((await s.post('/api/auto', { on: false })).json().auto.on, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/auto.json'), 'utf8')).on, false);
+  assert.equal((await s.status()).auto.next, null);
+  assert.equal((await s.post('/api/auto', { on: true })).json().auto.on, true);
 });
 
 test('Claude Code가 없을 때', async (t) => {
