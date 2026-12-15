@@ -1213,8 +1213,8 @@ async function reload() {
   if (text === lastState) return; // 바뀐 것이 없으면 적던 칸을 건드리지 않는다
   lastState = text;
   S = Ledger.state(data);
-  const y = window.scrollY;
+  const box = $('main'), y = box.scrollTop; // 창이 아니라 본문 칸이 움직인다
   renderAll();
-  window.scrollTo(0, y);
+  box.scrollTop = y;
 }
 start();

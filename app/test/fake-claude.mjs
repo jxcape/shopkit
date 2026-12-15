@@ -1,7 +1,11 @@
 // 시험용 가짜 Claude Code. FAKE_DIR의 파일을 보고 흉내 낸다: login(있으면 연결됨), mode(대답하는 방식),
 // tool.json(mode가 tool일 때 쓸 도구: { name, input, call } — call은 허락받은 뒤 실제로 보낼 입력),
 // google.json(있으면 claude.ai의 구글 커넥터가 붙은 것처럼 군다. 모양은 fake-google.mjs).
+// 집 폴더(HOME)가 FAKE_DIR 안에 있으면 진짜처럼 세션 기록을 집 폴더의 .claude/projects에 남기고 --resume을 따른다.
+// mode가 gone이면 이어 쓰려는 세션을 찾지 못한 것처럼 군다. delay(밀리초)가 있으면 그만큼 늦게 답한다. 받은 시스템 프롬프트는 system.txt에 줄마다 적는다.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -68,7 +72,21 @@ if (args[0] === 'auth' && args[1] === 'status') {
   console.log('Open https://example.invalid/oauth?code=SECRET-CODE');
   setTimeout(() => { fs.writeFileSync(at('login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0); }, 300);
 } else {
-  const sid = '11111111-2222-4333-8444-555555555555';
+  const r = args.findIndex((a) => a === '--resume' || a.startsWith('--resume='));
+  const resumeId = r < 0 ? null : args[r].includes('=') ? args[r].split('=')[1] : args[r + 1];
+  // 진짜 기록은 시험이 집 폴더를 FAKE_DIR 안으로 옮겼을 때만 남긴다. 이 PC의 진짜 기록에 섞이지 않게
+  const keeps = path.resolve(os.homedir()).startsWith(path.resolve(dir) + path.sep);
+  const sid = keeps ? resumeId ?? randomUUID() : '11111111-2222-4333-8444-555555555555';
+  const file = path.join(os.homedir(), '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`);
+  let parent = null;
+  if (keeps && fs.existsSync(file)) parent = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1)).uuid;
+  const keep = (type, message) => {
+    if (!keeps) return;
+    const uuid = randomUUID();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, JSON.stringify({ type, uuid, parentUuid: parent, sessionId: sid, timestamp: new Date().toISOString(), cwd: process.cwd(), isSidechain: false, userType: 'external', version: '2.1.330', message }) + '\n');
+    parent = uuid;
+  };
   const mode = fs.existsSync(at('mode')) ? fs.readFileSync(at('mode'), 'utf8') : 'ok';
   if (mode === 'crash') { console.error('boom'); process.exit(1); }
   const base = { uuid: sid, session_id: sid, parent_tool_use_id: null };
@@ -89,9 +107,16 @@ if (args[0] === 'auth' && args[1] === 'status') {
       const out = await fakeGoogle(m.request);
       if (out !== undefined) return reply(out instanceof Error ? { subtype: 'error', error: out.message } : { subtype: 'success', response: out });
     }
+    if (m.type === 'control_request' && m.request?.subtype === 'initialize') fs.appendFileSync(at('system.txt'), JSON.stringify(m.request.systemPrompt ?? null) + '\n');
     if (m.type === 'control_request') return say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], agents: [], models: [], account: {} } } });
     if (m.type !== 'user') return;
     fs.appendFileSync(at('prompts.txt'), JSON.stringify(m) + '\n');
+    if (resumeId && (mode === 'gone' || (keeps && !fs.existsSync(file)))) {
+      say({ type: 'result', subtype: 'error_during_execution', ...base, is_error: true, errors: [`No conversation found with session ID: ${resumeId}`], duration_ms: 1, duration_api_ms: 1, num_turns: 0, total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] });
+      return;
+    }
+    keep('user', m.message);
+    if (fs.existsSync(at('delay'))) await new Promise((r) => setTimeout(r, Number(fs.readFileSync(at('delay'), 'utf8')))); // 답을 늦게 낸다
     say({ type: 'system', subtype: 'init', ...base, apiKeySource: 'none', cwd: process.cwd(), tools: [], mcp_servers: [], model: 'fake', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [], claude_code_version: '2.1.330' });
     if (mode === 'limit') {
       say({ type: 'rate_limit_event', ...base, rate_limit_info: { status: 'rejected', resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: 'five_hour' } });
@@ -120,6 +145,7 @@ if (args[0] === 'auth' && args[1] === 'status') {
       ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
       for (const t of ['안녕', '하세요']) ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } });
       assistant('안녕하세요');
+      keep('assistant', { id: 'm1', role: 'assistant', model: 'fake', content: [{ type: 'text', text: '안녕하세요' }] });
       result(false, '안녕하세요');
     }
   }).on('close', () => process.exit(0));
