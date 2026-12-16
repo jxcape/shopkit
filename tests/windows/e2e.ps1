@@ -84,8 +84,8 @@ function Send-Request([string]$path) {
     Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 function Get-Node { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$base\node\node.exe" }) }
-# The once-a-day task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it.
-# The once-a-day task, as Task Scheduler keeps it, read by the same windows\daily.js the dashboard uses.
+# The hourly task that opens this folder's start.js (windows\daily.js), as Task Scheduler keeps it,
+# read by the same windows\daily.js the dashboard uses.
 # (PowerShell sees Task Scheduler's actions only as the general kind and cannot read their command, so JScript reads them.)
 function Get-Daily { & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\daily.js" query | ConvertFrom-Json }
 # Is a task of that name there at all. Works after the folder is gone too.
@@ -102,6 +102,18 @@ function Get-DailyLog {
 function Wait-For([scriptblock]$done, [int]$seconds = 30) {
     for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 500) { if (& $done) { return $true } }
     $false
+}
+# The task as 0.3.15 left it: once a day at 12:00, no repeating. Changed with Task Scheduler's own objects, as daily.js uses them.
+function Set-OldSchedule {
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    $folder = $service.GetFolder('\')
+    $old = $folder.GetTask((Get-Daily).name)
+    $definition = $old.Definition
+    foreach ($trigger in @($definition.Triggers)) {
+        if ($trigger.Type -eq 2) { $trigger.StartBoundary = '2026-01-01T12:00:00'; $trigger.Repetition.Duration = ''; $trigger.Repetition.Interval = '' }
+    }
+    [void]$folder.RegisterTaskDefinition($old.Name, $definition, 6, "$env:USERDOMAIN\$env:USERNAME", $null, 3)
 }
 function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
 
@@ -179,17 +191,19 @@ $version = if (Test-Path $claude) { & $claude --version }
 Check 'Claude Code is installed and tells its version' ("$version" -match '^\d+\.\d+') "$claude says: $version"
 Write-Output "        claude --version: $version"
 
-Write-Output "`n[2b] the once-a-day task"
+Write-Output "`n[2b] the hourly task"
 $task = Get-Daily
 Check 'one task is registered by an owner with no administrator rights' ($task.ok) "$(Get-Content "$base\data\logs\scheduled-task.log" -Encoding UTF8 -ErrorAction SilentlyContinue)"
-Check 'the installer tells Claude to say so' ($run.Text.Contains('하루 한 번 재고를 가져와요')) ''
+Check 'the installer tells Claude to say so' ($run.Text.Contains('1시간마다 재고를 가져와요')) ''
 if ($task.ok) {
     $triggers = "$($task.triggers)" -split ','
-    Write-Output "        $($task.name): triggers $($task.triggers), $($task.path) $($task.args)"
+    Write-Output "        $($task.name): triggers $($task.triggers), every $($task.every), $($task.path) $($task.args)"
     Check 'Task Scheduler shows a name the owner knows' ($task.name -eq $dailyName -and (Test-DailyName $dailyName)) $task.name
     Check 'it runs as the owner only while signed in, with no password kept' ($task.logonType -eq 3 -and $task.runLevel -eq 0) "$($task.logonType) $($task.runLevel)"
-    Check 'it runs at sign-in and once a day' (($triggers -contains '9') -and ($triggers -contains '2')) "$triggers"
+    Check 'it runs at sign-in and every day' (($triggers -contains '9') -and ($triggers -contains '2')) "$triggers"
+    Check 'it repeats every hour, all day' ($task.every -eq 'PT1H' -and $task.want -eq 'PT1H') "every '$($task.every)', want '$($task.want)'"
     Check 'a missed start runs later, and the PC is never woken' ($task.startWhenAvailable -and -not $task.wakeToRun) ''
+    Check 'it runs on battery too, and only with a network' ($task.batteries -and $task.network) "batteries $($task.batteries), network $($task.network)"''
     Check 'it starts start.js --daily without any window' ($task.path -eq "$env:SystemRoot\System32\wscript.exe" -and "$($task.args)".Contains('//B') -and "$($task.args)".EndsWith('--daily')) $task.args
     $action = [pscustomobject]@{ Path = $task.path; Arguments = $task.args; WorkingDirectory = $base }
     # This owner has no desktop of its own here, so Task Scheduler may not start it. claude-app.ps1 does it on a signed-in desktop.
@@ -197,6 +211,9 @@ if ($task.ok) {
     $byScheduler = Wait-For { Get-DailyLog } 45
     Write-Output "        started by Task Scheduler here: $byScheduler"
     [void](Wait-For { -not (Get-Node) } 60)
+    # A PC that got this version without the installer keeps the task as 0.3.15 left it, until the dashboard starts once
+    Set-OldSchedule
+    Check 'the task can be set back to once a day' ((Get-Daily).every -eq '') "$((Get-Daily).every)"
     # What the task runs, run as this owner: nothing set up yet, so it does nothing and ends.
     Get-ChildItem "$base\data\logs" -Filter 'daily-*.log' -ErrorAction SilentlyContinue | Remove-Item
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -206,7 +223,9 @@ if ($task.ok) {
     $log -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Output "        | $_" }
     Write-Output ('        | {0:N1} s' -f $clock.Elapsed.TotalSeconds)
     Check 'its command ends by itself' ($ended -and -not (Get-Node)) "node $((Get-Node).Id)"
-    Check 'it does nothing before the first setup' ("$log".Contains('하루 한 번: first')) "$log"
+    Check 'it does nothing before the first setup' ("$log".Contains('예약 작업: first')) "$log"
+    Check 'it registers its task again, hourly, with no administrator rights' ((Get-Daily).every -eq 'PT1H' -and "$log".Contains('PT1H로 다시 등록 함')) "every '$((Get-Daily).every)'"
+    Check 'still one task, of the same name' ((Get-Daily).name -eq $dailyName -and (Test-DailyName $dailyName)) "$((Get-Daily).name)"
     Check 'it leaves no dashboard behind' (-not (Test-Path "$base\data\server.json")) ''
 }
 
@@ -242,7 +261,7 @@ Check 'the stopped one left no message open' (-not (Get-Process wscript -ErrorAc
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'data is untouched' (Test-Path "$base\data\keep.txt") "$base\data"
 Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
-Check 'still the one once-a-day task' ((Get-Daily).ok -and (Get-Daily).name -eq $dailyName) "$(Get-Daily | ConvertTo-Json -Compress)"
+Check 'still the one hourly task' ((Get-Daily).ok -and (Get-Daily).name -eq $dailyName) "$(Get-Daily | ConvertTo-Json -Compress)"
 $again = Open-Icon
 Check 'a press starts the new one' ($again -and $again.pid -ne $state.pid -and (Get-Node).Count -eq 1) "pid $($again.pid), node $((Get-Node).Id)"
 
@@ -308,7 +327,7 @@ Check 'the program is gone' (-not (Test-Path $base)) "$(Get-ChildItem $base -Rec
 Check 'the icons are gone' (-not (Test-Path -LiteralPath "$desktop\매장 대시보드 2.lnk") -and -not (Test-Path -LiteralPath $startIcon)) "$(Get-ChildItem $desktop -Name)"
 Check 'the icon that is not ours stays' (Test-Path -LiteralPath $icon) "$(Get-ChildItem $desktop -Name)"
 Check 'the dashboard is off' (-not (Get-Node)) ''
-Check 'the once-a-day task is gone' (-not (Test-DailyName $dailyName)) ''
+Check 'the hourly task is gone' (-not (Test-DailyName $dailyName)) ''
 Check 'its browser windows are closed' (-not (Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'chrome.exe', 'msedge.exe' -and "$($_.CommandLine)".Contains("$base\data") })) ''
 Check 'the shop folder stays' (Test-Shop) $shop
 

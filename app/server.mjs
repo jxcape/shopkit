@@ -59,17 +59,18 @@ async function askQuit(s) {
   for (let i = 0; i < 40; i++) { if (!(await running())) return; await sleep(200); }
 }
 
-/* 하루 한 번 작업(windows/daily.js)이 켰는데 대시보드가 이미 켜져 있다. 그쪽에 맡긴다. 판이 달라도 끄지 않는다(사람이 쓰는 중일 수 있다) */
+/* 1시간마다 도는 예약 작업(windows/daily.js)이 켰는데 대시보드가 이미 켜져 있다. 그쪽에 맡긴다. 판이 달라도 끄지 않는다(사람이 쓰는 중일 수 있다) */
 async function askDaily(s) {
   const origin = `http://127.0.0.1:${s.port}`;
   try {
     const r = await fetch(`${origin}/api/auto/daily`, { method: 'POST', headers: { Origin: origin, 'X-Shopkit': '1', Cookie: `shopkit_${s.port}=${s.token}` }, signal: AbortSignal.timeout(10000) });
-    console.log(`하루 한 번: 켜져 있는 대시보드에 맡김 (${(await r.json().catch(() => ({}))).said ?? r.status})`);
-  } catch { console.log('하루 한 번: 켜져 있는 대시보드가 대답하지 않음'); }
+    console.log(`예약 작업: 켜져 있는 대시보드에 맡김 (${(await r.json().catch(() => ({}))).said ?? r.status})`);
+  } catch { console.log('예약 작업: 켜져 있는 대시보드가 대답하지 않음'); }
 }
 
 async function main() {
-  // --open 아이콘으로 켬, --daily 하루 한 번 작업이 켬(브라우저를 열지 않고 한 번 가져온 뒤 꺼진다), 둘 다 없으면 설치가 켜지는지만 봄
+  // --open 아이콘으로 켬, --daily 1시간마다 도는 예약 작업이 켬(브라우저를 열지 않고 때가 됐으면 한 번 가져온 뒤 꺼진다. 이름은 하루 한 번이던 때 그대로),
+  // 둘 다 없으면 설치가 켜지는지만 봄
   let wantOpen = process.argv.includes('--open');
   const daily = process.argv.includes('--daily');
   const old = await running();
@@ -138,7 +139,7 @@ async function main() {
     fetch: (keep) => office.fetch({ quiet: true, keep }),
     onChange: () => tellStatus(),
   });
-  const dailyTask = new DailyTask({ root: P.root, onChange: () => tellStatus() }); // 하루 한 번 작업이 이 PC에 있는지
+  const dailyTask = new DailyTask({ root: P.root, onChange: () => tellStatus() }); // 예약 작업이 이 PC에 있는지. 간격이 옛것이면 다시 등록한다
   /* 사람이 시킨 가져오기(단추, 채팅). 저절로 가져오는 중이면 그 일에 얹는다 */
   const fetchByHand = () => auto.manual(() => office.fetchStock());
   /* 카페24 연결: 보통 창으로(크롬 길을 골랐으면 평소 크롬의 새 탭으로, 안 되면 보통 창으로). 창을 닫아 연결되면 재고까지 한 번 가져온다 */
@@ -183,12 +184,12 @@ async function main() {
     process.exit(0);
   }
   let idleSince = Date.now();
-  // 하루 한 번 작업이 켰으면 그 일이 끝나는 대로 꺼진다. 그사이 사람이 대시보드를 열면 여느 때처럼 돈다
+  // 예약 작업이 켰으면 그 일이 끝나는 대로 꺼진다. 그사이 사람이 대시보드를 열면 여느 때처럼 돈다
   let dailyOnly = false;
   setInterval(() => {
-    if (dailyOnly && !live.size && !auto.run && !working()) {
+    if (dailyOnly && !live.size && !auto.run && !working() && !dailyTask.pending) { // 예약 작업을 다시 등록하는 중이면 끝날 때까지 기다린다
       const v = auto.view;
-      console.log(`하루 한 번: 끝 (이어진 실패 ${v.fails}${v.lost ? ', 카페24 로그인 풀림' : ''})`);
+      console.log(`예약 작업: 끝 (이어진 실패 ${v.fails}${v.lost ? ', 카페24 로그인 풀림' : ''})`);
       return quit();
     }
     if (live.size || working() || claude.state === 'signing' || (chat.turn && !chat.turn.done)) idleSince = Date.now();
@@ -210,7 +211,7 @@ async function main() {
     'GET /api/live': ({ req, res }) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
       live.add(res);
-      if (daily && !wantOpen) { wantOpen = true; dailyOnly = false; icon.start(); } // 하루 한 번 작업이 켠 것을 사람이 아이콘으로 열었다
+      if (daily && !wantOpen) { wantOpen = true; dailyOnly = false; icon.start(); } // 예약 작업이 켠 것을 사람이 아이콘으로 열었다
       if (dailyTask.state === null) dailyTask.check();
       res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
       res.on('close', () => { live.delete(res); idleSince = Date.now(); auto.changed(); });
@@ -230,7 +231,7 @@ async function main() {
     // 저절로 가져오는 중에 누르면 그 일에 얹는다(같은 숫자여도 저장하고, 로그인이 풀렸으면 이어서 로그인 창을 띄운다)
     'POST /api/stock/fetch': () => { if (working() && !working().quiet) throw new Say('지금 카페24를 보는 중이에요.', 409); background(fetchByHand(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
     'POST /api/auto': ({ body }) => { auto.turn(body.on === true); return status(); },
-    'POST /api/auto/daily': () => ({ said: auto.daily() }), // 하루 한 번 작업이 맡긴 것
+    'POST /api/auto/daily': () => ({ said: auto.daily() }), // 예약 작업이 맡긴 것
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); chrome.cancel(); },
     'POST /api/cafe24/front': async () => { await cafe24.front(); },
     'POST /api/cafe24/reopen': () => { cafe24.reopen(); },
@@ -288,9 +289,11 @@ async function main() {
   writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
   if (!daily) claude.check();
+  // 예약 작업이 있는지 보고, 간격이 이 판과 다르면 다시 등록한다. 설치가 켜지는지만 볼 때는 바로 뒤에 설치가 등록하므로 하지 않는다
+  if (wantOpen || daily) dailyTask.check();
   auto.changed();
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
-  if (daily) { console.log(`하루 한 번: ${auto.daily()}`); dailyOnly = true; }
+  if (daily) { console.log(`예약 작업: ${auto.daily()}`); dailyOnly = true; }
   if (wantOpen) { openPage(me); icon.start(); } // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다
 }
 

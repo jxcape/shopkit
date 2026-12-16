@@ -1,7 +1,7 @@
 /* 처음 준비: ① Claude 연결 ② 카페24 로그인 ③ 재고. 가운데 팝업 하나로, 끝나면 저절로 다음으로 넘어간다.
    - 이 PC에서 처음 준비를 끝낸 적이 없으면(st.onboarded) 팝업은 닫을 수 없고, 뒤의 대시보드는 보이지도 눌리지도 않는다.
    - 끝낸 뒤에 연결이 풀리면 같은 모양의 팝업으로 알리되 [나중에 하기]로 닫을 수 있다. 닫으면 맨 위 띠로 남는다.
-   - 켜 둔 동안 저절로 가져오다가(하루 한 번 작업이 맡긴 것도) 카페24 로그인이 풀린 것을 알면 팝업도 띠도 띄우지 않는다(quiet). 위쪽 줄에만 보이고, 대시보드를 다시 열 때 팝업으로 한 번 알린다.
+   - 켜 둔 동안 저절로 가져오다가(예약 작업이 맡긴 것도) 카페24 로그인이 풀린 것을 알면 팝업도 띠도 띄우지 않는다(quiet). 위쪽 줄에만 보이고, 대시보드를 다시 열 때 팝업으로 한 번 알린다.
    - 단계가 실패하면 무슨 일인지 한 문장과 [다시 하기]. 같은 단계에서 두 번 넘게 실패해야 '예시 숫자로 먼저 둘러보기'가 보인다.
    - ④ 구글 연결(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다(google.js).
    곁길(평소 크롬 탭으로 읽기)은 처음 준비에 넣지 않고, 다 끝난 뒤 위쪽 줄에서 고른다(status.js) */
@@ -43,13 +43,13 @@ const Steps = (() => {
     if (n === 4) return { text: '구글 시트도 쓸까요?', main: stBtn('구글 연결', () => Google.connect(), 'on'), more: small('나중에 하기', sheetsLater), note: '채팅으로 시트를 찾고 고칠 수 있어요.' };
     if (n === 1) {
       if (st.claude === 'checking' || st.claude === 'unknown') return { text: 'Claude 연결을 확인하는 중이에요.' };
-      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 저절로 넘어가요.' };
+      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 자동으로 넘어가요.' };
       if (st.claude === 'missing') return { text: 'Claude 프로그램을 찾지 못했어요.', main: stBtn('다시 찾기', () => act('/api/claude/check'), 'on'), note: '안 되면 설치를 다시 해 주세요.' };
       return { text: 'Claude에 연결해 주세요.', main: stBtn('Claude 연결', ACTION[1], 'on'), note: 'Claude 앱과 따로 한 번 이어요. 브라우저에서 [승인]만 누르면 돼요.' };
     }
     if (n === 2 && c.use && c.state !== 'ready') {
       if (c.state === 'unknown') return { text: '평소 크롬의 Claude 확장을 확인하는 중이에요.' };
-      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 저절로 넘어가요.' };
+      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 자동으로 넘어가요.' };
       return { text: '평소 크롬에 Claude 확장을 추가해 주세요.', main: stBtn('크롬 확장 열기', store, 'on'), note: '[Chrome에 추가]를 누르면 로그인 화면이 이어서 떠요.' };
     }
     if (n === 2) {

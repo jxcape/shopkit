@@ -16,16 +16,16 @@ function lastText(last) {
   const d = new Date(last.at), day = dayOf(d);
   return `${day === todayStr() ? '오늘' : DATE_KO(day)} ${hm(d)} 확인`;
 }
-const DAILY_TEXT = 'PC가 켜져 있으면 대시보드를 열지 않아도 하루 한 번 가져와요.';
+// 예약 작업이 있는 PC: 대시보드를 닫아 두어도 1시간마다
+const CLOSED_TEXT = 'PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요.';
 async function turnAuto(on) {
   try {
     const st = await api('POST', '/api/auto', { on });
     setStatus(st);
-    const daily = st.daily === 'on';
-    toast(on ? `켜 둔 동안 3시간마다 가져와요.${daily ? ` ${DAILY_TEXT}` : ''}` : `저절로 가져오기를 껐어요.${daily ? ' 하루 한 번 가져오기도 쉬어요.' : ''} [재고 가져오기]를 누를 때만 가져와요.`, false, undefined, 6000);
+    toast(on ? `1시간마다 자동으로 가져와요.${st.daily === 'on' ? ` ${CLOSED_TEXT}` : ''}` : '자동으로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.', false, undefined, 6000);
   } catch (e) { toast(e.message, true); }
 }
-/* 마지막으로 확인한 때와 저절로 가져오기 스위치. 처음 준비를 끝내기 전에는 확인한 때만 */
+/* 마지막으로 확인한 때와 자동 가져오기 스위치. 처음 준비를 끝내기 전에는 확인한 때만 */
 function autoPart(st) {
   const a = st.auto, when = el('span', { class: 'st last' }, lastText(st.last));
   if (!a || a.why === 'first') return [when];
@@ -34,14 +34,14 @@ function autoPart(st) {
   else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인이 풀려 쉬는 중');
   else if (a.on && a.why === 'chrome') note = el('span', { class: 'st auto-note' }, '크롬 탭으로 읽을 때는 쉬어요');
   else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '카페24를 읽지 못했어요. 이어서 실패하면 다음까지 더 오래 기다려요' }, `못 가져옴 · ${hm(new Date(a.next))}에 다시`);
-  // 하루 한 번 작업을 이 PC에 등록하지 못했거나 누가 지웠다(윈도우에서만 안다)
-  else if (a.on && st.daily === 'off') note = el('span', { class: 'st auto-note', title: '이 PC에 하루 한 번 가져오는 작업을 두지 못했어요. 설치를 다시 하면 다시 해 봐요' }, '켜 둔 동안만 가져와요');
-  const how = '대시보드를 열 때(1시간이 지났으면)와 켜 둔 동안 3시간마다 카페24 재고를 저절로 가져와요.' + (st.daily === 'off' ? '' : ` ${DAILY_TEXT}`) + ' 창은 뜨지 않아요';
+  // 예약 작업을 이 PC에 등록하지 못했거나 누가 지웠다(윈도우에서만 안다)
+  else if (a.on && st.daily === 'off') note = el('span', { class: 'st auto-note', title: '이 PC에 자동으로 가져오는 작업을 두지 못했어요. 설치를 다시 하면 다시 해 봐요' }, '켜 둔 동안만 가져와요');
+  const how = '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요.' + (st.daily === 'off' ? '' : ` ${CLOSED_TEXT}`) + ' 창은 뜨지 않아요';
   const sw = el('button', {
     type: 'button', class: 'auto-sw', role: 'switch', 'aria-checked': a.on ? 'true' : 'false',
-    title: a.on ? how : `누르면 다시 저절로 가져와요. ${how}`,
+    title: a.on ? how : `누르면 다시 자동으로 가져와요. ${how}`,
     onclick: () => turnAuto(!a.on),
-  }, el('i', { 'aria-hidden': 'true' }), '저절로');
+  }, el('i', { 'aria-hidden': 'true' }), '자동');
   return [el('span', { class: 'auto' }, when, note, sw)];
 }
 function setStatus(st) {

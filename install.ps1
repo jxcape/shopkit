@@ -1,7 +1,7 @@
 # Installs the shopkit dashboard for the current user: the program in %USERPROFILE%\shopkit, its icon on the desktop and in the Start menu.
 # Downloads the latest release of github.com/jxcape/shopkit and, if it is missing, Claude Code with its official installer.
 # Uses no administrator rights and changes no system settings. Running it again updates; the shop's own files stay as they are.
-# Adds one task to Task Scheduler that fetches the stock once a day while the owner is signed in (windows\daily.js).
+# Adds one task to Task Scheduler that fetches the stock every hour while the owner is signed in (windows\daily.js).
 # To remove: run windows\uninstall.ps1 in that folder.
 
 $shopkit = {
@@ -30,7 +30,7 @@ $shopkit = {
         noIcon  = '\uC544\uC774\uCF58\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.'                         # Cannot make the icon.
         forClaude = "Claude\uC5D0\uAC8C: \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uACE0, \uCC98\uC74C \uC900\uBE44\uB294 \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC774\uC5B4\uC11C \uC548\uB0B4\uD574\uC694. \uC0AC\uC6A9\uC790\uC5D0\uAC8C\uB294 '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uC5B4\uC694. \uC774\uC81C\uBD80\uD130\uB294 \uB300\uC2DC\uBCF4\uB4DC\uC5D0\uC11C \uCC28\uB840\uB85C \uC548\uB0B4\uD574 \uB4DC\uB9B4\uAC8C\uC694.{2}'\uCC98\uB7FC \uC9E7\uAC8C \uB9D0\uD574 \uC8FC\uC138\uC694. \uADF8\uB9AC\uACE0 {1} \uC5D0 \uCABD\uC9C0\uB97C UTF-8\uB85C \uB0A8\uACA8 \uC8FC\uC138\uC694: \uCCAB \uC904 '\uD310: {0}', '## \uC8FC\uC778\uC774 \uD55C \uB9D0' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uB9D0\uACE0 \uB530\uB85C \uD55C \uB9D0\uC744 \uADF8\uB300\uB85C, '## \uC788\uC5C8\uB358 \uC77C' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uC911\uC5D0 \uC0DD\uAE34 \uBB38\uC81C\uC640 \uD47C \uBC29\uBC95. \uBE44\uBC00\uAC12, \uACC4\uC815, \uC0AC\uC6A9\uC790 \uC774\uB984\uC774 \uB4E0 \uACBD\uB85C\uB294 \uC801\uC9C0 \uC54A\uC544\uC694. \uD55C \uB9D0\uC774\uB098 \uC788\uC5C8\uB358 \uC77C\uC774 \uC5C6\uC73C\uBA74 '\uC5C6\uC74C'\uC774\uB77C\uACE0 \uC368\uC694."    # For Claude: say the dashboard takes over, and leave the install note.
         noStart = '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uCF1C\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.'                        # The dashboard does not start.
-        daily   = ' PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC5F4\uC9C0 \uC54A\uC544\uB3C4 \uD558\uB8E8 \uD55C \uBC88 \uC7AC\uACE0\uB97C \uAC00\uC838\uC640\uC694.'    # Once a day it fetches stock while the PC is on, even with the dashboard closed.
+        daily   = ' PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC5F4\uC9C0 \uC54A\uC544\uB3C4 1\uC2DC\uAC04\uB9C8\uB2E4 \uC7AC\uACE0\uB97C \uAC00\uC838\uC640\uC694.'    # Every hour it fetches stock while the PC is on, even with the dashboard closed.
     }
     foreach ($key in @($say.Keys)) { $say[$key] = [regex]::Unescape($say[$key]) }
 
@@ -160,7 +160,7 @@ $shopkit = {
 
         $swapped = $null
         try { Clear-Path $new, $old } catch { }
-        # Once a day without the dashboard open: a task in Task Scheduler for this user, only while signed in (windows\daily.js).
+        # Every hour without the dashboard open: a task in Task Scheduler for this user, only while signed in (windows\daily.js).
         # A PC that refuses it still gets the dashboard, which then says it fetches only while open.
         $daily = ''
         try {

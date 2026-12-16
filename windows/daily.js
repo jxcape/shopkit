@@ -1,8 +1,12 @@
-// The once-a-day stock fetch in Task Scheduler: cscript.exe //nologo //E:JScript daily.js register|remove|query|run
+// The hourly stock fetch in Task Scheduler: cscript.exe //nologo //E:JScript daily.js register|remove|query|run
+// (Named "daily" from when it ran once a day: tasks already registered run "start.js --daily".)
 // The task runs "start.js --daily" as the signed-in owner and only while they are signed in: no administrator rights, no stored password.
-// When: 10 minutes after the owner signs in, and every day at 12:00. A start missed while the PC was off runs soon after the owner
-// is back; the PC is never woken for it. The app itself skips a run when stock was already read today, when the owner turned the
-// switch off, before the first setup, or when the Cafe24 sign-in is gone (app/lib/auto.mjs).
+// When: 10 minutes after the owner signs in, and every hour on the hour. Starts missed while the PC was off or asleep run once,
+// about 10 minutes after it is back (Task Scheduler's delay for late starts); the PC is never woken for it. The app itself skips a run
+// when stock was read less than an hour ago or failures call for a longer wait, when the owner turned the switch off, before the
+// first setup, or when the Cafe24 sign-in is gone (app/lib/auto.mjs).
+// When this file asks for another schedule than a registered task has (query: every and want), the dashboard registers it again
+// as it starts (app/lib/daily.mjs). So a PC that got a new version without the installer gets the new schedule too.
 // Prints JSON. Keep this file plain ASCII: Windows Script Host reads it in the code page of the PC.
 
 var shell = new ActiveXObject("WScript.Shell");
@@ -14,6 +18,7 @@ var name = "\uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC \uC7AC\uACE0 \uAC00\uC838\uC62
 var user = shell.ExpandEnvironmentStrings("%USERDOMAIN%\\%USERNAME%");
 
 var LOGON = 9, DAILY = 2, EXEC = 0, INTERACTIVE = 3, CREATE_OR_UPDATE = 6, IGNORE_NEW = 2;
+var EVERY = "PT1H";    // how often, all day long
 
 function json(text) {
   return '"' + String(text).replace(/[^ !#-\[\]-~]/g, function (c) {
@@ -45,7 +50,7 @@ function ours(root) {
 function define(service, logon) {
   var task = service.NewTask(0);
   task.RegistrationInfo.Author = "\uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC";
-  task.RegistrationInfo.Description = "PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uD558\uB8E8 \uD55C \uBC88 \uCE74\uD39824 \uC7AC\uACE0\uB97C \uCC3D \uC5C6\uC774 \uAC00\uC838\uC635\uB2C8\uB2E4. \uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC \uC704\uCABD\uC758 '\uC800\uC808\uB85C' \uC2A4\uC704\uCE58\uB97C \uB044\uBA74 \uC27D\uB2C8\uB2E4.";
+  task.RegistrationInfo.Description = "PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 1\uC2DC\uAC04\uB9C8\uB2E4 \uCE74\uD39824 \uC7AC\uACE0\uB97C \uCC3D \uC5C6\uC774 \uAC00\uC838\uC635\uB2C8\uB2E4. \uB9E4\uC7A5 \uB300\uC2DC\uBCF4\uB4DC \uC704\uCABD\uC758 '\uC790\uB3D9' \uC2A4\uC704\uCE58\uB97C \uB044\uBA74 \uC27D\uB2C8\uB2E4.";
   task.Principal.UserId = user;
   task.Principal.LogonType = INTERACTIVE;   // only while the owner is signed in, no password kept
   task.Principal.RunLevel = 0;              // no administrator rights
@@ -66,12 +71,16 @@ function define(service, logon) {
     at.UserId = user;
     at.Delay = "PT10M";
   }
+  // Every day from 00:00, again every hour for a day: 00:00, 01:00, ... 23:00
   var day = task.Triggers.Create(DAILY);
-  day.StartBoundary = "2026-01-01T12:00:00";
+  day.StartBoundary = "2026-01-01T00:00:00";
   day.DaysInterval = 1;
+  day.Repetition.Interval = EVERY;
+  day.Repetition.Duration = "P1D";
+  day.Repetition.StopAtDurationEnd = false;
   var run = task.Actions.Create(EXEC);
   run.Path = shell.ExpandEnvironmentStrings("%SystemRoot%\\System32\\wscript.exe");
-  // //B: if this folder is ever gone, Windows Script Host says nothing instead of showing a box every day
+  // //B: if this folder is ever gone, Windows Script Host says nothing instead of showing a box every hour
   run.Arguments = '//B //nologo //E:JScript "' + script + '" --daily';
   run.WorkingDirectory = home;
   return task;
@@ -109,16 +118,22 @@ try {
     // Starts it now, as Task Scheduler would (tests use this).
     if (!mine.length) say({ ok: false }); else { mine[0].Run(null); say({ ok: true }); }
   } else {
-    // What Task Scheduler keeps for it. The dashboard looks at ok and enabled; tests look at the rest.
-    if (!mine.length) say({ ok: false });
+    // What Task Scheduler keeps for it. The dashboard looks at ok, enabled, every and want; tests look at the rest.
+    // every: how often the registered task repeats ("" if it does not, as before 0.3.16). want: what register would set now.
+    if (!mine.length) say({ ok: false, want: EVERY });
     else {
-      var t = mine[0], d = t.Definition, kinds = [];
-      for (var g = 1; g <= d.Triggers.Count; g++) kinds.push(d.Triggers.Item(g).Type);
-      var act = d.Actions.Item(1);
+      var t = mine[0], d = t.Definition, kinds = [], every = "";
+      for (var g = 1; g <= d.Triggers.Count; g++) {
+        var trigger = d.Triggers.Item(g);
+        kinds.push(trigger.Type);
+        if (trigger.Type === DAILY) every = String(trigger.Repetition.Interval || "");
+      }
+      var act = d.Actions.Item(1), s = d.Settings;
       say({
         ok: true, name: t.Name, enabled: t.Enabled, state: t.State, lastResult: t.LastTaskResult,
-        triggers: kinds.join(","), logonType: d.Principal.LogonType, runLevel: d.Principal.RunLevel,
-        startWhenAvailable: d.Settings.StartWhenAvailable, wakeToRun: d.Settings.WakeToRun, path: act.Path, args: act.Arguments
+        triggers: kinds.join(","), every: every, want: EVERY, logonType: d.Principal.LogonType, runLevel: d.Principal.RunLevel,
+        startWhenAvailable: s.StartWhenAvailable, wakeToRun: s.WakeToRun, batteries: !s.DisallowStartIfOnBatteries && !s.StopIfGoingOnBatteries,
+        network: s.RunOnlyIfNetworkAvailable, path: act.Path, args: act.Arguments
       });
     }
   }

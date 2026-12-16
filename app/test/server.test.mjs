@@ -247,7 +247,7 @@ test('크롬 길을 골라 둔 PC를 켤 때: 확장이 이어지면 아무것�
   assert.ok(fs.readdirSync(path.join(dir, '매장/받은파일')).some((n) => n.endsWith('.csv')));
 });
 
-test('저절로 가져오기: 대시보드를 열면 창 없이 한 번 해 보고, 안 되면 알림 없이 위쪽에만 남긴다. 끄고 켠 것은 남는다', async (t) => {
+test('자동으로 가져오기: 대시보드를 열면 창 없이 한 번 해 보고, 안 되면 알림 없이 위쪽에만 남긴다. 끄고 켠 것은 남는다', async (t) => {
   // 카페24 로그인이 살아 있다고 적혀 있지만 브라우저를 띄울 수 없는 PC. 읽기는 실패한다
   const s = await start(t, { SHOPKIT_BROWSER: path.join(os.tmpdir(), '없는-브라우저.exe') }, {
     'home/data/onboard.json': JSON.stringify({ done: true }),
@@ -278,7 +278,7 @@ test('저절로 가져오기: 대시보드를 열면 창 없이 한 번 해 보�
   assert.equal((await s.post('/api/auto', { on: true })).json().auto.on, true);
 });
 
-/* 하루 한 번 작업이 켜는 것과 같이(server.mjs --daily). files: 켜기 전에 둘 것 */
+/* 1시간마다 도는 예약 작업이 켜는 것과 같이(server.mjs --daily). files: 켜기 전에 둘 것 */
 async function daily(t, files, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-daily-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -291,29 +291,29 @@ async function daily(t, files, extra = {}) {
 }
 const READY = { 'home/data/onboard.json': JSON.stringify({ done: true }), 'home/data/cafe24.json': JSON.stringify({ mall: 'testmall', out: false }) };
 
-test('하루 한 번(--daily): 대시보드가 꺼져 있으면 브라우저를 열지 않고 창 없이 한 번 해 보고 스스로 끝난다', async (t) => {
+test('예약 작업(--daily): 대시보드가 꺼져 있으면 브라우저를 열지 않고 창 없이 한 번 해 보고 스스로 끝난다', async (t) => {
   const d = await daily(t, READY);
   assert.equal(d.code, 0, d.p.log);
-  assert.match(d.p.log, /하루 한 번: started/);
-  assert.match(d.p.log, /하루 한 번: 끝 \(이어진 실패 1\)/); // 이 PC에는 브라우저가 없어 읽지 못했다
+  assert.match(d.p.log, /예약 작업: started/);
+  assert.match(d.p.log, /예약 작업: 끝 \(이어진 실패 1\)/); // 이 PC에는 브라우저가 없어 읽지 못했다
   assert.ok(!d.p.log.includes('열 주소')); // 대시보드 화면을 열지 않았다
   assert.ok(d.saved('auto.json').tried > 0);
   assert.ok(!fs.existsSync(path.join(d.dir, 'home/data/server.json')));
   assert.deepEqual(fs.readdirSync(path.join(d.dir, '매장/받은파일')), []);
 });
 
-test('하루 한 번(--daily): 스위치가 꺼져 있거나 카페24 로그인이 풀려 있으면 아무것도 하지 않고 끝난다', async (t) => {
+test('예약 작업(--daily): 스위치가 꺼져 있거나 카페24 로그인이 풀려 있으면 아무것도 하지 않고 끝난다', async (t) => {
   const off = await daily(t, { ...READY, 'home/data/auto.json': JSON.stringify({ on: false }) });
   assert.equal(off.code, 0, off.p.log);
-  assert.match(off.p.log, /하루 한 번: off/);
+  assert.match(off.p.log, /예약 작업: off/);
   assert.equal(off.saved('auto.json').tried, undefined);
   const out = await daily(t, { ...READY, 'home/data/cafe24.json': JSON.stringify({ mall: 'testmall', out: true }) });
   assert.equal(out.code, 0, out.p.log);
-  assert.match(out.p.log, /하루 한 번: out/);
+  assert.match(out.p.log, /예약 작업: out/);
   assert.equal(out.saved('auto.json')?.tried, undefined);
 });
 
-test('하루 한 번(--daily): 대시보드가 켜져 있으면 그쪽에 맡기고 바로 끝난다. 켜져 있는 대시보드는 그대로다', async (t) => {
+test('예약 작업(--daily): 대시보드가 켜져 있으면 그쪽에 맡기고 바로 끝난다. 켜져 있는 대시보드는 그대로다', async (t) => {
   const s = await start(t, { SHOPKIT_BROWSER: path.join(os.tmpdir(), '없는-브라우저.exe') }, READY);
   const before = fs.readFileSync(s.file, 'utf8');
   const p = run(s.dir, {}, ['--daily']);
@@ -324,10 +324,10 @@ test('하루 한 번(--daily): 대시보드가 켜져 있으면 그쪽에 맡기
   assert.equal(done.auto.lost, null);
   assert.equal(fs.readFileSync(s.file, 'utf8'), before);
   assert.equal(s.p.exitCode, null);
-  // 오늘 이미 해 봤으니 또 맡겨도 하지 않는다(30분 안)
+  // 방금 해 봤으니(30분 안) 또 맡겨도 하지 않는다
   const again = run(s.dir, {}, ['--daily']);
   assert.equal(await again.done, 0);
-  assert.match(again.log, /맡김 \((gap|today)\)/);
+  assert.match(again.log, /맡김 \(recent\)/);
 });
 
 test('Claude Code가 없을 때', async (t) => {
