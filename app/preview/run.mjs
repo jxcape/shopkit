@@ -18,8 +18,8 @@ export const PORT = Number(process.env.SHOPKIT_PREVIEW_PORT || 47820);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* 임시 폴더(root)에 미리 보기의 자리를 만든다: 프로그램 자리(home), 집 폴더(user), 매장 폴더. 처음 준비는 끝났고 카페24는 이어진 것으로 둔다.
-   대화 칸에는 정해 둔 물음과 답 두 마디를 넣어 둔다 */
-export function prepare(root, scene = 'weeks') {
+   대화 칸에는 정해 둔 물음과 답을 turns 마디 넣어 둔다(처음은 두 마디. 시험은 긴 대화를 만든다) */
+export function prepare(root, scene = 'weeks', { turns = 2 } = {}) {
   const home = path.join(root, 'home'), user = path.join(root, 'user'), shop = path.join(root, '매장'), data = path.join(home, 'data');
   for (const d of [data, user, shop]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(root, MARK), '미리 보기의 임시 폴더\n');
@@ -31,7 +31,8 @@ export function prepare(root, scene = 'weeks') {
   writeScene(shop, scene);
   const cwd = fs.realpathSync.native(shop), sid = crypto.randomUUID(), file = sessionFile(user, cwd, sid);
   let parent = null;
-  for (const q of ['이번 주 뭐 팔렸어?', '리오더 볼 거 있어?']) {
+  const asks = ['이번 주 뭐 팔렸어?', '리오더 볼 거 있어?', '원가 모르는 상품 있어?', '재고 시트 열어 줘'];
+  for (const q of Array.from({ length: turns }, (_, i) => asks[i % asks.length])) {
     parent = keepLine(file, sid, cwd, 'user', { role: 'user', content: q }, parent);
     parent = keepLine(file, sid, cwd, 'assistant', { id: crypto.randomUUID(), role: 'assistant', model: 'preview', content: [{ type: 'text', text: answerFor(q) }] }, parent);
   }

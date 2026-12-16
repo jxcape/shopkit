@@ -1,0 +1,8 @@
+/* 이름: 접기 1. 위쪽 [대화] 단추 */
+/* 대화 칸을 여닫는 단추를 위쪽 탭 줄(개요, 재고, 기록)의 오른쪽 끝에 둔다. 편 동안에는 눌린 모양이고, 대화 칸 머리의 › 로도 접는다.
+   접으면 대화 칸이 통째로 빠지고 본문이 넓어진다. 접힌 동안 온 새 답은 단추에 수로 붙는다 */
+@import url('look-dock-common.css');
+.tabs { padding-right: 104px; }
+.dock-head { position: absolute; right: 16px; bottom: 6px; gap: 6px; padding: 5px 11px; }
+.dock-head .ic { width: 17px; height: 17px; fill: currentColor; }
+.dock-head[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-ink); }

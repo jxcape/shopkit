@@ -144,6 +144,33 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await p.locator('#first-use').waitFor({ state: 'hidden' });
     await p.selectOption('#pv-bar select[aria-label="막대 → 일별"]', 'click');
     assert.equal(await p.evaluate(() => Overview.drillHow()), 'click');
+    // 지금 모양에는 후보 표시가 없고, 알림 줄마다 단추가 있다
+    assert.deepEqual(await p.evaluate(() => ({ ...document.documentElement.dataset })), {});
+    await Promise.all([p.waitForResponse((r) => r.url().endsWith('/api/preview/data')), p.selectOption('#pv-bar select[aria-label="자료"]', 'alerts')]);
+    const why = async () => JSON.stringify({ look: await p.evaluate(() => document.documentElement.dataset.look ?? null), alerts: await p.locator('#alerts').innerText().catch(() => null), info: (await c.get('/api/preview/info')).text });
+    await p.waitForFunction(() => document.querySelectorAll('#alerts .alert-act').length > 3, null, { timeout: 15000 }).catch(async () => assert.fail(`알림 많음 자료: ${await why()}`));
+    // 모양 후보: 고르면 <html>에 표시가 붙고 그 css를 덧붙인 채 새로 그린다
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="모양"]', 'na')]);
+    await p.locator('#alerts .todo-line').waitFor({ timeout: 15000 }).catch(async () => assert.fail(`나 모양: ${await why()}`));
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.look), 'na');
+    assert.equal(await p.locator('link[href="look-main-na.css"]').count(), 1);
+    assert.equal(await p.locator('#alerts .alert-act').count(), 0, '줄마다 단추 대신 줄 자체를 누른다');
+    assert.equal(await p.locator('#trend-note').isVisible(), false, '풀이 글을 줄인다');
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="대화 칸"]', 'bubble')]);
+    await p.locator('.chat-head .dock-close').waitFor();
+    await p.locator('.chat-head .dock-close').click();
+    await p.locator('.dock-bubble').waitFor();
+    assert.equal(await p.locator('#chat-rail').isVisible(), false, '오른쪽 끝 띠를 쓰지 않는다');
+    await p.locator('.dock-bubble').click();
+    assert.equal(await p.locator('.dock-bubble').isVisible(), false);
+    // 구글 단계의 상태: 누른 뒤에는 처음 준비 팝업에 두 줄과 걸음이 보인다
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g2')]);
+    await p.locator('#first-use .g-rows').waitFor();
+    assert.equal(await p.locator('#first-use .g-rows li').count(), 2);
+    assert.match(await p.locator('#first-use').innerText(), /구글\(골라서\)/);
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g5')]);
+    await p.locator('#first-use .g-rows').waitFor();
+    assert.doesNotMatch(await p.locator('#first-use').innerText(), /구글\(골라서\)/, '위쪽 단추로 열면 단계 줄이 없다');
     assert.deepEqual(errors, []);
   }
 

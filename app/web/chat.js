@@ -51,7 +51,27 @@ const Chat = (() => {
 
   const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const toBottom = () => { log.scrollTop = log.scrollHeight; };
-  function add(node) { const stick = atBottom(); log.append(node); if (stick) toBottom(); return node; }
+  /* 후보(<html data-dock>, 미리 보기에서만)에서는 대화 칸에 스크롤 막대를 두지 않는다(휠, 터치, 키보드로는 굴러간다).
+     위로 올려 둔 동안 오른쪽 아래에 맨 아래로 가는 작은 단추가 뜨고, 그사이 새 글이 오면 '새 답'이 붙는다 */
+  const docked = () => Boolean(document.documentElement.dataset.dock);
+  let jump = null, unseen = false;
+  function jumpDraw() {
+    if (!docked()) return;
+    if (!jump) {
+      jump = el('button', { type: 'button', class: 'chat-jump', hidden: true, 'aria-label': '맨 아래로', onclick: () => { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); } });
+      log.after(jump);
+    }
+    const down = !atBottom();
+    if (!down) unseen = false;
+    jump.hidden = !down;
+    jump.classList.toggle('new', unseen);
+    jump.style.bottom = `${(document.querySelector('.chat-foot')?.offsetHeight ?? 0) + 10}px`;
+    jump.replaceChildren(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, null), unseen ? '새 답' : '');
+    jump.firstChild.append(svg('path', { d: 'M12 5v14M6 13l6 6 6-6' }));
+  }
+  const missed = () => { if (docked()) { unseen = true; jumpDraw(); } };
+  log.addEventListener('scroll', jumpDraw, { passive: true });
+  function add(node) { const stick = atBottom(); log.append(node); if (stick) toBottom(); else missed(); return node; }
   const bubbleMe = (text) => el('div', { class: 'msg me' }, text);
   const bubbleClaude = (text) => el('div', { class: 'msg claude' }, ...rich(text));
 
@@ -144,10 +164,10 @@ const Chat = (() => {
       const stick = atBottom();
       if (!bubble) { bubble = el('div', { class: 'msg claude' }); status.before(bubble); }
       bubble.replaceChildren(...rich(text));
-      if (stick) toBottom();
+      if (stick) toBottom(); else missed();
     };
     const asks = new Map();
-    const before = (node) => { const stick = atBottom(); status.before(node); if (stick) toBottom(); return node; };
+    const before = (node) => { const stick = atBottom(); status.before(node); if (stick) toBottom(); else missed(); return node; };
     function on(e) {
       if (e.t === 'text') { text += e.s; line('쓰는 중'); if (!drawing) { drawing = true; requestAnimationFrame(draw); } } else if (e.t === 'doing') { line(e.s); } else if (e.t === 'ask') {
         line('답을 기다리는 중');

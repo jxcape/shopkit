@@ -6,14 +6,14 @@
   const KEY = 'shopkit.preview.v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 처음 */ }
-  pref = { state: 'now', numbers: false, look: '', drill: 'hover', ...pref };
+  pref = { state: 'now', numbers: false, look: '', dock: '', drill: 'hover', ...pref };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* 못 남기면 그만 */ } };
 
   // ---------- 화면 상태 ----------
   const job = (phase, more = {}) => ({ phase, page: null, from: null, to: null, browser: '크롬', via: null, notYet: false, quiet: false, ...more });
   const auto = (s, more) => ({ on: true, why: null, running: null, joined: false, fails: 0, next: null, lost: null, ...(s.auto || {}), ...more });
   const first = (more) => ({ onboarded: false, claude: 'in', cafe24: 'none', last: null, job: null, ...more });
-  /* [이름, 보이는 글, 덧씌울 것(서버 상태 → 바꿀 칸), 먼저 한 번 보일 것(그 상태로 넘어온 것처럼), 보인 뒤 할 일] */
+  /* [이름, 보이는 글, 덧씌울 것(서버 상태 → 바꿀 칸), 먼저 차례로 보일 것들(그 상태로 넘어온 것처럼), 보인 뒤 할 일] */
   const STATES = [
     ['now', '지금 그대로'],
     ['c1', '처음 준비 ① Claude 연결', () => first({ claude: 'out' })],
@@ -24,9 +24,9 @@
     ['c2f', '처음 준비 ② 실패', () => first(), null, () => Steps.failed('카페24 화면을 열지 못했어요. 다시 눌러 주세요.')],
     ['c3', '처음 준비 ③ 재고', () => first({ cafe24: 'in' })],
     ['c3r', '처음 준비 ③ 가져오는 중', () => first({ cafe24: 'in', job: job('read', { page: 2 }) })],
-    ['c4', '처음 준비 ④ 구글(골라서)', (s) => ({ sheets: { ...s.sheets, state: 'none', later: false } }), () => first({ cafe24: 'in' })],
+    ['c4', '처음 준비 ④ 구글(골라서)', (s) => ({ sheets: gsheets(s, 'none') }), [() => first({ cafe24: 'in' })]],
     ['lostOpen', '카페24 로그인 풀림(열 때 알림)', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'open' }) })],
-    ['lostQuiet', '로그인 풀려 쉬는 중', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'every' }) }), (s) => s],
+    ['lostQuiet', '로그인 풀려 쉬는 중', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'every' }) }), [(s) => s]],
     ['plain', '카페24 로그인 창 열림', () => ({ cafe24: 'out', job: job('plain') })],
     ['fetch', '재고 가져오는 중', () => ({ job: job('read', { page: 2 }) })],
     ['daily', '일별 매출 읽는 중', () => ({ job: job('daily') })],
@@ -36,18 +36,36 @@
     ['autoOff', '자동 꺼짐', (s) => ({ auto: auto(s, { on: false }) })],
     ['noGoogle', '구글 연결 안 됨', (s) => ({ sheets: { ...s.sheets, state: 'none', later: true } })],
     ['claudeUnknown', 'Claude 확인 못 함', () => ({ claude: 'unknown' })],
+    // 구글 단계(처음 준비 ④와 위쪽 단추). 앞 단계를 거쳐 온 것처럼 먼저 보이고(pre), 단추를 누른 것처럼 안내를 연다(then)
+    ['g1', '구글 ① 누르기 전', (s) => ({ sheets: gsheets(s, 'none') }), [() => first({ cafe24: 'in' })]],
+    ['g2', '구글 ② 누른 뒤', (s) => ({ sheets: gsheets(s, 'none') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
+    ['g3', '구글 ③ Sheets만 켜짐', (s) => ({ sheets: gsheets(s, 'partial') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
+    ['g4', '구글 ④ 둘 다 켜짐', (s) => ({ sheets: gsheets(s, 'ready') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
+    ['g5', '구글: 위쪽 단추로 열었을 때', (s) => ({ sheets: gsheets(s, 'none', true) }), null, () => Google.show()],
   ];
+  /* 구글 커넥터 상태. state: none(둘 다 안 켜짐), partial(Sheets만), ready(둘 다) */
+  function gsheets(s, state, later = false) {
+    const on = { none: ['missing', 'missing'], partial: ['connected', 'missing'], ready: ['connected', 'connected'] }[state];
+    return { ...(s.sheets || {}), state, sheets: on[0], drive: on[1], later };
+  }
   const chosen = STATES.find((x) => x[0] === pref.state) ?? STATES[0];
-  const [, , over, pre, after] = chosen;
-  let preDone = false, afterDone = false;
+  const [, , over, pre, then] = chosen;
+  let started = false;
   const realSet = setStatus;
-  // 위쪽 줄과 팝업은 모두 setStatus로 그린다. 그 앞에서 고른 상태를 덧씌운다
+  // 위쪽 줄과 팝업은 모두 setStatus로 그린다. 그 앞에서 고른 상태를 덧씌운다.
+  // 처음 한 번은 그 상태로 넘어온 것처럼 앞 단계들(pre)을 차례로 보이고, 누르는 일(then)이 있으면 한다
   setStatus = function (st) {
     if (!over || !st) { realSet(st); return keepBar(); }
-    if (pre && !preDone) { preDone = true; realSet({ ...st, ...pre(st) }); }
+    if (!started) {
+      started = true;
+      const steps = [].concat(pre || []);
+      if (!steps.length && then) steps.push(over);
+      for (const p of steps) realSet({ ...st, ...p(st) });
+      // 누르는 일은 그 앞 상태에서 한다. 그 일이 다시 그리면 위에서 고른 상태가 덧씌워진다
+      if (then) { keepBar(); then(); return keepBar(); }
+    }
     realSet({ ...st, ...over(st) });
     keepBar();
-    if (after && !afterDone) { afterDone = true; setTimeout(after, 0); }
   };
 
   // ---------- 줄 ----------
@@ -61,28 +79,42 @@
   const dataPick = pick('자료', [], '', async (v) => {
     try { await api('POST', '/api/preview/data', { scene: v }); toast('자료를 바꿨어요'); } catch (e) { toast(e.message, true); }
   });
-  const lookPick = pick('모양', [['', '지금 모양']], pref.look, (v) => { pref.look = v; save(); look(); });
+  /* 모양 후보: 메인 화면의 모양과 대화 칸을 여닫는 모양. 고르면 <html>에 표시를 붙이고 looks 폴더의 css를 덧붙인 채 새로 그린다 */
+  const LOOKS = [['', '지금 모양'], ['ga', '가. 띠와 줄'], ['na', '나. 할 일 한 줄과 큰 숫자']];
+  const DOCKS = [['', '지금'], ['head', '접기 1. 위쪽 [대화] 단추'], ['bubble', '접기 2. 오른쪽 아래 둥근 단추']];
+  const lookPick = pick('모양', LOOKS, pref.look, (v) => { pref.look = v; save(); location.reload(); });
+  const dockPick = pick('대화 칸', DOCKS, pref.dock, (v) => { pref.dock = v; save(); location.reload(); });
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
   bar.append(el('b', { class: 'pv-name' }, '미리 보기'),
     dataPick,
     pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
-    lookPick,
+    lookPick, dockPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')));
   document.body.prepend(bar);
+  const barHeight = () => document.body.style.setProperty('--pv-h', `${bar.offsetHeight}px`);
+  barHeight();
+  window.addEventListener('resize', barHeight);
   Overview.drillHow(pref.drill);
+  look();
+  // 이 줄은 화면 파일들보다 늦게 읽힌다. 그사이 자료나 상태가 먼저 와서 그려졌으면 고른 모양과 상태로 다시 그린다
+  if (S) renderAll();
+  if (STATUS_NOW) setStatus(STATUS_NOW);
 
   api('GET', '/api/preview/info').then((info) => {
     dataPick.querySelector('select').replaceChildren(...info.scenes.map((s) => el('option', { value: s.id, selected: s.id === info.scene }, s.name)));
-    lookPick.querySelector('select').replaceChildren(el('option', { value: '' }, '지금 모양'), ...info.looks.map((n) => el('option', { value: n, selected: n === pref.look }, n)));
-    if (pref.look && !info.looks.includes(pref.look)) { pref.look = ''; save(); }
-    look();
+    // css가 없는 후보는 고르는 자리에 올리지 않는다
+    for (const [sel, list, key, pre] of [[lookPick, LOOKS, 'look', 'main-'], [dockPick, DOCKS, 'dock', 'dock-']]) {
+      sel.querySelector('select').replaceChildren(...list.filter(([v]) => !v || info.looks.includes(pre + v)).map(([v, text]) => el('option', { value: v, selected: v === pref[key] }, text)));
+      if (pref[key] && !info.looks.includes(pre + pref[key])) { pref[key] = ''; save(); location.reload(); }
+    }
   }).catch(() => {});
 
   // ---------- 모양 후보 ----------
   function look() {
-    document.getElementById('pv-look')?.remove();
-    if (pref.look) document.head.append(el('link', { id: 'pv-look', rel: 'stylesheet', href: `look-${pref.look}.css` }));
+    const root = document.documentElement;
+    if (pref.look) { root.dataset.look = pref.look; document.head.append(el('link', { rel: 'stylesheet', href: `look-main-${pref.look}.css` })); }
+    if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); Dock.refresh(); }
   }
 
   // ---------- 번호: 화면 덩어리마다. 번호는 늘 같은 덩어리를 가리킨다(보이는 것만 붙는다) ----------

@@ -1,0 +1,9 @@
+/* 이름: 접기 2. 오른쪽 아래 둥근 단추 */
+/* 접으면 오른쪽 아래에 둥근 단추 하나만 남는다(쇼핑몰 상담 창의 단추와 같은 자리). 편 동안에는 대화 칸 머리의 › 로 접는다.
+   접힌 동안 온 새 답은 단추 귀에 수로 붙는다 */
+@import url('look-dock-common.css');
+.dock-bubble { position: fixed; right: 20px; bottom: 20px; z-index: 47; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--accent); box-shadow: 0 4px 16px rgba(20, 20, 19, .16); cursor: pointer; }
+.dock-bubble:hover { border-color: var(--accent); }
+.dock-bubble:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dock-bubble .ic { width: 25px; height: 25px; fill: currentColor; }
+.dock-bubble .dock-count { position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--surface); }

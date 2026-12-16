@@ -13,9 +13,46 @@ const Dock = (() => {
   try { folded = localStorage.getItem(KEEP) === '1'; } catch (e) { /* 저장소를 못 쓰면 편 채로 */ }
 
   const shown = () => (wide.matches ? !folded : over);
+  /* 후보(<html data-dock>, 미리 보기에서만): 오른쪽 끝 띠를 쓰지 않는다.
+     head: 위쪽 탭 줄 오른쪽 끝에 [대화] 단추(편 동안 눌린 모양). bubble: 접으면 오른쪽 아래에 둥근 단추 하나.
+     둘 다 대화 칸 머리에 접는 단추가 있고, 접힌 동안 온 새 답은 단추에 수로 붙는다 */
+  const style = () => document.documentElement.dataset.dock || '';
+  const ICON_TALK = 'M4 6.5A3.5 3.5 0 0 1 7.5 3h9A3.5 3.5 0 0 1 20 6.5v6a3.5 3.5 0 0 1-3.5 3.5H11l-4.4 3.7A1 1 0 0 1 5 19v-3.2A3.5 3.5 0 0 1 4 12.5z';
+  const icon = (d, cls) => { const g = svg('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true' }); g.append(svg('path', { d })); return g; };
+  let extra = null; // { head, close, bubble }
+  function build() {
+    if (extra || !style()) return;
+    const count = () => el('span', { class: 'dock-count', hidden: true });
+    extra = {
+      close: el('button', { type: 'button', class: 'btn ghost dock-close', 'aria-label': '대화 접기', title: '대화 접기', onclick: () => set(false) }, icon('M9 5l7 7-7 7', 'ic')),
+      head: el('button', { type: 'button', class: 'btn dock-head', onclick: () => set(!shown()) }, icon(ICON_TALK, 'ic fill'), '대화', count()),
+      bubble: el('button', { type: 'button', class: 'dock-bubble', onclick: () => set(true) }, icon(ICON_TALK, 'ic fill'), count()),
+    };
+    document.querySelector('.chat-head').append(extra.close);
+    document.querySelector('header.top').append(extra.head);
+    body.append(extra.bubble);
+    const log = document.getElementById('chat-log');
+    log.tabIndex = 0; // 막대가 없어도 키보드로 굴린다
+    log.setAttribute('aria-label', '대화');
+  }
+  function drawExtra(open) {
+    if (!extra) return;
+    const s = style();
+    extra.head.hidden = s !== 'head';
+    extra.bubble.hidden = s !== 'bubble' || open;
+    extra.head.setAttribute('aria-pressed', String(open));
+    extra.head.title = open ? '대화 접기' : '대화 펴기';
+    for (const b of [extra.head, extra.bubble]) {
+      const c = b.querySelector('.dock-count');
+      c.hidden = !fresh;
+      c.textContent = fresh > 9 ? '9+' : String(fresh);
+      b.setAttribute('aria-label', open ? '대화 접기' : fresh ? `대화 펴기, 새 답 ${fresh}개` : '대화 펴기');
+    }
+  }
   function draw() {
     const open = shown();
     if (open) fresh = 0;
+    drawExtra(open);
     body.classList.toggle('chat-folded', folded);
     body.classList.toggle('chat-on', !wide.matches && over);
     back.hidden = wide.matches || !over;
@@ -50,5 +87,7 @@ const Dock = (() => {
   // 탭을 바꾸면 본문을 맨 위로
   window.addEventListener('hashchange', () => { document.querySelector('main').scrollTop = 0; });
   draw();
-  return { set, shown };
+  /* 미리 보기가 후보를 붙인 뒤 부른다 */
+  function refresh() { build(); draw(); }
+  return { set, shown, refresh };
 })();
