@@ -51,12 +51,13 @@ const Chat = (() => {
 
   const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const toBottom = () => { log.scrollTop = log.scrollHeight; };
-  /* 후보(<html data-dock>, 미리 보기에서만)에서는 대화 칸에 스크롤 막대를 두지 않는다(휠, 터치, 키보드로는 굴러간다).
-     위로 올려 둔 동안 오른쪽 아래에 맨 아래로 가는 작은 단추가 뜨고, 그사이 새 글이 오면 '새 답'이 붙는다 */
-  const docked = () => Boolean(document.documentElement.dataset.dock);
+  /* 후보 '스크롤 막대 본문 하나'(<html data-scroll="one">. 대화 칸 후보 data-dock도 같다, 미리 보기에서만)에서는 대화 칸에 스크롤 막대를 두지 않는다.
+     휠, 터치, 키보드(대화 칸을 누른 뒤)로는 굴러간다. 위로 올려 둔 동안 오른쪽 아래에 맨 아래로 가는 작은 단추가 뜨고, 그사이 새 글이 오면 '새 답'이 붙는다 */
+  const oneBar = () => document.documentElement.dataset.scroll === 'one' || Boolean(document.documentElement.dataset.dock);
   let jump = null, unseen = false;
   function jumpDraw() {
-    if (!docked()) return;
+    if (!oneBar()) return;
+    if (log.tabIndex !== 0) { log.tabIndex = 0; log.setAttribute('aria-label', '대화'); } // 막대가 없어도 키보드로 굴린다
     if (!jump) {
       jump = el('button', { type: 'button', class: 'chat-jump', hidden: true, 'aria-label': '맨 아래로', onclick: () => { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); } });
       log.after(jump);
@@ -69,7 +70,7 @@ const Chat = (() => {
     jump.replaceChildren(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, null), unseen ? '새 답' : '');
     jump.firstChild.append(svg('path', { d: 'M12 5v14M6 13l6 6 6-6' }));
   }
-  const missed = () => { if (docked()) { unseen = true; jumpDraw(); } };
+  const missed = () => { if (oneBar()) { unseen = true; jumpDraw(); } };
   log.addEventListener('scroll', jumpDraw, { passive: true });
   function add(node) { const stick = atBottom(); log.append(node); if (stick) toBottom(); else missed(); return node; }
   const bubbleMe = (text) => el('div', { class: 'msg me' }, text);
@@ -294,5 +295,7 @@ const Chat = (() => {
     input.setSelectionRange(text.length, text.length);
   }
   resume();
-  return { onStatus, resume, send, prefill, pin };
+  /* 미리 보기가 후보를 붙인 뒤 부른다 */
+  const refresh = () => jumpDraw();
+  return { onStatus, resume, send, prefill, pin, refresh };
 })();

@@ -6,7 +6,7 @@
   const KEY = 'shopkit.preview.v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 처음 */ }
-  pref = { state: 'now', numbers: false, look: '', dock: '', flow: '', drill: 'hover', ...pref };
+  pref = { state: 'now', numbers: false, look: '', dock: '', scroll: '', flow: '', drill: 'hover', ...pref };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* 못 남기면 그만 */ } };
 
   // ---------- 화면 상태 ----------
@@ -118,12 +118,15 @@
   const flowPick = pick('흐름', FLOWS, pref.flow, (v) => { pref.flow = v; save(); location.reload(); });
   const lookPick = pick('모양', LOOKS, pref.look, (v) => { pref.look = v; save(); location.reload(); });
   const dockPick = pick('대화 칸', DOCKS, pref.dock, (v) => { pref.dock = v; save(); location.reload(); });
+  /* 스크롤 막대: 대화 칸을 여닫는 모양과 따로 고른다. 접기 1·2는 고르지 않아도 본문 하나다 */
+  const SCROLLS = [['', '지금(둘)'], ['one', '본문 하나']];
+  const scrollPick = pick('스크롤 막대', SCROLLS, pref.scroll, (v) => { pref.scroll = v; save(); location.reload(); });
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
   bar.append(el('b', { class: 'pv-name' }, '미리 보기'),
     dataPick,
     pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
-    lookPick, dockPick, flowPick,
+    lookPick, dockPick, scrollPick, flowPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')));
   document.body.prepend(bar);
   const barHeight = () => document.body.style.setProperty('--pv-h', `${bar.offsetHeight}px`);
@@ -138,7 +141,7 @@
   api('GET', '/api/preview/info').then((info) => {
     dataPick.querySelector('select').replaceChildren(...info.scenes.map((s) => el('option', { value: s.id, selected: s.id === info.scene }, s.name)));
     // css가 없는 후보는 고르는 자리에 올리지 않는다
-    for (const [sel, list, key, pre] of [[lookPick, LOOKS, 'look', 'main-'], [dockPick, DOCKS, 'dock', 'dock-']]) {
+    for (const [sel, list, key, pre] of [[lookPick, LOOKS, 'look', 'main-'], [dockPick, DOCKS, 'dock', 'dock-'], [scrollPick, SCROLLS, 'scroll', 'scroll-']]) {
       sel.querySelector('select').replaceChildren(...list.filter(([v]) => !v || info.looks.includes(pre + v)).map(([v, text]) => el('option', { value: v, selected: v === pref[key] }, text)));
       if (pref[key] && !info.looks.includes(pre + pref[key])) { pref[key] = ''; save(); location.reload(); }
     }
@@ -149,6 +152,8 @@
     const root = document.documentElement;
     if (pref.look) { root.dataset.look = pref.look; document.head.append(el('link', { rel: 'stylesheet', href: `look-main-${pref.look}.css` })); }
     if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); Dock.refresh(); }
+    if (pref.scroll) { root.dataset.scroll = pref.scroll; document.head.append(el('link', { rel: 'stylesheet', href: `look-scroll-${pref.scroll}.css` })); }
+    if (pref.dock || pref.scroll) Chat.refresh();
     if (pref.flow) {
       root.dataset.flow = pref.flow;
       document.head.append(el('link', { rel: 'stylesheet', href: 'look-flow.css' }));
