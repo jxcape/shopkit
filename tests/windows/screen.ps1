@@ -39,11 +39,12 @@ public static class ShopkitScreen {
     static HashSet<string> names;
     static DateTime started;
     static Stopwatch clock;
-    static HashSet<IntPtr> before, reported, cloaked;
+    static HashSet<IntPtr> before, reported;
+    static Dictionary<IntPtr, uint> cloaked;
     static List<string> lines;
     static Dictionary<int, Proc> procs;
     static int root;
-    static long peak, peakAt;
+    static long peak, peakAt, peakPrivate;
 
     // cloaked, empty or shown, as app/test/cafe24.test.mjs; null for a window that is not a visible top-level one without an owner
     static string Kind(IntPtr h, out RECT r) {
@@ -73,7 +74,7 @@ public static class ShopkitScreen {
         EnumWindows(delegate (IntPtr h, IntPtr l) {
             if (before.Contains(h) || reported.Contains(h)) return true;
             RECT r; string kind = Kind(h, out r);
-            if (kind == "cloaked") cloaked.Add(h);
+            if (kind == "cloaked" && !cloaked.ContainsKey(h)) { uint owner; GetWindowThreadProcessId(h, out owner); cloaked[h] = owner; }
             if (kind != "shown") return true;
             reported.Add(h);
             uint pid; GetWindowThreadProcessId(h, out pid);
@@ -93,7 +94,7 @@ public static class ShopkitScreen {
     }
 
     static void Sample() {
-        long ms = clock.ElapsedMilliseconds, total = 0;
+        long ms = clock.ElapsedMilliseconds, total = 0, totalPrivate = 0;
         foreach (Process p in Process.GetProcesses()) {
             try {
                 string n = p.ProcessName.ToLowerInvariant();
@@ -111,19 +112,20 @@ public static class ShopkitScreen {
                 i.Ws = Math.Max(i.Ws, ws);
                 i.Private = Math.Max(i.Private, p.PrivateMemorySize64);
                 i.Last = ms;
-                if (root != 0 && Ours(p.Id)) total += ws;
+                if (root != 0 && Ours(p.Id)) { total += ws; totalPrivate += p.PrivateMemorySize64; }
             } catch { } finally { p.Dispose(); }
         }
         if (total > peak) { peak = total; peakAt = ms; }
+        if (totalPrivate > peakPrivate) peakPrivate = totalPrivate;
     }
 
     public static void Start(string[] watch) {
         names = new HashSet<string>(watch);
         started = DateTime.Now;
         clock = Stopwatch.StartNew();
-        before = new HashSet<IntPtr>(); reported = new HashSet<IntPtr>(); cloaked = new HashSet<IntPtr>();
+        before = new HashSet<IntPtr>(); reported = new HashSet<IntPtr>(); cloaked = new Dictionary<IntPtr, uint>();
         lines = new List<string>(); procs = new Dictionary<int, Proc>();
-        root = 0; peak = 0; peakAt = 0; stop = false;
+        root = 0; peak = 0; peakAt = 0; peakPrivate = 0; stop = false;
         EnumWindows(delegate (IntPtr h, IntPtr l) { RECT r; if (Kind(h, out r) == "shown") before.Add(h); return true; }, IntPtr.Zero);
         thread = new Thread(delegate () {
             long next = 0;
@@ -138,7 +140,7 @@ public static class ShopkitScreen {
     }
 
     // window <ms> <pid> <name> <class> <title> <rect>, proc <pid> <name> <parent> <ours 1|0> <cpu ms> <peak working set MB> <private MB> <first ms> <last ms>,
-    // peak <working set MB of the run at once> <ms>, cloaked <windows>, root <pid>
+    // peak <working set MB of the run at once> <ms> <private MB of the run at once>, cloaked <windows of the run DWM kept hidden>, root <pid>
     public static string[] Stop() {
         stop = true;
         thread.Join();
@@ -148,8 +150,10 @@ public static class ShopkitScreen {
             o.Add("proc\t" + e.Key + "\t" + p.Name + "\t" + p.Parent + "\t" + (Ours(e.Key) ? 1 : 0) + "\t" + Math.Round(p.Cpu) + "\t" +
                 Math.Round(p.Ws / 1048576.0, 1) + "\t" + Math.Round(p.Private / 1048576.0, 1) + "\t" + p.First + "\t" + p.Last);
         }
-        o.Add("peak\t" + Math.Round(peak / 1048576.0, 1) + "\t" + peakAt);
-        o.Add("cloaked\t" + cloaked.Count);
+        o.Add("peak\t" + Math.Round(peak / 1048576.0, 1) + "\t" + peakAt + "\t" + Math.Round(peakPrivate / 1048576.0, 1));
+        int hidden = 0;
+        foreach (KeyValuePair<IntPtr, uint> e in cloaked) if (Ours((int)e.Value)) hidden++;
+        o.Add("cloaked\t" + hidden);
         o.Add("root\t" + root);
         return o.ToArray();
     }
@@ -161,8 +165,9 @@ $script:watchNames = 'wscript', 'cscript', 'cmd', 'conhost', 'openconsole', 'win
 function Start-Watch { [ShopkitScreen]::Start([string[]]$script:watchNames) }
 
 # Windows: every new shown window. Ours: those of the run's processes (a console window counts for the program in it).
-# Cpu (ms) and Peak (MB, working set of the run at its largest) cover the run's processes; Seconds is from the first to the last
-# time one of them was seen.
+# Cpu (ms), Peak and PeakPrivate (MB: working set, and private bytes, of the run's processes together at their largest) cover the
+# run's processes; Seconds is from the first to the last time one of them was seen. Working sets count memory the browser's
+# processes share once for each, so Peak is more than the run takes from the PC; private bytes are what is its own.
 function Stop-Watch {
     $lines = @([ShopkitScreen]::Stop())
     $procs = @($lines | Where-Object { $_ -like "proc`t*" } | ForEach-Object {
@@ -183,13 +188,14 @@ function Stop-Watch {
         Procs = $ours
         Cpu = [double](($ours | Measure-Object Cpu -Sum).Sum)
         Peak = [double]$peak[1]
+        PeakPrivate = [double]$peak[3]
         Seconds = if ($ours) { (($ours | Measure-Object Last -Maximum).Maximum - ($ours | Measure-Object First -Minimum).Minimum) / 1000 } else { 0 }
     }
 }
 
 function Show-Watch($seen) {
     $seen.Windows | ForEach-Object { Write-Output ("        window at {0} ms: {1} {2} class={3} '{4}' {5}" -f $_.Ms, $_.Id, $_.Name, $_.Class, $_.Title, $_.Rect) }
-    Write-Output ('        cost: {0:N1} s, CPU {1:N0} ms, at most {2:N0} MB at once, {3} processes; windows DWM kept hidden: {4}' -f $seen.Seconds, $seen.Cpu, $seen.Peak, $seen.Procs.Count, $seen.Cloaked)
+    Write-Output ('        cost: {0:N1} s, CPU {1:N0} ms, at most {2:N0} MB working set / {3:N0} MB private at once, {4} processes; its windows DWM kept hidden: {5}' -f $seen.Seconds, $seen.Cpu, $seen.Peak, $seen.PeakPrivate, $seen.Procs.Count, $seen.Cloaked)
     $seen.Procs | Group-Object Name | ForEach-Object {
         Write-Output ('          {0} x{1}: CPU {2:N0} ms, working set up to {3:N0} MB each' -f $_.Name, $_.Count, ($_.Group | Measure-Object Cpu -Sum).Sum, ($_.Group | Measure-Object Ws -Maximum).Maximum)
     }
