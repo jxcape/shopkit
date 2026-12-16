@@ -69,6 +69,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           Expand-Archive shopkit-win-x64.zip package
+          if (Test-Path package/app/preview) { throw 'The package must not carry the preview.' }
           Copy-Item package/app/node_modules app/node_modules -Recurse
           Set-Location app
           ../package/node/node.exe --test "test/*.test.mjs"

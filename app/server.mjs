@@ -92,6 +92,8 @@ async function main() {
   keepLog();
   ensureShop(P.shop);
   const shop = fs.realpathSync.native(P.shop);
+  // 미리 보기(npm run preview, app/preview)에서만 붙는다: 가짜 카페24, 미리 보기 줄, 자료 고르기. 쓰는 사람의 묶음에는 그 폴더가 없다
+  const preview = process.env.SHOPKIT_PREVIEW === '1' ? await import('./preview/hook.mjs').then((m) => m.hook({ shop, data: P.data }), () => null) : null;
 
   // ── 열린 화면들에 알리기
   const live = new Set();
@@ -116,7 +118,7 @@ async function main() {
     wasReady = viaChrome();
   };
   const chrome = new ChromeLink({ dir: P.data, site: SITE, onChange: chromeChanged });
-  const cafe24 = new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
+  const cafe24 = preview?.cafe24({ linkFile: P.linkFile, onChange: mallChanged }) ?? new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
   mall = mallNow();
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
   // 저절로 가져오기(quiet)는 크롬 탭을 열지 않고 늘 보이지 않는 창으로 읽는다
@@ -272,8 +274,10 @@ async function main() {
     'POST /api/chat/answer': ({ body }) => { chat.answer(String(body.id), body.yes === true); },
   };
 
+  if (preview) Object.assign(routes, preview.routes({ tellData, office }));
+
   const token = crypto.randomBytes(32).toString('hex');
-  const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes });
+  const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes, extra: preview?.web });
   // 아이콘을 두 번 눌러 거의 같이 켜졌으면 먼저 켜진 쪽을 연다
   const port = await app.listen(PORT, async () => {
     for (let i = 0; i < 10; i++) {

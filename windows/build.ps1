@@ -19,6 +19,8 @@ if ($hash -ne $nodeHash) { throw "node.exe has SHA256 $hash, expected $nodeHash"
 Invoke-WebRequest "https://raw.githubusercontent.com/nodejs/node/$nodeVersion/LICENSE" -OutFile "$stage/node/LICENSE"
 
 Copy-Item (Join-Path $root $App) "$stage/app" -Recurse
+# The preview (npm run preview) is for development on the maker's PC only; the owner's package never has it.
+Remove-Item "$stage/app/preview" -Recurse -Force -ErrorAction SilentlyContinue
 Push-Location "$stage/app"
 npm ci --omit=optional --omit=dev --no-audit --no-fund
 Pop-Location

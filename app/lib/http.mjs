@@ -59,7 +59,9 @@ export function refuse(req, { port, token }) {
 
 const CLOSED_PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>매장 대시보드</title><link rel="stylesheet" href="/closed.css"></head><body><p>바탕화면의 <b>매장 대시보드</b> 아이콘을 눌러 열어 주세요.</p></body></html>`;
 
-export function createServer({ token, webDir, version, routes }) {
+/* extra: 미리 보기(app/preview/hook.mjs)만 준다. { open: 주소에 열쇠가 없어도 첫 화면을 연다, health: /api/health에 붙일 것,
+   file(name): 화면 폴더 밖에서 내줄 파일의 자리, page(html): 첫 화면(index.html)에 덧붙이기 }. 쓰는 사람의 대시보드는 주지 않는다 */
+export function createServer({ token, webDir, version, routes, extra = null }) {
   let port = 0;
   const server = http.createServer(async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
@@ -68,10 +70,11 @@ export function createServer({ token, webDir, version, routes }) {
       const url = new URL(req.url, `http://127.0.0.1:${port}`);
       const isApi = url.pathname.startsWith('/api/');
       if (no) {
+        if (no[0] === 401 && extra?.open && req.method === 'GET' && url.pathname === '/' && !url.searchParams.has('token')) { res.writeHead(303, { Location: `/?token=${token}` }); return res.end(); }
         if (no[0] === 401 && !isApi && req.method === 'GET') return send(res, 401, 'text/html; charset=utf-8', CLOSED_PAGE);
         return json(res, no[0], { error: '이 화면은 바탕화면 아이콘으로 다시 열어 주세요.' });
       }
-      if (url.pathname === '/api/health') return json(res, 200, { ok: true, version });
+      if (url.pathname === '/api/health') return json(res, 200, { ok: true, version, ...extra?.health });
       if (url.pathname === '/' && url.searchParams.has('token')) {
         res.setHeader('Set-Cookie', `shopkit_${port}=${token}; Path=/; HttpOnly; SameSite=Strict`);
         res.writeHead(303, { Location: '/' });
@@ -86,7 +89,7 @@ export function createServer({ token, webDir, version, routes }) {
         return;
       }
       if (req.method !== 'GET') return json(res, 405, { error: '없는 기능이에요.' });
-      return serveFile(res, webDir, url.pathname);
+      return serveFile(res, webDir, url.pathname, extra);
     } catch (e) {
       if (res.headersSent) { res.end(); return; }
       if (e instanceof Say) return json(res, e.status, { error: e.message });
@@ -142,13 +145,15 @@ function readBody(req) {
   });
 }
 
-function serveFile(res, webDir, pathname) {
+function serveFile(res, webDir, pathname, extra) {
   let name;
   try { name = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).slice(1); } catch { name = ''; }
   const type = MIME[path.extname(name)];
   // 화면 폴더에는 하위 폴더가 없다. 이름에 빗금이나 점 두 개가 있으면 없는 것으로 친다
   if (!type || !/^[a-z0-9-]+\.[a-z]+$/.test(name)) return send(res, 404, 'text/plain; charset=utf-8', '없는 화면이에요.');
-  fs.readFile(path.join(webDir, name), (err, buf) => (err ? send(res, 404, 'text/plain; charset=utf-8', '없는 화면이에요.') : send(res, 200, type, buf)));
+  const file = extra?.file?.(name) ?? path.join(webDir, name);
+  fs.readFile(file, (err, buf) => (err ? send(res, 404, 'text/plain; charset=utf-8', '없는 화면이에요.')
+    : send(res, 200, type, name === 'index.html' && extra?.page ? extra.page(buf.toString('utf8')) : buf)));
 }
 
 /* 한 줄에 하나씩 흘려보내는 대답 */

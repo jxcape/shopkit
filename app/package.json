@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node server.mjs --open",
+    "preview": "node preview/run.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
