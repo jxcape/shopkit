@@ -1,4 +1,4 @@
-# Packs shopkit-win-x64.zip: the official node.exe, the app and what windows/ needs. Runs on Windows with PowerShell 7.
+# Packs shopkit-win-x64.zip: the official node.exe, the app, what windows/ needs and a copy of install.ps1. Runs on Windows with PowerShell 7.
 param([string]$App = 'app', [string]$Out = 'shopkit-win-x64.zip')
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,9 @@ Push-Location "$stage/app"
 npm ci --omit=optional --omit=dev --no-audit --no-fund
 Pop-Location
 
-'start.js', 'icon.js', 'daily.js', 'uninstall.ps1', 'shopkit.ico' | ForEach-Object { Copy-Item "$PSScriptRoot/$_" "$stage/windows/" }
+'start.js', 'icon.js', 'daily.js', 'update.js', 'uninstall.ps1', 'shopkit.ico' | ForEach-Object { Copy-Item "$PSScriptRoot/$_" "$stage/windows/" }
+# The dashboard updates itself with the same installer (app/lib/update.mjs runs windows\install.ps1 in update mode).
+Copy-Item (Join-Path $root 'install.ps1') "$stage/windows/install.ps1"
 
 # Windows PowerShell 5.1 cannot unpack paths over 260 characters, and the owner's folder takes up to about 80.
 $long = Get-ChildItem $stage -Recurse -File | Where-Object { $_.FullName.Length - $stage.Length -gt 170 }

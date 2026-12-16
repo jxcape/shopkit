@@ -63,20 +63,21 @@ const CLOSED_PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
    file(name): 화면 폴더 밖에서 내줄 파일의 자리, page(html): 첫 화면(index.html)에 덧붙이기 }. 쓰는 사람의 대시보드는 주지 않는다 */
 export function createServer({ token, webDir, version, routes, extra = null }) {
   let port = 0;
+  let key = token; // 새 판에서 넘겨받은 열쇠를 다른 자리에서 쓰게 되면 새것으로 바꾼다(rekey)
   const server = http.createServer(async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
     try {
-      const no = refuse(req, { port, token });
+      const no = refuse(req, { port, token: key });
       const url = new URL(req.url, `http://127.0.0.1:${port}`);
       const isApi = url.pathname.startsWith('/api/');
       if (no) {
-        if (no[0] === 401 && extra?.open && req.method === 'GET' && url.pathname === '/' && !url.searchParams.has('token')) { res.writeHead(303, { Location: `/?token=${token}` }); return res.end(); }
+        if (no[0] === 401 && extra?.open && req.method === 'GET' && url.pathname === '/' && !url.searchParams.has('token')) { res.writeHead(303, { Location: `/?token=${key}` }); return res.end(); }
         if (no[0] === 401 && !isApi && req.method === 'GET') return send(res, 401, 'text/html; charset=utf-8', CLOSED_PAGE);
         return json(res, no[0], { error: '이 화면은 바탕화면 아이콘으로 다시 열어 주세요.' });
       }
       if (url.pathname === '/api/health') return json(res, 200, { ok: true, version, ...extra?.health });
       if (url.pathname === '/' && url.searchParams.has('token')) {
-        res.setHeader('Set-Cookie', `shopkit_${port}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+        res.setHeader('Set-Cookie', `shopkit_${port}=${key}; Path=/; HttpOnly; SameSite=Strict`);
         res.writeHead(303, { Location: '/' });
         return res.end();
       }
@@ -100,6 +101,7 @@ export function createServer({ token, webDir, version, routes, extra = null }) {
   server.requestTimeout = 0; // 대답을 흘려보내는 연결이 끊기지 않게
   return {
     server,
+    rekey(t) { key = t; },
     /* 늘 같은 자리를 먼저 쓴다. 누가 쓰고 있으면 whenTaken()을 부르고(참이면 켜지 않는다), 그 밖에는 빈 자리 아무 데나 */
     async listen(preferred, whenTaken = async () => false) {
       const tryPort = (p) => new Promise((ok, fail) => {

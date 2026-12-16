@@ -104,14 +104,40 @@ function Wait-For([scriptblock]$done, [int]$seconds = 30) {
     $false
 }
 function Get-Marker { "$(Get-Content "$base\app\ci-marker.txt" -ErrorAction SilentlyContinue)" }
+function Get-Version { (Get-Content "$base\app\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version }
+# What the page reads at the top: /api/status.
+function Get-Status {
+    $state = Get-Health
+    if (-not $state) { return $null }
+    $answer = "$env:USERPROFILE\status.json"
+    curl.exe -s -o $answer -H "Cookie: shopkit_$($state.port)=$($state.token)" "http://127.0.0.1:$($state.port)/api/status"
+    Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+# What the installer printed in its last update run.
+function Get-UpdateLog {
+    $file = Get-ChildItem "$base\data\logs" -Filter 'update-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+    if ($file) { @(Get-Content -LiteralPath $file.FullName -Encoding UTF8) }
+}
+function Show-UpdateLog { Get-UpdateLog | Select-Object -Last 12 | ForEach-Object { Write-Output "        | $_" } }
+function Wait-Update([scriptblock]$done, [int]$seconds = 120) {
+    for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 700) {
+        try { $update = (Get-Status).update; if ($update -and (& $done $update)) { return $update } } catch { }
+    }
+    $null
+}
 
-# A copy of the package with a marker in app/, and optionally an app that cannot start.
-function New-Variant([string]$marker, [switch]$Broken) {
+# A copy of the package with a marker in app/, and optionally an app that cannot start or another version.
+function New-Variant([string]$marker, [switch]$Broken, [string]$Version) {
     $path = Join-Path $env:USERPROFILE "묶음 $marker.zip"
     Copy-Item $Zip $path -Force
     $archive = [IO.Compression.ZipFile]::Open($path, 'Update')
     $files = @{ 'app/ci-marker.txt' = $marker }
     if ($Broken) { $files['app/server.mjs'] = "console.error('broken on purpose');`nprocess.exit(1);" }
+    if ($Version) {
+        $reader = New-Object IO.StreamReader $archive.GetEntry('app/package.json').Open()
+        $files['app/package.json'] = ([regex]'"version":\s*"[^"]+"').Replace($reader.ReadToEnd(), "`"version`": `"$Version`"", 1)
+        $reader.Dispose()
+    }
     foreach ($name in $files.Keys) {
         $entry = $archive.GetEntry($name)
         if ($entry) { $entry.Delete() }
@@ -254,6 +280,123 @@ Check 'what went wrong is in the log' (Select-String -Path "$base\data\logs\*.lo
 Check 'the older package is back' ((Get-Marker) -eq 'two') (Get-Marker)
 Check 'a press starts the older one' (Open-Icon) 'no answer'
 Check 'the shop folder is untouched' (Test-Shop) $shop
+
+Write-Output "`n[6b] updates itself when the owner presses [update], from a release that stands in for GitHub's"
+$now = Get-Version
+$v = $now.Split('.')
+$next = "$($v[0]).$($v[1]).$([int]$v[2] + 1)"
+$newer = New-Variant 'three' -Version $next
+$older = New-Variant 'old' -Version '0.0.1'
+# The stand-in runs on a copy of node.exe: the one in the program folder is moved while it updates.
+$releaseNode = Join-Path $env:USERPROFILE 'release-node\node.exe'
+New-Item -ItemType Directory -Force (Split-Path $releaseNode) | Out-Null
+Copy-Item "$base\node\node.exe" $releaseNode
+$releaseConfig = Join-Path $env:USERPROFILE 'release.json'
+function Set-Release([string]$version, [string]$zip, [string]$mode = 'ok') {
+    [IO.File]::WriteAllText($releaseConfig, (@{ version = $version; zip = $zip; mode = $mode } | ConvertTo-Json -Compress))
+}
+Set-Release $now $newer
+$releasePort = Join-Path $env:USERPROFILE 'release-port.txt'
+$release = Start-Process $releaseNode "`"$PSScriptRoot\fake-release.mjs`" `"$releaseConfig`" `"$releasePort`"" -NoNewWindow -PassThru `
+    -RedirectStandardOutput "$env:USERPROFILE\release.log" -RedirectStandardError "$env:USERPROFILE\release-error.log"
+[void](Wait-For { Test-Path $releasePort } 30)
+$releaseUrl = "http://127.0.0.1:$(Get-Content $releasePort)"
+# The dashboard reads these; the installer it starts downloads from the stand-in too.
+$env:SHOPKIT_RELEASES = "$releaseUrl/latest"
+$env:SHOPKIT_ZIP = "$releaseUrl/zip"
+Restart-App
+$state = Get-Health
+Write-Output "        dashboard $now (pid $($state.pid)), stand-in release at $releaseUrl"
+
+$update = (Send-Request '/api/update/check').update
+Check 'the same version is not offered' (-not $update.offer -and -not $update.latest) ($update | ConvertTo-Json -Compress)
+$said = Send-Request '/api/update/start'
+Check 'and pressing update anyway changes nothing' ("$($said.error)".Contains('최신') -and (Get-Marker) -eq 'two') "$($said | ConvertTo-Json -Compress)"
+Set-Release '0.0.1' $older
+$update = (Send-Request '/api/update/check').update
+Check 'an older version is not offered' (-not $update.offer -and -not $update.latest) ($update | ConvertTo-Json -Compress)
+$said = Send-Request '/api/update/start'
+Check 'and never installed' ("$($said.error)".Contains('최신') -and (Get-Version) -eq $now) "$($said | ConvertTo-Json -Compress)"
+
+foreach ($case in @(
+    @{ Mode = 'badhash'; What = 'a package that is not the one in the release'; Says = '올린 것과 달라서' }
+    # Windows PowerShell keeps a download that stopped half way as it is; then the digest does not match.
+    @{ Mode = 'cut'; What = 'a download that stops half way'; Says = '받지 못했어요|올린 것과 달라서' }
+)) {
+    Set-Release $next $newer $case.Mode
+    [void](Send-Request '/api/update/seen')
+    $update = (Send-Request '/api/update/check').update
+    Check "$($case.What): offered" ($update.offer -and $update.latest -eq $next -and $update.can) ($update | ConvertTo-Json -Compress)
+    [void](Send-Request '/api/update/start')
+    $update = Wait-Update { param($u) $u.failed } 120
+    Show-UpdateLog
+    Check "$($case.What): says so in one line" ("$($update.failed)" -match $case.Says -and "$($update.failed)".Contains('쓰던 판은 그대로')) "$($update.failed)"
+    Check "$($case.What): the same dashboard keeps running" ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "pid $((Get-Health).pid), node $((Get-Node).Id)"
+    Check "$($case.What): nothing changed" ((Get-Marker) -eq 'two' -and (Get-Version) -eq $now) "$(Get-Marker) $(Get-Version)"
+    Check "$($case.What): nothing left behind" (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
+}
+
+# A file of the program held open while it is moved: the dashboard is off by then, so the installer puts back what it moved and starts it again.
+Set-Release $next $newer
+[void](Send-Request '/api/update/seen')
+$lock = [IO.File]::Open("$base\app\package.json", 'Open', 'Read', 'Read')
+try {
+    [void](Send-Request '/api/update/start')
+    $update = Wait-Update { param($u) $u.failed } 180
+} finally { $lock.Dispose() }
+Show-UpdateLog
+$back = Get-Health
+Check 'a file in use: says so in one line' ("$($update.failed)".Contains('쓰고 있는 파일')) "$($update.failed)"
+Check 'a file in use: the version it had runs again' ($back -and $back.pid -ne $state.pid -and (Get-Version) -eq $now -and (Get-Marker) -eq 'two' -and (Get-Node).Count -eq 1) "pid $($back.pid), $(Get-Version) $(Get-Marker), node $((Get-Node).Id)"
+Check 'a file in use: the page that was open goes on (same key)' ($back.token -eq $state.token) ''
+Check 'a file in use: nothing left behind' (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
+
+# The one that works, with the dashboard running and its files in use.
+[void](Send-Request '/api/update/seen')
+$before = Get-Health
+$since = Get-Date
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$said = Send-Request '/api/update/start'
+$updated = Wait-For { try { (Invoke-RestMethod "http://127.0.0.1:$($before.port)/api/health" -TimeoutSec 3).version -eq $next } catch { $false } } 180
+Write-Output ('        {0} -> {1} answers in {2:N0} s' -f $now, $next, $clock.Elapsed.TotalSeconds)
+# After the new version answers, the installer clears what it moved away and registers the once-a-day task again.
+$finished = Wait-For { "$(Get-UpdateLog)".Contains('새 판으로 바꿨습니다') } 90
+Write-Output ('        the installer ended in {0:N0} s' -f $clock.Elapsed.TotalSeconds)
+Check 'the installer ends' $finished ''
+$after = Get-Health
+Show-UpdateLog
+Check 'the new version answers' ($updated -and (Get-Version) -eq $next -and (Get-Marker) -eq 'three') "$(Get-Version) $(Get-Marker) $($said | ConvertTo-Json -Compress)"
+Check 'on the same address with the same key, so the open page comes back' ($after.port -eq $before.port -and $after.token -eq $before.token -and $after.pid -ne $before.pid) "$($before.port)/$($after.port)"
+Check 'one dashboard, on the Node in the program folder' ((Get-Node).Count -eq 1 -and (Get-Node).Id -contains $after.pid) "node $((Get-Node).Id), pid $($after.pid)"
+$update = (Get-Status).update
+Check 'it says once which version it is now' ($update.done -eq $next -and -not $update.offer) ($update | ConvertTo-Json -Compress)
+Check 'data is untouched' ((Test-Path "$base\data\keep.txt") -and (Test-Path "$base\data\icon.json")) "$(Get-ChildItem "$base\data" -Name)"
+Check 'the shop folder is untouched' (Test-Shop) $shop
+Check 'still the one once-a-day task' ((Get-Daily).ok -and (Get-Daily).name -eq $dailyName) "$(Get-Daily | ConvertTo-Json -Compress)"
+Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*') -and -not (Test-Path "$base\data\update-step.txt")) "$(Get-ChildItem $base -Force -Name)"
+$window = @(Get-Process node, cmd, wscript, powershell, cscript, conhost -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne 0 -and $(try { $_.StartTime -gt $since } catch { $false }) })
+Check 'no window shows' (-not $window) "$($window | ForEach-Object { "$($_.Name) $($_.Id)" })"
+
+Stop-Process -InputObject $release -Force
+Get-Content "$env:USERPROFILE\release.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "        release | $_" }
+Remove-Item Env:SHOPKIT_RELEASES, Env:SHOPKIT_ZIP
+
+Write-Output "`n[6c] a run that stopped half way (the PC went off while it moved the parts) is undone at the next start"
+Get-Node | Stop-Process -Force
+Remove-Item "$base\data\server.json" -ErrorAction SilentlyContinue
+# The app it had moved away, and the mark of an installer that is gone.
+Remove-Item "$base\.old" -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory "$base\.old" | Out-Null
+Copy-Item "$base\app" "$base\.old\app" -Recurse
+[IO.File]::WriteAllText("$base\.old\app\ci-marker.txt", 'before')
+$gone = Start-Process "$env:SystemRoot\System32\cmd.exe" '/c exit' -WindowStyle Hidden -PassThru
+$gone.WaitForExit()
+[IO.File]::WriteAllText("$base\data\swap.txt", "$($gone.Id)")
+Restart-App
+Check 'what it had moved is back' ((Get-Marker) -eq 'before' -and -not (Test-Path "$base\.old") -and -not (Test-Path "$base\data\swap.txt")) "$(Get-Marker) $(Get-ChildItem $base -Force -Name)"
+$update = (Get-Status).update
+Check 'the dashboard opens and says the new version is not in' ("$($update.failed)".Contains('바꾸지 못했어요')) ($update | ConvertTo-Json -Compress)
+[void](Send-Request '/api/update/seen')
 
 Write-Output "`n[7] Chrome and Edge open on their own folders and answer (and stay open for [9])"
 foreach ($kind in 'chrome', 'edge') {

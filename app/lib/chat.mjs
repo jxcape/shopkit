@@ -14,7 +14,7 @@ import { Say } from './http.mjs';
 import { clock } from './korean.mjs';
 import { inShop } from './shop.mjs';
 
-const [GET_STOCK, COMPARE, WRITE_RECORD, FIND_SHEET, READ_SHEET, CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET, LIST_GOODS, WRITE_GOODS] = SHOP_TOOLS;
+const [GET_STOCK, COMPARE, WRITE_RECORD, FIND_SHEET, READ_SHEET, CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET, LIST_GOODS, WRITE_GOODS, CHECK_UPDATE, UPDATE_APP] = SHOP_TOOLS;
 /* 구글 시트를 바꾸는 도구. 부를 때마다 화면이 [네]를 받는다('항상 허용'은 없다) */
 const SHEET_WRITES = new Set([CHANGE_SHEET, ADD_ROWS, NEW_SHEET, COPY_SHEET]);
 const shortName = (name) => name.replace('mcp__shop__', '');
@@ -61,6 +61,7 @@ const systemPrompt = (shop) => `너는 패션 쇼핑몰 주인을 돕는다. 주
 - 원가표가 구글 시트에 있다고 하면 find_sheet와 read_sheet로 그 표를 읽고, list_goods의 상품과 이름으로 맞춘 뒤 write_goods에 한 번에 준다. 맞는 상품을 못 찾은 줄은 적지 않고 따로 알려 준다.
 - 수익은 판매가 × 팔린 수로 어림한 것이다. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있다고 말한다.
 - 주인이 [아니요]를 누르면 적지 않고, 무엇이 다른지 묻는다.
+- 주인이 업데이트나 새 판을 말하면 check_update로 본다. 새 판이 있으면 update_app을 부른다. 화면이 [네]를 받으므로 부르기 전에 다시 묻지 않는다. 없으면 지금이 최신이라고 한 줄로 말한다. update_app이 바꾸기 시작했다고 하면 한 문장으로 말하고 끝낸다.
 - 매장 폴더 밖과 컴퓨터 명령, 인터넷은 쓸 수 없다. 부탁받으면 할 수 없다고 한 줄로 말한다.
 
 구글 시트
@@ -88,6 +89,8 @@ function doing(name, input = {}) {
   if (name === ADD_ROWS) return '구글 시트에 줄을 더하는 중';
   if (name === NEW_SHEET) return '새 구글 시트를 만드는 중';
   if (name === COPY_SHEET) return '구글 시트 사본을 만드는 중';
+  if (name === CHECK_UPDATE) return '새 판을 확인하는 중';
+  if (name === UPDATE_APP) return '새 판을 받는 중';
   if (name === 'Write' || name === 'Edit') return '적어 두는 중';
   const p = String(input.file_path || input.path || input.pattern || '').normalize('NFC');
   if (p.includes('받은파일') || p.includes('재고')) return '재고 파일을 보는 중';
@@ -215,7 +218,8 @@ export class SessionBook {
   add(id) { if (SESSION_ID.test(id) && !this.data.ids.includes(id)) { this.data.ids.push(id); this.#save(); } }
 }
 
-/* work: { fetchStock, compareStock, planRecord, saveRecord, listGoods, planGoods, saveGoods, sheets } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply)
+/* work: { fetchStock, compareStock, planRecord, saveRecord, listGoods, planGoods, saveGoods, sheets, update } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply),
+   update는 새 판(check, plan, start. lib/update.mjs의 forChat, planForChat, startForChat)
    book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
    firstNote: 첫 세션(앞 대화가 없을 때)의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
@@ -296,8 +300,27 @@ export class Chat {
           return this.work.saveGoods(args);
         })),
         ...this.#sheetTools(wrap, sheetPlans),
+        ...this.#updateTools(wrap, approved),
       ],
     });
+  }
+
+  /* 새 판 도구(lib/update.mjs). 바꾸기는 canUseTool에서 주인이 [네]를 누른 뒤에만 */
+  #updateTools(wrap, approved) {
+    const u = this.work.update;
+    if (!u) return [];
+    return [
+      tool('check_update', '대시보드의 새 판이 나왔는지 이 프로그램의 공개 릴리스에서 본다. 지금 판, 최신 판, 달라진 것 한 줄을 준다.', {},
+        wrap(() => u.check()), { annotations: { readOnlyHint: true } }),
+      tool('update_app', '대시보드를 최신 판으로 바꾼다. 화면이 주인에게 확인을 받는다. 다 받으면 이 대답이 끝난 뒤 대시보드가 잠깐 꺼졌다 켜진다. 가게 자료와 대화는 그대로다.', {},
+        wrap(() => {
+          // 주인이 [네]를 누른 상자의 판으로만 바꾼다
+          const at = approved.findIndex((k) => k.startsWith('update '));
+          if (at < 0) throw new Say('주인이 확인하지 않았다.');
+          const [key] = approved.splice(at, 1);
+          return u.start(key.slice('update '.length));
+        })),
+    ];
   }
 
   /* 구글 시트 도구. 읽기는 바로, 바꾸기는 canUseTool에서 주인이 [네]를 누른 계획만 적는다 */
@@ -387,7 +410,7 @@ export class Chat {
     const guard = async (input) => {
       const c = checkTool(this.shop, input.tool_name, input.tool_input);
       const out = c.deny ? { permissionDecision: 'deny', permissionDecisionReason: c.deny }
-        : { permissionDecision: c.write || input.tool_name === WRITE_RECORD || input.tool_name === WRITE_GOODS || SHEET_WRITES.has(input.tool_name) ? 'ask' : 'allow', updatedInput: c.input };
+        : { permissionDecision: c.write || input.tool_name === WRITE_RECORD || input.tool_name === WRITE_GOODS || input.tool_name === UPDATE_APP || SHEET_WRITES.has(input.tool_name) ? 'ask' : 'allow', updatedInput: c.input };
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...out } };
     };
     const canUseTool = async (name, input, { signal }) => {
@@ -406,6 +429,15 @@ export class Chat {
         try { plan = this.work.planGoods(input); } catch (e) { return { behavior: 'deny', message: e instanceof Say ? e.message : '적을 상품을 찾지 못했다.' }; }
         if (!(await turn.ask(plan.ask, signal))) return no;
         approved.push(goodsKey(input));
+        return { behavior: 'allow', updatedInput: input };
+      }
+      if (name === UPDATE_APP) {
+        // 상자의 판은 서버가 방금 릴리스에서 읽은 것이다
+        if (!this.work.update) return { behavior: 'deny', message: '이 대시보드에서는 쓸 수 없다.' };
+        const plan = await this.work.update.plan();
+        if (plan.deny) return { behavior: 'deny', message: plan.deny };
+        if (!(await turn.ask(plan.ask, signal))) return { behavior: 'deny', message: '주인이 [아니요]를 눌렀다. 바꾸지 않았다.' };
+        approved.push(`update ${plan.version}`);
         return { behavior: 'allow', updatedInput: input };
       }
       if (SHEET_WRITES.has(name)) {

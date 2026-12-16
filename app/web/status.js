@@ -108,6 +108,7 @@ function setStatus(st) {
   showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);
   Google.onStatus(st);
+  Update.onStatus(st);
 }
 
 /* 설치한 뒤 한 번: 다음부터 어떻게 여는지 */
@@ -138,7 +139,13 @@ async function turnOff() {
   live.addEventListener('data', () => { reload().catch(() => {}); });
   // 처음 준비 팝업이 떠 있을 때의 실패는 팝업 안에 [다시 하기]와 함께 보인다
   live.addEventListener('notice', (ev) => { const d = JSON.parse(ev.data); if (!(d.bad && Steps.failed(d.s))) toast(d.s, d.bad, undefined, 7000); });
-  live.addEventListener('bye', () => { bye = true; live.close(); turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.'); });
+  live.addEventListener('bye', (ev) => {
+    bye = true;
+    live.close();
+    // 새 판으로 바꾸려고 꺼졌다. 다시 켜지면 화면을 새로 읽는다(update.js)
+    const to = (() => { try { return JSON.parse(ev.data).update; } catch (e) { return null; } })();
+    if (to) Update.restart(to); else turnOffScreen('대시보드가 꺼졌어요. 다시 쓰려면 바탕화면의 매장 대시보드 아이콘을 눌러 주세요.');
+  });
   live.addEventListener('open', () => {
     if (lost) { clearTimeout(lost); lost = null; reload().catch(() => {}); Chat.resume(); }
     if (!bye) $('#off').hidden = true;
