@@ -106,6 +106,16 @@ const Chat = (() => {
   async function loadLatest() {
     const f = await api('GET', '/api/chats/feed');
     older = f.id; more = f.more;
+    if (running) {
+      // 읽어 오는 사이에 말을 보냈다. 보낸 말과 받는 답은 그대로 두고 지난 대화만 그 앞에 붙인다.
+      // 방금 보낸 말이 벌써 기록의 끝에 들어 있으면 그 말부터는 화면에 이미 있다
+      const i = f.messages.findLastIndex((m) => m.who === 'me' && m.text === lastText);
+      log.querySelector('.welcome')?.remove();
+      putOlder(i >= 0 && i >= f.messages.length - 2 ? f.messages.slice(0, i) : f.messages);
+      await fill();
+      if (!more) await top();
+      return;
+    }
     if (!f.messages.length) { empty(); await top(); putPin(); return; }
     log.replaceChildren(...block(f.messages));
     putPin();
@@ -138,14 +148,17 @@ const Chat = (() => {
       more = f.more && Boolean(f.id);
       if (!more) setTimeout(top, 0);
       if (f.id) older = f.id;
-      if (f.messages.length) {
-        const top = log.firstElementChild, fromBottom = log.scrollHeight - log.scrollTop;
-        log.prepend(...block(f.messages));
-        // 붙인 묶음의 마지막 날과 원래 맨 위 날짜 줄이 같은 날이면 그 줄은 지운다
-        if (top?.classList.contains('day-line') && top.dataset.day === dayOf(f.messages.at(-1).at)) top.remove();
-        log.scrollTop = log.scrollHeight - fromBottom; // 보던 자리는 그대로
-      }
+      putOlder(f.messages);
     } catch (e) { /* 다음에 올릴 때 다시 */ } finally { loading = false; }
+  }
+  /* 지난 대화 한 묶음을 지금 보이는 것 앞에 붙인다 */
+  function putOlder(messages) {
+    if (!messages.length) return;
+    const first = log.firstElementChild, fromBottom = log.scrollHeight - log.scrollTop;
+    log.prepend(...block(messages));
+    // 붙인 묶음의 마지막 날과 원래 맨 위 날짜 줄이 같은 날이면 그 줄은 지운다
+    if (first?.classList.contains('day-line') && first.dataset.day === dayOf(messages.at(-1).at ?? Date.now())) first.remove();
+    log.scrollTop = log.scrollHeight - fromBottom; // 보던 자리는 그대로
   }
   /* 칸이 덜 찼으면 몇 번 더 붙여 위로 올릴 수 있게 한다 */
   async function fill() { for (let i = 0; i < 4 && more && log.scrollHeight <= log.clientHeight + 40; i++) await loadOlder(); }
@@ -260,8 +273,9 @@ const Chat = (() => {
     if (running) return;
     let now = { turn: null };
     try { now = await api('GET', '/api/chat/now'); } catch (e) { /* 꺼져 있다 */ }
-    try { await loadLatest(); } catch (e) { older = null; more = false; empty(); }
-    if (!now.turn) return;
+    try { await loadLatest(); } catch (e) { older = null; more = false; if (!running) empty(); }
+    // 그사이에 보낸 말은 이미 따라 받는 중이다
+    if (!now.turn || running) return;
     // 받는 중인 물음부터는 새로 그린다
     const mine = [...log.querySelectorAll('.msg.me')].pop();
     if (mine && mine.textContent === now.text) { while (mine.nextSibling) mine.nextSibling.remove(); } else { const h = log.querySelector('.chat-hello'); if (h) h.remove(); today(); add(bubbleMe(now.text)); }

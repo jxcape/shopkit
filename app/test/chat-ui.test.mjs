@@ -188,6 +188,40 @@ test('좁은 창: 덮개가 닫힌 동안 확인이 필요하면 덮개가 열�
   assert.deepEqual(errors, []);
 });
 
+test('지난 대화를 읽어 오는 사이에 말을 보내도, 보낸 말과 받는 답이 지워지지 않고 지난 대화는 그 앞에 붙는다', { skip, timeout: 120000 }, async (t) => {
+  // 화면을 열자마자(또는 끊겼다 다시 이어진 직후) 말을 보내는 때다. 지난 대화의 대답이 보낸 뒤에 도착한다(느린 PC)
+  for (const past of [[], [[1, talk(6, '어제')]]]) {
+    const { page, errors, put, ready } = await open(t, { past });
+    put('delay', '800');
+    let release = null;
+    await page.route('**/api/chats/feed*', async (route) => {
+      if (!release) await new Promise((r) => { release = r; });
+      await route.continue();
+    });
+    const asked = page.waitForRequest('**/api/chats/feed*');
+    await page.reload();
+    await asked;
+    await ready();
+    await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
+    await page.locator('#chat-text').press('Enter');
+    await page.locator('#chat-log > .msg.me').getByText('이번 주 뭐 팔렸어?').waitFor();
+    await page.locator('#chat-log > .doing').waitFor();
+    release();
+    await page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기');
+    const kind = past.length ? '지난 대화가 있을 때' : '첫 대화일 때';
+    const said = await page.locator('#chat-log > .msg').allInnerTexts();
+    assert.deepEqual(said.slice(-2), ['이번 주 뭐 팔렸어?', '안녕하세요'], `${kind}: 보낸 말과 답이 끝에 있다`);
+    assert.equal(said.filter((s) => s === '이번 주 뭐 팔렸어?').length, 1, `${kind}: 보낸 말은 한 번만 보인다`);
+    if (past.length) {
+      await page.waitForFunction(() => document.querySelectorAll('.day-line').length === 2);
+      assert.deepEqual(await page.locator('.day-line').allInnerTexts(), ['어제', '오늘']);
+      assert.deepEqual(said.slice(0, 6), talk(6, '어제').map(([, text]) => text), '지난 대화가 그 앞에 차례대로 있다');
+    }
+    await page.waitForSelector('#chat-log > .welcome:first-child');
+    assert.deepEqual(errors, [], kind);
+  }
+});
+
 test('대화는 한 줄로 이어지고, 위로 올리면 지난 세션이 날짜 줄과 함께 이어 붙는다', { skip, timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t, { past: [[6, talk(20, '엿새 전')], [3, talk(20, '사흘 전')], [1, talk(20, '어제')]] });
   const label = (daysAgo) => { const d = new Date(noon(daysAgo)); return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`; };
