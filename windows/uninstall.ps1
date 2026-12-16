@@ -1,5 +1,5 @@
 ﻿# Removes the dashboard: this folder, what it keeps in data (the Cafe24 login too), its icons on the desktop and in the Start menu,
-# and its once-a-day task in Task Scheduler.
+# and its hourly task in Task Scheduler.
 # The shop's own files in %USERPROFILE%\매장 stay.
 
 $ErrorActionPreference = 'Stop'

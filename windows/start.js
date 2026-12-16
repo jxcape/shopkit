@@ -1,6 +1,6 @@
 // What the icon runs: wscript.exe //E:JScript start.js
 // Starts the dashboard without a console window and keeps what it prints in data\logs.
-// The once-a-day task (daily.js) runs it with --daily: no browser and no message, the run is left to the app (server.mjs --daily).
+// The hourly task (daily.js) runs it with --daily: no browser and no message, the run is left to the app (server.mjs --daily).
 // Keep this file plain ASCII: Windows Script Host reads it in the code page of the PC.
 
 var shell = new ActiveXObject("WScript.Shell");

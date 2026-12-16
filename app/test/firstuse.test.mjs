@@ -155,16 +155,18 @@ test('대화의 첫 말: 쪽지가 없어도 보이고, 처음 준비 전에는 
   assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
-/* 저절로 가져오기를 끝낸 PC의 상태 */
+/* 자동으로 가져오기를 끝낸 PC의 상태 */
 const AUTO = { on: true, why: null, running: null, joined: false, fails: 0, next: null, lost: null };
 const READY = { onboarded: true, claude: 'in', cafe24: 'in', last: { ...LAST, at: new Date().setHours(15, 12) }, auto: AUTO };
 
-test('위쪽 상태: 마지막으로 확인한 때와 저절로 가져오기 스위치. 저절로 가져오는 동안에는 안내를 띄우지 않고 [재고 가져오기]도 눌린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+test('위쪽 상태: 마지막으로 확인한 때와 자동 스위치. 자동으로 가져오는 동안에는 안내를 띄우지 않고 [재고 가져오기]도 눌린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors, dir } = await open(t);
   const sw = page.getByRole('switch', { name: '자동' });
   await set(READY);
   assert.match(await text('#status'), /오늘 오후 3:12 확인/);
+  assert.doesNotMatch(await text('#status'), /저절로/);
   assert.equal(await sw.getAttribute('aria-checked'), 'true');
+  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창은 뜨지 않아요');
   await set({ ...READY, auto: { ...AUTO, on: false } });
   assert.equal(await sw.getAttribute('aria-checked'), 'false');
   await set({ ...READY, auto: { ...AUTO, running: 'every' }, job: { phase: 'read', page: 1, quiet: true } });
@@ -181,11 +183,16 @@ test('위쪽 상태: 마지막으로 확인한 때와 저절로 가져오기 스
   await set(READY);
   await sw.click();
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('껐어요'));
+  assert.equal(await text('#toast'), '자동으로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'home/data/auto.json'), 'utf8')).on, false);
+  await set({ ...READY, auto: { ...AUTO, on: false } });
+  await sw.click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('1시간마다'));
+  assert.equal(await text('#toast'), '1시간마다 자동으로 가져와요.'); // 이 시험의 서버는 예약 작업을 모른다(윈도우가 아님)
   assert.deepEqual(errors, []);
 });
 
-test('켜 둔 동안 저절로 가져오다 로그인이 풀린 것을 알면 팝업 없이 위쪽에만. 열 때 알았거나 다시 열면 팝업으로 한 번', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+test('켜 둔 동안 자동으로 가져오다 로그인이 풀린 것을 알면 팝업 없이 위쪽에만. 열 때 알았거나 다시 열면 팝업으로 한 번', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors } = await open(t);
   await set(READY);
   await set({ ...READY, cafe24: 'out', job: { phase: 'read', page: 1, quiet: true }, auto: { ...AUTO, why: 'out', running: 'every' } });
@@ -218,18 +225,18 @@ test('켜 둔 동안 저절로 가져오다 로그인이 풀린 것을 알면 �
   assert.deepEqual(errors, []);
 });
 
-test('하루 한 번: 스위치 설명에 PC가 켜져 있으면 열지 않아도 가져온다고 적고, 작업을 두지 못한 PC는 "켜 둔 동안만 가져와요"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+test('예약 작업: 스위치 설명에 PC가 켜져 있으면 닫아 두어도 가져온다고 적고, 작업을 두지 못한 PC는 "켜 둔 동안만 가져와요"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors } = await open(t);
   const sw = page.getByRole('switch', { name: '자동' });
   await set({ ...READY, daily: 'on' });
-  assert.match(await sw.getAttribute('title'), /PC가 켜져 있으면 대시보드를 열지 않아도 하루 한 번 가져와요/);
+  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창은 뜨지 않아요');
   assert.doesNotMatch(await text('#status'), /켜 둔 동안만/);
   await set({ ...READY, daily: 'off' });
   assert.match(await text('#status'), /켜 둔 동안만 가져와요/);
-  assert.doesNotMatch(await sw.getAttribute('title'), /하루 한 번/);
+  assert.doesNotMatch(await sw.getAttribute('title'), /닫아 두어도/);
   await set({ ...READY, daily: null }); // 윈도우가 아니거나 아직 모른다
   assert.doesNotMatch(await text('#status'), /켜 둔 동안만/);
-  // 열어 둔 동안 하루 한 번 작업이 맡긴 가져오기에서 로그인이 풀린 것을 알았으면 팝업 없이 위쪽에만
+  // 열어 둔 동안 예약 작업이 맡긴 가져오기에서 로그인이 풀린 것을 알았으면 팝업 없이 위쪽에만
   await set({ ...READY, daily: 'on' });
   await set({ ...READY, daily: 'on', cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'daily' } });
   assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));

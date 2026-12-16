@@ -1,10 +1,11 @@
-// 저절로 가져오기: 가짜 시계와 가짜 카페24로 언제 가져오는지, 무엇을 남기는지 본다. 저장은 진짜 Office가 임시 매장 폴더에 한다.
+// 자동으로 가져오기: 가짜 시계와 가짜 카페24로 언제 가져오는지, 무엇을 남기는지 본다. 저장은 진짜 Office가 임시 매장 폴더에 한다.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { AutoFetch, EVERY, GAP, OPEN_AFTER } from '../lib/auto.mjs';
+import { AutoFetch, EARLY, EVERY, GAP, OPEN_AFTER } from '../lib/auto.mjs';
+import { DailyTask } from '../lib/daily.mjs';
 import { LoginLost } from '../lib/cafe24.mjs';
 import { localDate } from '../lib/env.mjs';
 import { Say } from '../lib/http.mjs';
@@ -99,15 +100,16 @@ test('열 때: 마지막으로 확인한 지 1시간이 지났으면 창 없이 
   assert.equal(auto.view.running, null);
 });
 
-test('켜 둔 동안: 마지막으로 확인한 때에서 3시간마다 가져온다', async (t) => {
+test('켜 둔 동안: 마지막으로 확인한 때에서 1시간마다 가져온다', async (t) => {
   const { clock, cafe24, auto } = make(t);
+  assert.equal(EVERY, HOUR);
   const t0 = clock.now();
   auto.opened();
   await settle();
-  await clock.pass(9 * HOUR + MIN);
-  assert.deepEqual(cafe24.calls.map((c) => (c.at - t0) / HOUR), [0, 3, 6, 9]);
+  await clock.pass(5 * HOUR + MIN);
+  assert.deepEqual(cafe24.calls.map((c) => (c.at - t0) / HOUR), [0, 1, 2, 3, 4, 5]);
   assert.ok(cafe24.calls.every((c) => c.quiet));
-  assert.equal(auto.view.next, t0 + 12 * HOUR);
+  assert.equal(auto.view.next, t0 + 6 * HOUR);
 });
 
 test('숫자가 같으면 새 파일을 만들지 않고 확인한 때만 적는다. 사람이 누른 것은 같아도 저장한다', async (t) => {
@@ -115,8 +117,8 @@ test('숫자가 같으면 새 파일을 만들지 않고 확인한 때만 적는
   auto.opened();
   await settle();
   const first = fs.readdirSync(path.join(shop, '받은파일'));
-  await clock.pass(30 * HOUR); // 열 번 확인한다
-  assert.equal(cafe24.calls.length, 11);
+  await clock.pass(30 * HOUR); // 서른 번 확인한다
+  assert.equal(cafe24.calls.length, 31);
   assert.deepEqual(fs.readdirSync(path.join(shop, '받은파일')), first); // 지우거나 덮어쓰지 않았고 늘지도 않았다
   // 마지막으로 확인한 때와 그날이 화면의 기준이다. 예전처럼 같은 파일을 또 저장했을 때와 같다
   const checked = JSON.parse(fs.readFileSync(path.join(dir, 'checked.json'), 'utf8'));
@@ -126,7 +128,7 @@ test('숫자가 같으면 새 파일을 만들지 않고 확인한 때만 적는
   assert.equal(office.state().lastSold, 0); // 그사이 팔린 것이 없다
   // 숫자가 바뀌면 새 파일
   cafe24.rows = [item(9, 6)];
-  await clock.pass(3 * HOUR);
+  await clock.pass(EVERY);
   assert.equal(files(), 2);
   assert.equal(office.state().lastSold, 1);
   // 사람이 누른 것은 같아도 저장한다
@@ -139,8 +141,8 @@ test('사람이 누른 가져오기와 겹치지 않는다: 저절로 가져오�
   const { clock, cafe24, auto, files, byHand } = make(t);
   auto.opened();
   await settle();
-  await clock.pass(3 * HOUR - MIN);
-  // 저절로 가져오는 중에 누른다
+  await clock.pass(EVERY - MIN);
+  // 자동으로 가져오는 중에 누른다
   let open;
   cafe24.gate = new Promise((r) => { open = r; });
   await clock.pass(MIN);
@@ -155,7 +157,7 @@ test('사람이 누른 가져오기와 겹치지 않는다: 저절로 가져오�
   assert.equal(files(), 2); // 숫자는 같지만 사람이 눌렀으니 저장했다
   // 사람이 가져오는 중이면 때가 되어도 기다렸다가 한다
   cafe24.busy = true;
-  await clock.pass(3 * HOUR + 5 * MIN);
+  await clock.pass(EVERY + 5 * MIN);
   auto.opened();
   await settle();
   assert.equal(cafe24.calls.length, 2);
@@ -169,7 +171,7 @@ test('로그인이 풀렸으면 로그인 창을 띄우지 않고 멈춘다. 한
   auto.opened();
   await settle();
   cafe24.mode = 'lost';
-  await clock.pass(3 * HOUR);
+  await clock.pass(EVERY);
   assert.deepEqual([cafe24.state, cafe24.windows, cafe24.calls.length], ['out', 0, 2]);
   assert.equal(auto.view.lost, 'every'); // 켜 둔 동안 알았다. 화면은 팝업 없이 위쪽에만 보인다(steps.js)
   assert.equal(auto.view.next, null);
@@ -181,7 +183,7 @@ test('로그인이 풀렸으면 로그인 창을 띄우지 않고 멈춘다. 한
   assert.equal(await byHand(), 1);
   assert.deepEqual([cafe24.windows, cafe24.state, auto.view.lost], [1, 'in', null]);
   assert.equal(files(), 2);
-  await clock.pass(3 * HOUR);
+  await clock.pass(EVERY);
   assert.equal(cafe24.calls.length, 4);
 });
 
@@ -225,7 +227,7 @@ test('실패가 이어지면 30분부터 두 배씩, 12시간까지 늘린다. 3
   assert.deepEqual(gaps.slice(0, 7), [30, 60, 120, 240, 480, 720, 720]);
   assert.ok(gaps.every((g) => g >= GAP / MIN));
   assert.equal(cafe24.calls[0].at, t0);
-  // 다시 되면 3시간마다로 돌아온다
+  // 다시 되면 1시간마다로 돌아온다
   cafe24.mode = 'ok';
   const before = cafe24.calls.length;
   await clock.pass(20 * HOUR);
@@ -280,21 +282,101 @@ test('받은 파일이 천 개여도: 바뀐 것이 없으면 화면 자료를 �
   assert.equal(after.settings.title, '시험 가게');
 });
 
-test('하루 한 번(예약 작업): 열린 화면이 없어도 오늘 아직 확인하지 않았으면 창 없이 가져오고, 오늘 이미 확인했으면 하지 않는다', async (t) => {
-  const { clock, cafe24, auto, files } = make(t, { closed: true });
-  assert.equal(auto.daily(), 'started');
-  await settle();
-  assert.deepEqual([cafe24.calls.map((c) => c.quiet), files(), cafe24.windows], [[true], 1, 0]);
-  await clock.pass(6 * HOUR); // 같은 날 낮
-  assert.equal(auto.daily(), 'today');
-  assert.equal(cafe24.calls.length, 1); // 열린 화면이 없으니 3시간 주기도 돌지 않았다
-  await clock.pass(18 * HOUR); // 다음 날
-  assert.equal(auto.daily(), 'started');
-  await settle();
-  assert.equal(cafe24.calls.length, 2);
+/* 예약 작업이 정각마다 부르는 것처럼 hours시간 동안 정각마다 daily()를 부른다. takes: 한 번 읽는 데 걸리는 시간. 부른 결과들 */
+async function onTheHour({ clock, cafe24, auto }, hours, { takes = 0 } = {}) {
+  const said = [];
+  for (let h = 0; h < hours; h++) {
+    await clock.pass((HOUR - (clock.now() % HOUR)) % HOUR); // 다음 정각까지
+    let open = null;
+    if (takes) cafe24.gate = new Promise((r) => { open = r; });
+    said.push(auto.daily());
+    await settle();
+    if (open) { await clock.pass(takes); cafe24.gate = null; open(); await settle(); }
+    await clock.pass(MIN);
+  }
+  return said;
+}
+const hoursOf = (cafe24, t0) => cafe24.calls.map((c) => (c.at - t0) / HOUR);
+
+test('예약 작업: 열린 화면이 없어도 정각마다 부르면 1시간마다 창 없이 가져온다. 읽는 데 몇 분 걸려 1시간이 조금 못 돼도 거르지 않는다', async (t) => {
+  const ctx = make(t, { closed: true }), { clock, cafe24, auto, files } = ctx;
+  const t0 = clock.now();
+  assert.deepEqual(await onTheHour(ctx, 6, { takes: 3 * MIN }), Array(6).fill('started'));
+  assert.deepEqual(hoursOf(cafe24, t0), [0, 1, 2, 3, 4, 5]);
+  assert.ok(cafe24.calls.every((c) => c.quiet));
+  assert.deepEqual([files(), cafe24.windows, auto.view.running], [1, 0, null]); // 숫자가 같으니 파일은 하나
+  assert.equal(EARLY, 10 * MIN);
 });
 
-test('하루 한 번: 스위치가 꺼져 있거나, 처음 준비 전이거나, 크롬 탭 길이면 아무것도 하지 않는다', async (t) => {
+test('예약 작업: 마지막으로 확인한 지 1시간이 안 됐으면 하지 않는다. 대시보드가 열려 있어도 1시간에 한 번만 읽는다', async (t) => {
+  const closed = make(t, { closed: true });
+  const t0 = closed.clock.now();
+  await closed.clock.pass(20 * MIN);
+  assert.equal(await closed.byHand(), 1); // 9:20에 사람이 가져왔다
+  assert.deepEqual(await onTheHour(closed, 3), ['recent', 'started', 'started']); // 10:00은 40분 뒤라 거르고 11:00부터
+  assert.deepEqual(hoursOf(closed.cafe24, t0).map((h) => Math.round(h * 60)), [20, 120, 180]);
+  // 열려 있으면 대시보드가 1시간마다 하고, 정각의 예약 작업은 겹쳐 읽지 않는다
+  const open = make(t);
+  const t1 = open.clock.now();
+  open.auto.opened();
+  await settle();
+  const said = await onTheHour(open, 6);
+  assert.ok(said.every((x) => ['recent', 'running'].includes(x)), said.join());
+  assert.deepEqual(hoursOf(open.cafe24, t1), [0, 1, 2, 3, 4, 5]);
+});
+
+test('예약 작업: 실패가 이어지면 정각마다 불려도 늘어난 간격을 지킨다(30분 → 12시간). 다시 되면 1시간마다로 돌아온다', async (t) => {
+  const ctx = make(t, { closed: true }), { clock, cafe24, auto } = ctx;
+  cafe24.mode = 'fail';
+  const t0 = clock.now();
+  await onTheHour(ctx, 30);
+  assert.deepEqual(hoursOf(cafe24, t0), [0, 1, 2, 4, 8, 16, 28]);
+  assert.equal(auto.view.fails, 7);
+  cafe24.mode = 'ok';
+  await onTheHour(ctx, 15); // 30시간째부터 44시간째까지. 28시간째 실패 뒤 12시간이 지난 40시간째에 되고, 그 뒤로 1시간마다
+  assert.deepEqual(hoursOf(cafe24, t0).slice(7), [40, 41, 42, 43, 44]);
+  assert.equal(auto.view.fails, 0);
+});
+
+test('예약 작업 등록: 등록된 간격이 이 판과 다르면 다시 등록한다. 같거나, 없거나, 사람이 꺼 둔 것은 건드리지 않는다', async (t) => {
+  // 남기는 기록(log.txt)은 받아서 본다. 시험이 stdout에 쓰면 node --test가 결과를 읽다가 깨진다
+  const said = t.mock.method(console, 'log', () => {}).mock;
+  t.mock.method(console, 'error', () => {});
+  /* 가짜 작업 스케줄러. task가 null이면 작업이 없다 */
+  const scheduler = (task) => {
+    const asked = [];
+    const ask = async (what) => {
+      asked.push(what);
+      if (what === 'register') {
+        if (task.refuse) return { ok: false, error: '0x80070005 denied' };
+        Object.assign(task, { every: 'PT1H', enabled: true });
+        return { ok: true, name: task.name };
+      }
+      return task.gone ? { ok: false, want: 'PT1H' } : { ok: true, name: task.name, enabled: task.enabled, every: task.every, want: 'PT1H' };
+    };
+    return { task, asked, daily: new DailyTask({ root: '/없는 자리', ask }) };
+  };
+  const old = scheduler({ name: '매장 대시보드 재고 가져오기', enabled: true, every: '' }); // 0.3.15까지(하루 한 번)
+  assert.equal(await old.daily.check(), 'on');
+  assert.deepEqual([old.asked, old.task.every], [['query', 'register', 'query'], 'PT1H']);
+  assert.equal(said.calls[0].arguments[0], '예약 작업: 간격 없음 → PT1H로 다시 등록 함');
+  assert.equal(await old.daily.check(), 'on'); // 고친 뒤에는 다시 등록하지 않는다
+  assert.deepEqual(old.asked, ['query', 'register', 'query', 'query']);
+  for (const [task, state] of [[{ enabled: true, every: 'PT1H' }, 'on'], [{ gone: true }, 'off'], [{ enabled: false, every: '' }, 'off']]) {
+    const s = scheduler(task);
+    assert.equal(await s.daily.check(), state, JSON.stringify(task));
+    assert.deepEqual(s.asked, ['query'], JSON.stringify(task));
+  }
+  const refused = scheduler({ enabled: true, every: '', refuse: true }); // 다시 등록하지 못해도 옛 작업은 돈다
+  assert.equal(await refused.daily.check(), 'on');
+  assert.deepEqual(refused.asked, ['query', 'register']);
+  const twice = scheduler({ enabled: true, every: '' }); // 한꺼번에 불러도 한 번만
+  await Promise.all([twice.daily.check(), twice.daily.check()]);
+  assert.deepEqual(twice.asked, ['query', 'register', 'query']);
+  assert.equal(await new DailyTask({ root: '/없는 자리' }).check(), null); // 윈도우가 아니거나 daily.js가 없다
+});
+
+test('예약 작업: 스위치가 꺼져 있거나, 처음 준비 전이거나, 크롬 탭 길이면 아무것도 하지 않는다', async (t) => {
   const off = make(t, { closed: true });
   off.auto.turn(false);
   assert.equal(off.auto.daily(), 'off');
@@ -306,18 +388,17 @@ test('하루 한 번: 스위치가 꺼져 있거나, 처음 준비 전이거나,
   assert.deepEqual([off.cafe24.calls.length, first.cafe24.calls.length, chrome.cafe24.calls.length], [0, 0, 0]);
 });
 
-test('하루 한 번: 로그인이 풀렸으면 창을 띄우지 않고 적어만 둔다. 다음 날에도 다시 해 보지 않는다', async (t) => {
+test('예약 작업: 로그인이 풀렸으면 창을 띄우지 않고 적어만 둔다. 그 뒤로 불려도 다시 해 보지 않는다', async (t) => {
   const { clock, cafe24, auto } = make(t, { closed: true });
   cafe24.mode = 'lost';
   assert.equal(auto.daily(), 'started');
   await settle();
   assert.deepEqual([cafe24.state, cafe24.windows, auto.view.lost], ['out', 0, 'daily']); // 대시보드를 열면 팝업으로 한 번 알린다(steps.js)
-  await clock.pass(24 * HOUR);
-  assert.equal(auto.daily(), 'out');
+  assert.deepEqual(await onTheHour({ clock, cafe24, auto }, 24), Array(24).fill('out'));
   assert.equal(cafe24.calls.length, 1);
 });
 
-test('하루 한 번: 저절로 가져오는 중이거나 사람이 가져오는 중이면 겹치지 않는다', async (t) => {
+test('예약 작업: 자동으로 가져오는 중이거나 사람이 가져오는 중이면 겹치지 않는다', async (t) => {
   const { cafe24, auto } = make(t);
   let open;
   cafe24.gate = new Promise((r) => { open = r; });
@@ -333,7 +414,7 @@ test('하루 한 번: 저절로 가져오는 중이거나 사람이 가져오는
   assert.equal(cafe24.calls.length, 1);
 });
 
-test('하루 한 번: 상품 목록(판매가·분류)도 같이 읽어 두고, 같으면 다음 날 새로 쌓지 않는다', async (t) => {
+test('예약 작업: 상품 목록(판매가·분류)도 같이 읽어 두고, 같으면 새로 쌓지 않는다', async (t) => {
   const { shop, clock, cafe24, auto } = make(t, { closed: true });
   cafe24.goods = [{ code: 'P1', name: '코트', price: 189000, supply: 74000, category: '아우터' }];
   const goodsFiles = () => fs.readdirSync(path.join(shop, '받은파일')).filter((n) => n.includes('_상품'));

@@ -1,7 +1,7 @@
 # Installs the shopkit dashboard for the current user: the program in %USERPROFILE%\shopkit, its icon on the desktop and in the Start menu.
 # Downloads the latest release of github.com/jxcape/shopkit and, if it is missing, Claude Code with its official installer.
 # Uses no administrator rights and changes no system settings. Running it again updates; the shop's own files stay as they are.
-# Adds one task to Task Scheduler that fetches the stock once a day while the owner is signed in (windows\daily.js).
+# Adds one task to Task Scheduler that fetches the stock every hour while the owner is signed in (windows\daily.js).
 # To remove: run windows\uninstall.ps1 in that folder.
 # The dashboard runs a copy of this file (windows\install.ps1 in the package) to update itself when the owner asks for it: see $update below.
 
@@ -35,7 +35,7 @@ $shopkit = {
         noVersion = '\uBC1B\uC740 \uD30C\uC77C\uC758 \uD310 \uBC88\uD638\uAC00 \uB9DE\uC9C0 \uC54A\uC544 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The package is not the version asked for, or not newer.
         busy    = '\uD558\uB358 \uC77C\uC774 \uB05D\uB098\uC9C0 \uC54A\uC544 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The dashboard did not end its work.
         updated = '\uC0C8 \uD310\uC73C\uB85C \uBC14\uAFE8\uC2B5\uB2C8\uB2E4: '    # Updated to:
-        daily   = ' PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC5F4\uC9C0 \uC54A\uC544\uB3C4 \uD558\uB8E8 \uD55C \uBC88 \uC7AC\uACE0\uB97C \uAC00\uC838\uC640\uC694.'    # Once a day it fetches stock while the PC is on, even with the dashboard closed.
+        daily   = ' PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC5F4\uC9C0 \uC54A\uC544\uB3C4 1\uC2DC\uAC04\uB9C8\uB2E4 \uC7AC\uACE0\uB97C \uAC00\uC838\uC640\uC694.'    # Every hour it fetches stock while the PC is on, even with the dashboard closed.
     }
     foreach ($key in @($say.Keys)) { $say[$key] = [regex]::Unescape($say[$key]) }
 
@@ -260,7 +260,7 @@ $shopkit = {
         for ($i = 1; $i -le 10; $i++) {
             try { Clear-Path $new, $old; break } catch { if ($i -eq 10) { Write-Host "left behind: $_" } else { Start-Sleep -Seconds 1 } }
         }
-        # Once a day without the dashboard open: a task in Task Scheduler for this user, only while signed in (windows\daily.js).
+        # Every hour without the dashboard open: a task in Task Scheduler for this user, only while signed in (windows\daily.js).
         # A PC that refuses it still gets the dashboard, which then says it fetches only while open.
         $daily = ''
         try {
