@@ -52,21 +52,22 @@ const Overview = (() => {
     if (a.action.type === 'ask' && askOpen === askKey(a.action.card)) li.append(askButtons(a.action.card));
     return li;
   }
-  /* 나(할 일 한 줄): 알림을 종류마다 이름과 수만 한 줄에. 누르면 그 종류의 줄이 아래에 펼쳐진다 */
+  /* 나(할 일 한 줄): 급한 것은 줄로 바로 보이고(HOT_ROWS줄까지), 나머지는 종류마다 이름과 수만 한 줄에. 누르면 그 종류의 줄이 아래에 펼쳐진다 */
+  const HOT_ROWS = 3;
   const KIND_NAME = { soldout: '품절', runout: '리오더 전에 바닥', stale: '가져온 지 오래됨', safe: '안전재고 아래', down: '판매 줄어듦', jump: '급히 늘어난 품목', up: '판매 늘어남', unexplained: '까닭 없는 차이', noprice: '판매가 모름', nocost: '원가 모름', noreorder: '리오더 기간 모름', unused: '재고관리 안 씀' };
   let kindOpen = null;
   function renderTodo(alerts, list) {
-    const kinds = [];
-    for (const a of alerts) { let k = kinds.find((x) => x.kind === a.kind); if (!k) kinds.push(k = { kind: a.kind, level: a.level, rows: [] }); k.rows.push(a); }
+    const hot = alerts.filter((a) => a.level >= 80).slice(0, HOT_ROWS), kinds = [];
+    for (const a of alerts) { if (hot.includes(a)) continue; let k = kinds.find((x) => x.kind === a.kind); if (!k) kinds.push(k = { kind: a.kind, level: a.level, rows: [] }); k.rows.push(a); }
     if (kindOpen && !kinds.some((k) => k.kind === kindOpen)) kindOpen = null;
     const days = S.last ? Math.round((Date.parse(todayStr()) - Date.parse(S.last.date)) / 86400000) : 0;
     const count = (k) => (k.kind === 'stale' ? `${days}일` : ['up', 'down'].includes(k.kind) ? '' : String(k.rows.length));
-    const line = el('li', { class: 'todo-line' }, ...kinds.map((k) => el('button', {
+    const line = !kinds.length ? null : el('li', { class: 'todo-line' }, hot.length ? el('span', { class: 'todo-label' }, '그 밖에') : null, ...kinds.map((k) => el('button', {
       type: 'button', class: 'todo' + (k.level >= 80 ? ' hot' : ''), 'aria-expanded': kindOpen === k.kind ? 'true' : 'false', 'data-kind': k.kind,
       onclick: () => { kindOpen = kindOpen === k.kind ? null : k.kind; renderAlerts(); },
     }, KIND_NAME[k.kind] ?? k.kind, count(k) ? el('b', null, count(k)) : null)));
     const open = kinds.find((k) => k.kind === kindOpen);
-    list.replaceChildren(line, ...(open ? open.rows.map(alertRow) : []));
+    list.replaceChildren(...[...hot.map(alertRow), line, ...(open ? open.rows.map(alertRow) : [])].filter(Boolean));
   }
   function renderAlerts() {
     const { alerts } = calc(), list = $('#alerts');

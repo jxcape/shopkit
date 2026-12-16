@@ -1,5 +1,5 @@
 /* 이름: 나. 할 일 한 줄과 큰 숫자 */
-/* 맨 위에 할 일을 이름과 수만의 한두 줄로(누르면 그 줄들이 펼쳐진다), 그 아래 큰 금액 하나와 지난 기간 값.
+/* 맨 위에 할 일: 급한 것은 줄로 바로 보이고(세 줄까지, 상자 없이 촘촘히), 나머지는 이름과 수만의 한 줄로(누르면 그 줄들이 펼쳐진다). 그 아래 큰 금액 하나와 지난 기간 값.
    덩어리 제목은 바탕 위에 두고 선으로 나눈다(상자 없음). 순서: 할 일 → 금액 → 작은 숫자 → 판매 흐름 → 품목별 추이 */
 @import url('look-main-common.css');
 .view { gap: 0; }
@@ -8,7 +8,12 @@
 .view > #alerts-card { border-top: 0; padding-top: 6px; }
 .view > .card .card-top h2 { font-size: 16.5px; }
 /* 할 일 한 줄 */
-.todo-line { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0 0 10px; }
+.todo-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; padding: 0 0 10px; }
+.todo-label { font-size: 13px; color: var(--muted); }
+/* 급한 줄: 줄 사이 선 없이 촘촘히. 그 아래에 '그 밖에' 한 줄 */
+#alerts > .alert-row { padding-top: 5px; padding-bottom: 5px; }
+#alerts > .alert-row + .alert-row { border-top: 0; }
+#alerts > .alert-row + .todo-line { padding-top: 8px; }
 .todo { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 14.5px; cursor: pointer; }
 .todo b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .todo.hot b { color: var(--alert); }
