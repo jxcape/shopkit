@@ -5,7 +5,7 @@
 ## 결론
 
 1. **길:** 채팅(모델)에는 커넥터 도구를 주지 않는다. 채팅은 shop 도구 여섯(find_sheet, read_sheet, change_sheet, add_rows, new_sheet, copy_sheet)을 부르고, 서버가 모델 없는 Claude Code 세션에서 정해진 커넥터 도구만 `mcp_call`로 부른다. 그래서 [네] 상자의 지금 값은 늘 서버가 방금 구글에서 읽은 값이고, 불리는 도구는 여섯 개로 정해져 시험으로 센다.
-2. **쓰는 사람이 하는 일:** 처음 한 번 Claude의 연결 설정에서 Google Sheets를 켠다(꼭). Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 그 뒤로는 채팅에 "재고 시트 열어 줘", "비니 검정 재고를 30으로 바꿔 줘"처럼 말하고, 고칠 때마다 상자의 **네**를 누른다.
+2. **쓰는 사람이 하는 일:** 처음 한 번 Claude에서 Google Sheets 커넥터를 켠다(꼭). Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 대시보드의 **Claude에서 구글 시트 켜기**가 줄마다 [켜기]와 Claude 페이지에서 누를 걸음을 보인다(아래 '켜는 안내와 주소'). 그 뒤로는 채팅에 "재고 시트 열어 줘", "비니 검정 재고를 30으로 바꿔 줘"처럼 말하고, 고칠 때마다 상자의 **네**를 누른다.
 3. **사용량:** 0.3.8의 시트 탭과 달리 채팅으로 다루므로 Claude 사용량이 든다. 진짜 연결에서 찾기 한 번은 2차례·약 1만 9천 입력 토큰(대부분 캐시)이었고, 한 칸 고치기는 3차례·약 3만 1천~3만 6천 입력 토큰이었다(아래 '채팅으로 다루기 시험').
 4. **PC에 두는 것:** 시트 내용은 두지 않는다. 다룬 시트의 이름과 id만 `data/sheets.json`에 기억한다. 0.3.8이 받아 둔 사본(`data/sheets/`)은 새 판이 처음 켜질 때 지운다.
 5. **가장 큰 위험:** 커넥터는 Anthropic이 운영하는 claude.ai 기능이라 도구의 이름과 대답 모양이 예고 없이 바뀔 수 있다. 바뀌면 채팅이 '구글에서 대답을 받지 못했어요'로 멈춘다. 그때는 [tests/google/connector.mjs](../tests/google/connector.mjs)로 바뀐 모양을 보고 고친다. 사람이 손으로 만든 시트는 아직 진짜 연결로 다뤄 보지 못했다(docs/test.md 31~34번).
@@ -22,9 +22,9 @@
 | "카페24 재고를 구글 시트로 만들어 줘" | **새 시트.** 대시보드가 가져온 최근 재고로 표를 만들어 상자에 이름과 앞의 몇 줄을 보여 주고, **네**면 Drive에 새 시트를 만든다. 있는 시트는 덮어쓰지 않는다. "사본으로 저장해 줘"는 사본을 만든다. 둘 다 Drive가 있어야 하고, 없으면 그렇게 말한다 |
 | 지우기·공유·옮기기 등 | **못 한다.** 지우기·휴지통, 공유, 옮기기·이름 바꾸기, 칸 비우기, 줄·열 지우기, 시트가 아닌 파일 읽기. 그런 도구는 shop에 없고, 서버의 허용 목록(`ALLOWED`)에도 없다. 모델이 커넥터 도구를 바로 부르려 하면 묻지도 않고 막는다 |
 | 고객 정보 | 가게 규칙 4번대로, 머리글이나 값이 전화번호·메일·주소처럼 보이는 열은 대화로 읽어 오지 않고 그렇게 했다고 말한다. 그 열로 찾지도, 거기에 적지도 않는다 |
-| 구글이 안 이어져 있을 때 | 실패로 끝내지 않고, 위쪽 **구글 연결** → Claude의 연결 설정에서 Google Sheets를 켜고(꼭), 이름으로 찾기와 새 시트 만들기를 쓰려면 Google Drive도 켜라고 알려 준다 |
+| 구글이 안 이어져 있을 때 | 실패로 끝내지 않고, 위쪽 **Claude에서 구글 시트 켜기**를 누르면 켜는 법이 나온다고, Google Sheets는 꼭 켜고 이름으로 찾기와 새 시트 만들기를 쓰려면 Google Drive도 켜라고 알려 준다(`HOW_TO_LINK`) |
 
-**화면.** 위쪽 상태 줄의 카페24 옆에 구글 연결 상태가 작게 늘 보인다('구글 연결됨', 'Drive 켜기', [구글 연결]). 처음 준비 팝업의 넷째 단계는 '구글 연결(골라서)'다. 구글이 이어지면 채팅 칸의 해 볼 말 단추에 "재고 시트 열어 줘", "○○ 재고를 30으로 바꿔 줘"(누르면 입력 칸에 넣는다), "카페24 재고를 구글 시트로 만들어 줘"가 붙는다. 채팅 답의 구글 시트 주소는 '구글 시트에서 열기' 링크로 보인다(다른 주소는 글 그대로).
+**화면.** 위쪽 상태 줄의 카페24 옆에 구글 연결 상태가 작게 늘 보인다('구글 연결됨', '구글 시트만 연결됨 · Drive 켜기', [Claude에서 구글 시트 켜기]). 처음 준비 팝업의 넷째 단계는 '구글(골라서)'다. 켜는 법은 아래 '켜는 안내와 주소'. 구글이 이어지면 채팅 칸의 해 볼 말 단추에 "재고 시트 열어 줘", "○○ 재고를 30으로 바꿔 줘"(누르면 입력 칸에 넣는다), "카페24 재고를 구글 시트로 만들어 줘"가 붙는다. 채팅 답의 구글 시트 주소는 '구글 시트에서 열기' 링크로 보인다(다른 주소는 글 그대로).
 
 **정한 것과 까닭.**
 
@@ -33,6 +33,40 @@
 - 시트 사본을 PC에 두지 않는다. 구글 개발자 정책의 '영구 사본을 만들지 않는다'[43]에도 맞고, 채팅이 늘 지금 구글의 값을 본다.
 
 **시험할 때.** `SHOPKIT_SHEET_PREFIX`를 주면 그 앞머리로 시작하는 이름만 찾는다(진짜 연결 시험에서 'shopkit 시험'으로 썼다). 다른 이름은 Drive에 묻지도 않는다.
+
+## 켜는 안내와 주소 (2026-12-16)
+
+0.3.15까지는 구글 단추가 Claude의 연결 화면 하나만 열었고, 안내는 9초짜리 토스트라 새로 열린 탭에 가려 보이지 않았다. 그 화면도 Plugins 페이지로 합쳐져 여러 플러그인이 섞여 보인다. 그래서 할 일을 대시보드 안에 두고, 커넥터마다 가장 가까운 페이지를 연다.
+
+**보이는 것.** 처음 준비 팝업의 넷째 단계와 위쪽 단추가 같은 안내를 같은 팝업에 연다(`web/google.js`, `web/steps.js`).
+
+| 때 | 팝업 |
+|---|---|
+| 누르기 전(넷째 단계) | "채팅으로 구글 시트도 다룰까요?" 한 문장, 단추 [Claude에서 구글 시트 켜기], 아래에 [나중에 하기] |
+| 누른 뒤 | "Claude에서 켜 주세요." 아래에 줄 둘: Google Sheets(꼭 필요: 시트 읽기와 고치기), Google Drive(이름으로 찾기, 새 시트 만들기). 줄마다 '안 켜짐'과 [켜기]. 그 아래에 [켜기]가 연 페이지에서 누를 걸음(마지막으로 [켜기]를 누른 줄, 아니면 아직 안 켜진 첫 줄의 것)과 "Claude 로그인 화면이 나오면 Claude 앱과 같은 계정으로 로그인해 주세요." |
+| Sheets만 켜짐 | 그 줄이 '● 켜짐'이 되고 맨 위 문장이 "이제 채팅으로 시트를 다룰 수 있어요."로 바뀐다. 팝업은 남는다. [나중에 하기]로 닫을 수 있다 |
+| 둘 다 켜짐 | 팝업이 닫히고 토스트 "구글과 이어졌어요." |
+| 위쪽 단추로 열 때 | 같은 안내에서 처음 준비의 단계 줄만 빠지고, 아래 단추가 [닫기]다 |
+
+- 안내를 펼치지 않은 넷째 단계는 전처럼 Sheets만 이어져도 닫힌다. 펼친 동안은 둘 다 켜지거나 닫을 때까지 남는다.
+- 상태는 지금 있는 연결 확인으로 바뀐다. [켜기]를 누른 뒤 15분 동안 5초마다(창이 보일 때만), 그리고 대시보드 창에 돌아올 때 확인한다.
+- 걸음
+  - Google Sheets: ① 열린 Claude 페이지의 검색 칸에 Google Sheets를 쳐서 눌러 주세요. ② [연결](Connect)을 눌러 주세요. ③ 구글 계정을 고르고 허용해 주세요.
+  - Google Drive: ① 열린 Claude 페이지에서 Google Drive의 [연결](Connect)을 눌러 주세요. ② 구글 계정을 고르고 허용해 주세요.
+- 말: "구글 연결"은 누르면 구글 로그인이 바로 뜰 것처럼 읽혀서 단추를 [Claude에서 구글 시트 켜기]로 바꿨다. 채팅이 주인에게 전하는 말(`HOW_TO_LINK`)도 이 이름을 쓴다.
+
+**주소.** `app/lib/sheets.mjs`의 `CONNECT_URLS` 한 곳에 둔다. 주소를 바꾸면 `web/google.js`의 `ROWS`(걸음)도 같이 본다.
+
+| 커넥터 | 여는 주소 | 까닭 |
+|---|---|---|
+| Google Sheets | `https://claude.ai/customize/connectors` | Google Sheets 커넥터는 claude.com 커넥터 목록에 페이지가 없다. Claude 문서가 커넥터를 잇는 곳(Connectors directory)으로 안내하는 주소다[45]. Claude가 Skills·Connectors·Plugins 탭을 Plugins 페이지 하나로 합친 뒤로는 여러 플러그인이 섞인 페이지가 열리므로[46][47] 검색 걸음을 넣었다 |
+| Google Drive | `https://claude.ai/directory/b89f7865-a755-4f86-8062-c3bd651740ce` | claude.com의 Google Drive 커넥터 페이지[48]에 있는 [Add to Claude]가 가리키는 주소. 그 페이지의 Connector URL(`https://drivemcp.googleapis.com/mcp/v1`)이 대시보드가 쓰는 커넥터와 같다 |
+
+**확인한 데까지.** 로그인하지 않고 볼 수 있는 공개 페이지만 봤다.
+
+- claude.com 커넥터 목록(`/marketplace/connectors-plugins`)의 검색(`?q=google`, `?q=sheets`, `?q=spreadsheet`)과 `sitemap.xml`의 `/marketplace/connectors/` 주소 전부에서 Google 것은 Google Drive, Google Calendar, Gmail, Google Compute Engine뿐이었다. `google-sheets` 같은 주소는 404다. claude.com 문서에도 Google Drive, Gmail, Google Calendar 페이지만 있다.
+- Claude 도움말은 Google Docs·Sheets·Slides가 Google Drive와 따로인 커넥터이고, 채팅 칸의 [+] → Connectors에서 켜고 끈다고 쓴다[26]. 그래서 Plugins 페이지에서 Google Sheets를 못 찾으면 이 길이 남는다. 대시보드 안내에는 넣지 않았다(확인하지 못했다).
+- claude.ai의 주소(`/customize/connectors`, `/plugins`, `/directory/…`)는 로그인하지 않은 빈 브라우저로 열면 Cloudflare 보안 확인에서 멈춘다. 로그인한 뒤의 화면, 검색 칸이 있는지, Google Sheets가 목록에 나오는지, 한국어 화면의 단추 이름([연결]인지), 구글 동의 화면의 단추 이름은 보지 못했다. docs/test.md 30번에서 본다.
 
 ## 채팅으로 다루기 시험 (2026-12-15)
 
@@ -417,3 +451,7 @@ claude.ai에는 Google Drive 커넥터와, 편집을 맡는 Google Sheets 커넥
 42. Usage tiers and quotas for Google Workspace APIs and MCP servers: https://developers.google.com/workspace/guides/quota-usage-tiers, Workspace AI Tools Addendum(2026-11-24 수정, 2027-02-01 시행): https://workspace.google.com/terms/ai-tools
 43. Google Workspace user data and developer policy: https://developers.google.com/workspace/workspace-api-user-data-developer-policy
 44. spreadsheets.sheets (`merges`): https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets
+45. Google Drive connector, Connect Google Drive (Claude 문서): https://claude.com/docs/connectors/google/drive.md
+46. One Plugins page in Claude (changelog): https://claude.com/changelog/plugins-page
+47. Manage plugins, skills, and connectors from one Plugins page: https://support.claude.com/en/articles/17740565-manage-plugins-skills-and-connectors-from-one-plugins-page, Browse skills, connectors, and plugins in one directory: https://support.claude.com/en/articles/14328846-browse-skills-connectors-and-plugins-in-one-directory
+48. Google Drive (Claude Marketplace): https://claude.com/marketplace/connectors/google-drive

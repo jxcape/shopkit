@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { ALLOWED, Sheets, a1, colName, idOf, likeText, privateCols } from '../lib/sheets.mjs';
+import { ALLOWED, CONNECT_URLS, Sheets, a1, colName, idOf, likeText, privateCols } from '../lib/sheets.mjs';
 import { FakeGoogle, cur, formula, newId, orderBook, urlFor } from './fake-google.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,12 +41,23 @@ test('구글이 안 이어져 있으면 실패로 끝내지 않고 어디서 무
   const { g, fake } = setup(t, { sheets: null, drive: null });
   const text = await g.findSheet({ name: '재고' });
   assert.match(text, /구글 시트가 이어져 있지 않다/);
-  assert.match(text, /\[구글 연결\].*Google Sheets를 켜야.*Google Drive도 켜면/);
+  assert.match(text, /\[Claude에서 구글 시트 켜기\].*Google Sheets를 켜야.*Google Drive도 켜면/);
   assert.equal(g.view.state, 'none');
   assert.deepEqual(fake.s.calls, []);
   const p = await g.plan('change_sheet', { sheet: 'abcdef12', cells: [{ cell: 'A2', value: 1 }] });
   assert.match(p.deny, /그 시트를 모른다/);
-  g.openConnectors();
+});
+
+test('[켜기]는 커넥터마다 그것에 가장 가까운 Claude 페이지를 연다', (t) => {
+  const { g, seen } = setup(t, { sheets: null, drive: null });
+  // Google Sheets는 공개 페이지가 없어 Claude 문서의 Connectors directory, Google Drive는 공개 페이지의 [Add to Claude]가 가리키는 곳(docs/google.md '켜는 안내와 주소')
+  assert.deepEqual(CONNECT_URLS, { sheets: 'https://claude.ai/customize/connectors', drive: 'https://claude.ai/directory/b89f7865-a755-4f86-8062-c3bd651740ce' });
+  assert.deepEqual(g.openConnectors('sheets'), { url: CONNECT_URLS.sheets });
+  assert.equal(seen.opened, CONNECT_URLS.sheets);
+  assert.deepEqual(g.openConnectors('drive'), { url: CONNECT_URLS.drive });
+  assert.equal(seen.opened, CONNECT_URLS.drive);
+  for (const bad of ['gmail', 'toString', '__proto__']) assert.throws(() => g.openConnectors(bad), /켤 수 없는/, bad);
+  assert.equal(g.openConnectors().url, CONNECT_URLS.sheets, '고르지 않으면 꼭 필요한 Sheets');
 });
 
 test('찾기: 이름 검색은 구글 시트만, 여럿이면 묻고, 한 번 다룬 시트는 기억해 Drive 없이도 찾는다', async (t) => {

@@ -250,7 +250,7 @@ async function main() {
     'POST /api/count': ({ body }) => changed(office.count(body)),
 
     'POST /api/sheets/check': async () => { if (claude.state === 'in') await sheets.check(); return status(); },
-    'POST /api/sheets/connect': () => { if (claude.state !== 'in') throw new Say('먼저 Claude에 연결해 주세요. 구글 연결은 Claude 계정에 붙어요.', 409); return sheets.openConnectors(); },
+    'POST /api/sheets/connect': ({ body }) => { if (claude.state !== 'in') throw new Say('먼저 Claude에 연결해 주세요. 구글 연결은 Claude 계정에 붙어요.', 409); return sheets.openConnectors(body.which ?? 'sheets'); },
     'POST /api/sheets/later': ({ body }) => { sheets.later(body.on !== false); return status(); },
 
     'POST /api/icon/again': () => icon.again(),

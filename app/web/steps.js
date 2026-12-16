@@ -3,14 +3,16 @@
    - 끝낸 뒤에 연결이 풀리면 같은 모양의 팝업으로 알리되 [나중에 하기]로 닫을 수 있다. 닫으면 맨 위 띠로 남는다.
    - 켜 둔 동안 저절로 가져오다가(하루 한 번 작업이 맡긴 것도) 카페24 로그인이 풀린 것을 알면 팝업도 띠도 띄우지 않는다(quiet). 위쪽 줄에만 보이고, 대시보드를 다시 열 때 팝업으로 한 번 알린다.
    - 단계가 실패하면 무슨 일인지 한 문장과 [다시 하기]. 같은 단계에서 두 번 넘게 실패해야 '예시 숫자로 먼저 둘러보기'가 보인다.
-   - ④ 구글 연결(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다(google.js).
+   - ④ 구글(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다.
+     단추를 누르면 같은 팝업에 켜는 법(google.js의 안내)이 펼쳐지고, 둘 다 켜지거나 [나중에 하기]를 누를 때까지 남는다.
+     위쪽의 구글 단추도 같은 안내를 이 팝업에 연다(단계 줄 없이, [닫기]로 닫는다).
    곁길(평소 크롬 탭으로 읽기)은 처음 준비에 넣지 않고, 다 끝난 뒤 위쪽 줄에서 고른다(status.js) */
 'use strict';
 const Steps = (() => {
   const NAMES = ['Claude 연결', '카페24 로그인', '재고'];
-  /* 넷째 단계(구글 연결)가 남았나. Google Sheets만 이어져도 쓸 수 있으니 끝난 것으로 본다 */
+  /* 넷째 단계(구글)가 남았나. Google Sheets만 이어져도 쓸 수 있으니 끝난 것으로 본다(안내를 펼친 동안은 google.js가 붙잡는다) */
   const sheetsLeft = (st) => Boolean(st.sheets) && st.sheets.later !== true && !['ready', 'partial'].includes(st.sheets.state);
-  async function sheetsLater() { try { setStatus(await api('POST', '/api/sheets/later', { on: true })); } catch (e) { toast(e.message, true); } }
+  async function sheetsLater() { Google.hide(false); try { setStatus(await api('POST', '/api/sheets/later', { on: true })); } catch (e) { toast(e.message, true); } }
   let poll = null, closed = false, browse = false, popupOn = false, guiding = false, chromeWas = null, cafeWas = null, quiet = false;
   let fail = null; // { step, text, count }: 지금 단계에서 실패한 것
   let step = 0;
@@ -40,7 +42,11 @@ const Steps = (() => {
   /* 지금 단계의 한 문장, 큰 단추 하나, 작은 글 한 줄 */
   function now(n, st) {
     const c = st.chrome ?? {};
-    if (n === 4) return { text: '구글 시트도 쓸까요?', main: stBtn('구글 연결', () => Google.connect(), 'on'), more: small('나중에 하기', sheetsLater), note: '채팅으로 시트를 찾고 고칠 수 있어요.' };
+    if (n === 4) {
+      const foot = guiding ? small('나중에 하기', sheetsLater) : small('닫기', () => Google.hide());
+      if (Google.isOpen(st)) return { text: Google.headline(st), guide: Google.guide(st), more: foot };
+      return { text: '채팅으로 구글 시트도 다룰까요?', main: stBtn(Google.LABEL, () => Google.show(), 'on'), more: foot };
+    }
     if (n === 1) {
       if (st.claude === 'checking' || st.claude === 'unknown') return { text: 'Claude 연결을 확인하는 중이에요.' };
       if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 자동으로 넘어가요.' };
@@ -82,10 +88,12 @@ const Steps = (() => {
   function show(st, job = null) {
     let n = stepOf(st);
     const must = !st.onboarded;
-    // 재고까지 끝낸 그 자리에서는 구글 연결을 묻는다. 이미 끝난 사람에게 새로 띄우지는 않는다
+    // 재고까지 끝낸 그 자리에서는 구글을 묻는다. 이미 끝난 사람에게 새로 띄우지는 않는다. 구글 안내를 펼쳤으면(위쪽 단추도) 그것을 보인다
     if (n === 0 && guiding && sheetsLeft(st)) n = 4;
+    if (Google.isOpen(st)) n = 4;
     if (n === 4 && st.sheets.state === 'unknown') Google.check();
-    if (guiding && n === 0) {
+    // 준비를 끝냈다고 알린다. 구글이 막 이어져 닫히는 것이면 google.js가 '구글과 이어졌어요'로 알린다
+    if (guiding && n === 0 && !(step === 4 && st.sheets?.state === 'ready')) {
       const items = st.last?.items;
       setTimeout(() => toast(`준비가 끝났어요.${items ? ` 재고 품목 ${items}개를 가져왔어요.` : ''}`, false, undefined, 6000), 300);
     }
@@ -113,14 +121,16 @@ const Steps = (() => {
     if (n === 0) return false;
     const what = now(n, st);
     if (popupOn) {
+      if (n === 4) job = null; // 구글 안내는 하던 일의 안내로 덮지 않는다. 그 안내는 위쪽 줄에 남는다
       const failNow = fail?.step === n && !job;
       const body = job ? [el('div', { class: 'first-use-job' }, job)]
         : failNow ? [el('p', { class: 'first-use-text bad' }, fail.text), el('div', { class: 'first-use-btns' }, ACTION[n] ? stBtn('다시 하기', () => { ACTION[n](); }, 'on') : what.main ?? null)]
-          : [el('p', { class: 'first-use-text' }, what.text), el('div', { class: 'first-use-btns' }, what.main ?? null), what.note ? note(what.note) : null];
+          : [el('p', { class: 'first-use-text' }, what.text), what.guide ?? el('div', { class: 'first-use-btns' }, what.main ?? null), what.note ? note(what.note) : null];
       const foot = n === 4 ? what.more
         : failNow && must && fail.count > 2 ? small('예시 숫자로 먼저 둘러보기', () => { browse = true; setStatus(STATUS_NOW); })
           : !must ? small('나중에 하기', () => { closed = true; guiding = false; setStatus(STATUS_NOW); }) : null;
-      pop.firstElementChild.replaceChildren(row(n), ...body.filter(Boolean), ...(foot ? [el('div', { class: 'first-use-foot' }, foot)] : []));
+      // 위쪽 단추로 연 구글 안내에는 처음 준비의 단계 줄을 넣지 않는다
+      pop.firstElementChild.replaceChildren(...(n === 4 && !guiding ? [] : [row(n)]), ...body.filter(Boolean), ...(foot ? [el('div', { class: 'first-use-foot' }, foot)] : []));
       return Boolean(job);
     }
     strip.replaceChildren(row(n), el('div', { class: 'steps-now' },

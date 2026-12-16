@@ -82,6 +82,15 @@ textarea { font: inherit; }
 .first-use-job { margin: 22px 0 6px; display: flex; flex-direction: column; gap: 14px; font-size: 17px; font-weight: 700; line-height: 1.55; }
 .first-use-job .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .first-use-foot { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); text-align: right; }
+/* 구글 켜는 법(google.js). 팝업의 넷째 단계와 위쪽 구글 단추가 연다. 새 색과 크기는 쓰지 않는다 */
+.g-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.g-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.g-name { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.g-name small { font-size: 12.5px; color: var(--muted); }
+.g-state { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.g-state .st.ok { color: var(--ink-2); }
+.g-steps { margin: 14px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; color: var(--ink-2); word-break: keep-all; }
+.g-login { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
 .how { font-size: 12px; }
 .toast { z-index: 85; } /* 팝업 위에 */
 
