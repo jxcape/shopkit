@@ -105,12 +105,17 @@ const Chat = (() => {
   async function loadLatest() {
     const f = await api('GET', '/api/chats/feed');
     older = f.id; more = f.more;
-    if (!f.messages.length) { empty(); await top(); return; }
+    if (!f.messages.length) { empty(); await top(); putPin(); return; }
     log.replaceChildren(...block(f.messages));
+    putPin();
     toBottom();
     await fill();
     if (!more) await top();
   }
+  /* 화면이 대화 칸 맨 아래에 붙여 두는 글(흐름 후보 2, 미리 보기에서만). 대화를 다시 읽어도 맨 아래에 다시 붙는다. 모델을 부르지 않는다 */
+  let pinned = null;
+  function putPin() { if (pinned && !log.contains(pinned)) log.append(pinned); }
+  function pin(node) { pinned?.remove(); pinned = node; if (node && log.children.length) { log.append(node); toBottom(); } }
   /* 대화의 맨 위(더 앞이 없을 때): 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
      설치할 때 주인이 따로 한 말이 쪽지에 있으면 그 위에 접어서 */
   async function top() {
@@ -289,5 +294,5 @@ const Chat = (() => {
     input.setSelectionRange(text.length, text.length);
   }
   resume();
-  return { onStatus, resume, send, prefill };
+  return { onStatus, resume, send, prefill, pin };
 })();

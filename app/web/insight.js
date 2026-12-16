@@ -261,6 +261,80 @@
     return { source, days: out };
   }
 
+  /* 고른 기간(달, 7일, 날)이 앞 기간과 얼마나 다른지와, 그 차이를 품목마다 나눈 것. 수익 그래프에서 기간을 고르면 그 아래에 보인다(흐름 후보 1).
+     자료로 셀 수 있는 것만 낸다: 두 기간의 매출(판매가를 모르면 팔린 수)과 마진, 품목마다의 차이. 왜 달라졌는지는 이 자료로 알 수 없다.
+     앞 기간: 달은 지난달(진행 중인 달이면 지난달의 같은 날까지), 7일은 그 전 7일, 날은 한 주 전 같은 요일.
+     span: { kind: 'month'|'week'|'day', first, last(오늘까지로 자른 끝), source(막대의 셈) }.
+     돌려주는 것: { kind, now: {from, to, qty, revenue, margin}, before: {...}|null, money, delta: {qty, revenue, margin}|null, ratio: {...}|null,
+       items: [{ item, now, before, delta }] 차이가 큰 순(우리 셈일 때만), limits: [{ kind, … }] 한계, ext: 카페24 집계로만 견줬나 } */
+  function explain(S, D, span) {
+    const opts = priceOpts(S), priced = opts.some((x) => x.price != null);
+    const at = (date) => Math.round((parseDate(date) - D.start) / DAY);
+    const shift = (date, days) => iso(parseDate(date) + days * DAY);
+    const monthEndOf = (date) => monthEnd(date.slice(0, 7));
+    let from = span.first, to = span.last, bFrom, bTo;
+    if (span.kind === 'month') {
+      const prev = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+      bFrom = prev;
+      // 다 찬 달은 지난달 전체와, 진행 중인 달은 지난달의 같은 날까지와(수익 변화의 증감과 같다)
+      const len = to === monthEndOf(from) ? 31 : Number(to.slice(8, 10));
+      bTo = `${prev.slice(0, 8)}${String(Math.min(len, Number(monthEndOf(prev).slice(8, 10)))).padStart(2, '0')}`;
+    } else if (span.kind === 'week') { bFrom = shift(from, -7); bTo = shift(to, -7); } else { bFrom = shift(from, -7); bTo = shift(to, -7); }
+    const days = (a, b) => { const out = []; for (let t = parseDate(a); t <= parseDate(b); t += DAY) out.push(at(iso(t))); return out; };
+    const covered = (list) => list.filter((d) => d >= 1 && d < D.n);
+    const P = days(from, to), Q = days(bFrom, bTo), Pc = covered(P), Qc = covered(Q);
+    const sumOf = (list) => {
+      const tot = { qty: 0, revenue: 0, margin: 0 }, by = new Map(), unpriced = new Set(), uncost = new Set();
+      for (const x of opts) {
+        let q = 0;
+        for (const d of list) q += D.daily[x.i][d];
+        if (!q) continue;
+        const name = x.o.item, it = by.get(name) ?? { qty: 0, revenue: 0, margin: 0 };
+        it.qty += q; tot.qty += q;
+        if (x.price != null) { it.revenue += q * x.price; tot.revenue += q * x.price; } else unpriced.add(name);
+        if (x.price != null && x.cost != null) { it.margin += q * (x.price - x.cost); tot.margin += q * (x.price - x.cost); } else if (x.price != null) uncost.add(name);
+        by.set(name, it);
+      }
+      return { tot, by, unpriced, uncost };
+    };
+    const limits = [], money = priced;
+    const key = money ? 'revenue' : 'qty';
+    // 카페24 집계 막대이고 우리 자료가 그 기간을 다 담지 못하면, 카페24 월별 매출의 합계만 견준다(품목별 숫자는 없다)
+    const ownWhole = Pc.length === P.length && P.length > 0;
+    if (span.source === 'cafe24' && !ownWhole && span.kind === 'month') {
+      const rows = (S.monthly && S.monthly.rows) || [], m = rows.find((r) => r.month === from.slice(0, 7)), b = rows.find((r) => r.month === bFrom.slice(0, 7));
+      const partial = to < monthEndOf(from);
+      limits.push({ kind: 'noItems' });
+      if (partial) limits.push({ kind: 'running' });
+      const now = { from, to, qty: null, revenue: m ? m.net : 0, margin: null };
+      if (!b || partial) return { kind: span.kind, now, before: null, money: true, delta: null, ratio: null, items: [], limits: b ? limits : [...limits, { kind: 'noBase' }], ext: true };
+      const before = { from: bFrom, to: monthEndOf(bFrom), qty: null, revenue: b.net, margin: null };
+      return { kind: span.kind, now, before, money: true, delta: { qty: null, revenue: now.revenue - before.revenue, margin: null }, ratio: { qty: null, revenue: before.revenue ? (now.revenue - before.revenue) / before.revenue : null, margin: null }, items: [], limits, ext: true };
+    }
+    const a = sumOf(Pc), b = sumOf(Qc);
+    const now = { from, to, ...a.tot };
+    if (Pc.length < P.length) limits.push({ kind: 'partNow', have: Pc.length, need: P.length });
+    if (Qc.length < Q.length) {
+      limits.push({ kind: 'short', from: bFrom, to: bTo, have: Qc.length, need: Q.length });
+      return { kind: span.kind, now, before: null, money, delta: null, ratio: null, items: [], limits, ext: false };
+    }
+    const before = { from: bFrom, to: bTo, ...b.tot };
+    const delta = { qty: now.qty - before.qty, revenue: now.revenue - before.revenue, margin: now.margin - before.margin };
+    const ratio = { qty: before.qty ? delta.qty / before.qty : null, revenue: before.revenue ? delta.revenue / before.revenue : null, margin: before.margin ? delta.margin / before.margin : null };
+    const names = new Set([...a.by.keys(), ...b.by.keys()]);
+    const items = [...names].map((item) => {
+      const n = a.by.get(item) ?? { qty: 0, revenue: 0, margin: 0 }, p = b.by.get(item) ?? { qty: 0, revenue: 0, margin: 0 };
+      return { item, now: n[key], before: p[key], delta: n[key] - p[key] };
+    }).filter((x) => Math.abs(x.delta) > 1e-9).sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || (x.item < y.item ? -1 : 1));
+    const uncost = [...new Set([...a.uncost, ...b.uncost])], unpriced = [...new Set([...a.unpriced, ...b.unpriced])];
+    if (money && unpriced.length) limits.push({ kind: 'noPrice', items: unpriced });
+    if (money && uncost.length) limits.push({ kind: 'noCost', items: uncost });
+    if (now.qty + before.qty < RULES.moneyMinQty) limits.push({ kind: 'few', qty: now.qty + before.qty });
+    const spread = Math.max(0, ...P.filter((d) => d >= 1 && d < D.n).map((d) => D.span[d] || 1));
+    if (span.kind === 'day' && spread > 1) limits.push({ kind: 'spread', days: spread });
+    return { kind: span.kind, now, before, money, delta, ratio, items, limits, ext: false };
+  }
+
   const changeOf = (a, b) => ({ qty: b.qty ? (a.qty - b.qty) / b.qty : null, revenue: b.revenue ? (a.revenue - b.revenue) / b.revenue : null, margin: b.margin ? (a.margin - b.margin) / b.margin : null });
 
   /* 알림: [{kind, level, text, action}] 급한 순(level이 클수록 위). today: 'YYYY-MM-DD'(이 PC의 오늘).
@@ -365,5 +439,5 @@
     return d;
   }
 
-  root.Insight = { RULES, BADGES, DECISIONS, days, weeks, items, profit, dayBars, alerts, badgeOf, curve };
+  root.Insight = { RULES, BADGES, DECISIONS, days, weeks, items, profit, dayBars, explain, alerts, badgeOf, curve };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -344,8 +344,9 @@ export class Cafe24 {
   /* 이번에 쓸 브라우저. 카페24 로그인이 남아 있으면 그때의 브라우저를 그대로 쓴다. 기본 브라우저가 바뀌었다고 멀쩡한 로그인을 버리지 않는다.
      로그인을 새로 해야 하면 지금의 기본 브라우저를 쓴다. 띄우지 못한 것은 건너뛴다 */
   async #browser() {
-    const list = await (this.job.list ??= this.browsers());
+    // 로그인한 브라우저를 알고 아직 실패하지 않았으면 기본 브라우저를 묻지 않는다(윈도우에서는 물을 때마다 PowerShell이 하나 돈다)
     const last = this.state === 'in' && fs.existsSync(this.link.exe ?? '') ? browserAt(this.link.exe) : null;
+    const list = last && !this.job.failed.has(last.kind) ? [] : await (this.job.list ??= this.browsers());
     const b = [last, ...list].find((x) => x && !this.job.failed.has(x.kind));
     if (!b) throw new Say(this.job.failed.size ? '브라우저를 열지 못했어요. 다시 눌러 주세요.' : '크롬이나 엣지를 찾지 못했어요.', 500);
     if (this.job.browser !== b.label) { this.job.browser = b.label; this.onChange(); }

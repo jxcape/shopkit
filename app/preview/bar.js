@@ -6,7 +6,7 @@
   const KEY = 'shopkit.preview.v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 처음 */ }
-  pref = { state: 'now', numbers: false, look: '', dock: '', drill: 'hover', ...pref };
+  pref = { state: 'now', numbers: false, look: '', dock: '', flow: '', drill: 'hover', ...pref };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* 못 남기면 그만 */ } };
 
   // ---------- 화면 상태 ----------
@@ -42,7 +42,39 @@
     ['g3', '구글 ③ Sheets만 켜짐', (s) => ({ sheets: gsheets(s, 'partial') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
     ['g4', '구글 ④ 둘 다 켜짐', (s) => ({ sheets: gsheets(s, 'ready') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
     ['g5', '구글: 위쪽 단추로 열었을 때', (s) => ({ sheets: gsheets(s, 'none', true) }), null, () => Google.show()],
+    // 새 판(update.js). 미리 보기에서는 받지도 바꾸지도 않는다(누르면 그렇다고 알린다)
+    ['uOffer', '새 판 알림', (s) => ({ update: upd(s, { offer: true }) })],
+    ['uGet', '새 판 받는 중', (s) => ({ update: upd(s, { phase: 'get' }) })],
+    ['uWait', '새 판 기다리는 중(채팅 답이 끝나면)', (s) => ({ update: upd(s, { phase: 'wait', wait: 'chat' }) })],
+    ['uSwap', '새 판 바꾸는 중', (s) => ({ update: upd(s, { phase: 'swap' }) })],
+    ['uRestart', '새 판 다시 켜는 중', (s) => ({ update: upd(s, { phase: 'swap' }) }), null, () => Update.restart(nextOf(STATUS_NOW))],
+    ['uDone', '새 판으로 바뀐 뒤', (s) => ({ update: upd(s, { done: nextOf(s) }) })],
+    ['uFail', '새 판 바꾸기 실패', (s) => ({ update: upd(s, { failed: '새 판을 받지 못했어요. 인터넷 연결을 확인해 주세요. 쓰던 판은 그대로예요.' }) })],
+    ['uChat', '새 판: 채팅의 바꿀까요 상자', () => ({}), null, () => askInChat()],
   ];
+  /* 새 판의 상태(lib/update.mjs의 view와 같은 모양). 지금 판의 다음 판을 새 판으로 친다 */
+  const CHANGE = '새 판이 나오면 대시보드가 알려 주고, 누르면 바뀌어요';
+  const nowOf = (s) => s?.update?.now ?? '0.3.15';
+  const nextOf = (s) => nowOf(s).replace(/(\d+)$/, (d) => String(Number(d) + 1));
+  const upd = (s, more) => ({ now: nowOf(s), latest: nextOf(s), change: CHANGE, offer: false, can: true, phase: null, to: nextOf(s), wait: null, failed: null, done: null, page: 'https://jxcape.github.io/shopkit/', ...more });
+  // 다시 켜는 중: 진짜로는 새 서버가 대답할 때까지 /api/health를 묻다가 새로 읽는다. 미리 보기에서는 그 물음을 붙잡아 그 모습에 머문다
+  if (pref.state === 'uRestart') { const real = window.fetch.bind(window); window.fetch = (u, o) => (String(u).includes('/api/health') ? new Promise(() => {}) : real(u, o)); }
+  /* 채팅에서 "업데이트해 줘"에 뜨는 확인 상자(chat.js의 askBox, lib/update.mjs의 planForChat과 같은 글). 누르면 미리 보기라고 알린다 */
+  function askInChat() {
+    const log = document.getElementById('chat-log');
+    let tries = 0;
+    (function put() {
+      if (!log.querySelector('.msg') && tries++ < 25) { setTimeout(put, 200); return; }
+      const no = () => toast('미리 보기에서는 새 판으로 바꾸지 않아요'), next = nextOf(STATUS_NOW);
+      log.append(el('div', { class: 'msg me' }, '업데이트해 줘'),
+        el('div', { class: 'ask chat-ask' }, el('p', { class: 'ask-q' }, `새 판 ${next}${/[036]$/.test(next) ? '으로' : '로'} 바꿀까요?`),
+          el('div', { class: 'ask-detail' }, el('b', null, '달라진 것'), el('div', { tabindex: 0 }, CHANGE)),
+          el('p', { class: 'ask-note' }, '바꾸는 동안 대시보드가 잠깐 꺼졌다 켜져요.'),
+          el('div', { class: 'ask-btns' }, el('button', { type: 'button', class: 'btn primary', onclick: no }, '네'), el('button', { type: 'button', class: 'btn', onclick: no }, '아니요'))));
+      if (!Dock.shown()) Dock.set(true, { keep: false, focus: false });
+      log.scrollTop = log.scrollHeight;
+    })();
+  }
   /* 구글 커넥터 상태. state: none(둘 다 안 켜짐), partial(Sheets만), ready(둘 다) */
   function gsheets(s, state, later = false) {
     const on = { none: ['missing', 'missing'], partial: ['connected', 'missing'], ready: ['connected', 'connected'] }[state];
@@ -82,6 +114,8 @@
   /* 모양 후보: 메인 화면의 모양과 대화 칸을 여닫는 모양. 고르면 <html>에 표시를 붙이고 looks 폴더의 css를 덧붙인 채 새로 그린다 */
   const LOOKS = [['', '지금 모양'], ['ga', '가. 띠와 줄'], ['na', '나. 할 일 한 줄과 큰 숫자']];
   const DOCKS = [['', '지금'], ['head', '접기 1. 위쪽 [대화] 단추'], ['bubble', '접기 2. 오른쪽 아래 둥근 단추']];
+  const FLOWS = [['', '없음'], ['1', '1. 그래프 아래 설명'], ['2', '2. 대화가 먼저 꺼내는 말'], ['12', '1과 2']];
+  const flowPick = pick('흐름', FLOWS, pref.flow, (v) => { pref.flow = v; save(); location.reload(); });
   const lookPick = pick('모양', LOOKS, pref.look, (v) => { pref.look = v; save(); location.reload(); });
   const dockPick = pick('대화 칸', DOCKS, pref.dock, (v) => { pref.dock = v; save(); location.reload(); });
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
@@ -89,7 +123,7 @@
     dataPick,
     pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
-    lookPick, dockPick,
+    lookPick, dockPick, flowPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')));
   document.body.prepend(bar);
   const barHeight = () => document.body.style.setProperty('--pv-h', `${bar.offsetHeight}px`);
@@ -115,12 +149,18 @@
     const root = document.documentElement;
     if (pref.look) { root.dataset.look = pref.look; document.head.append(el('link', { rel: 'stylesheet', href: `look-main-${pref.look}.css` })); }
     if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); Dock.refresh(); }
+    if (pref.flow) {
+      root.dataset.flow = pref.flow;
+      document.head.append(el('link', { rel: 'stylesheet', href: 'look-flow.css' }));
+      // 2는 그날 처음 열 때만 보인다. 미리 보기에서는 열 때마다 보이게 그날 표시를 지운다
+      try { localStorage.removeItem('shopkit.first.v1'); } catch { /* 그만 */ }
+    }
   }
 
   // ---------- 번호: 화면 덩어리마다. 번호는 늘 같은 덩어리를 가리킨다(보이는 것만 붙는다) ----------
   const BLOCKS = ['#status', '.tabs', '#job', '#steps', '#icon-hint', '#notice', '#alerts-card', '#tiles', '#profit-head', '#profit-chart', '#profit-legend', '#profit-foot',
     '#flow-card', '#trend-card', '#item-card', '#stock-toolbar', '#stock-body', '#burn-card', '#add-card', '#rec-list',
-    '#chat-log', '#chat-quick', '#chat-form', '#first-use .first-use-box', '#sheet'];
+    '#chat-log', '#chat-quick', '#chat-form', '#first-use .first-use-box', '#sheet', '#update'];
   const layer = el('div', { class: 'pv-nums', 'aria-hidden': 'true' });
   document.body.append(layer);
   let queued = false;

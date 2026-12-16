@@ -25,6 +25,8 @@ const LOOK = () => document.documentElement.dataset.look || '';
 const tidy = () => LOOK() !== '';
 /* 후보에서 줄인 글. short가 ''이면 지운다 */
 const say = (now, short) => (tidy() ? short : now);
+/* 흐름 후보(<html data-flow>, 미리 보기에서만): 1 그래프 아래 설명과 해 볼 것, 2 대화 칸이 먼저 꺼내는 말 */
+const FLOW = (n) => (document.documentElement.dataset.flow || '').includes(String(n));
 let S = null;  // 전체 상태 (서버가 준 것 + ledger.js의 계산)
 let UI = loadUI();
 const $ = (sel) => document.querySelector(sel);

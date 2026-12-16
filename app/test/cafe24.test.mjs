@@ -277,6 +277,16 @@ each('일별 매출: 이미 다 읽은 달은 다시 열지 않고, 주소의 �
   assert.deepEqual(got2.daily.months, [months[0], months[1], months[4]]);
 });
 
+each('로그인한 브라우저를 알면 기본 브라우저를 묻지 않고 읽는다(윈도우에서는 물을 때마다 PowerShell이 돈다)', async (t, b) => {
+  const m = await mall(t, b, { link: { mall: 'testmall', out: false, exe: b.exe } });
+  let asked = 0;
+  m.c = m.make({ browsers: async () => { asked++; return [b]; } });
+  await m.c.connect(); // 사람이 보통 창에서 한 번 로그인했다
+  const before = asked;
+  assert.equal((await m.c.fetchStock()).rows.length, 3);
+  assert.equal(asked, before, '로그인한 브라우저를 알면 묻지 않는다');
+});
+
 each('로그인이 풀렸으면 보통 창을 다시 띄운다. 연결 단추도 같다', async (t, b) => {
   const m = await mall(t, b, { link: { mall: 'testmall', out: false, exe: b.exe } });
   assert.equal(m.c.state, 'in');

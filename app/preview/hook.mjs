@@ -72,6 +72,9 @@ const looks = () => { try { return fs.readdirSync(LOOKS).filter((n) => /^[a-z0-9
 
 export function hook({ shop, data }) {
   if (!fs.existsSync(path.join(path.dirname(shop), MARK))) return null;
+  // 새 판 확인(lib/update.mjs)은 GitHub에 묻는다. 미리 보기에서는 이 PC 안의 닫힌 자리로 보내 아무 데도 묻지 않는다(조용히 실패한다).
+  // 새 판 알림과 진행 줄은 미리 보기 줄의 '화면'에서 덧씌워 보인다
+  process.env.SHOPKIT_RELEASES = 'http://127.0.0.1:9/preview/no-release';
   let scene = readJson(path.join(data, 'preview.json'), {})?.scene ?? 'weeks';
   return {
     cafe24: ({ linkFile, onChange }) => new FakeCafe24({ linkFile, shop, onChange }),
@@ -84,6 +87,11 @@ export function hook({ shop, data }) {
       page: (html) => html.replace('</head>', '<link rel="stylesheet" href="preview-bar.css">\n</head>').replace('</body>', '<script src="preview-bar.js"></script>\n</body>'),
     },
     routes: ({ tellData, office }) => ({
+      // 새 판: 미리 보기에서는 받지도 바꾸지도 않는다(모양만)
+      'POST /api/update/start': () => { throw new Say('미리 보기에서는 새 판을 받지 않아요.', 409); },
+      'POST /api/update/later': () => ({ ok: true }),
+      'POST /api/update/seen': () => ({ ok: true }),
+      'POST /api/update/check': () => ({ ok: true }),
       'GET /api/preview/info': () => ({ scene, scenes: SCENES, looks: looks() }),
       'POST /api/preview/data': ({ body }) => {
         if (!SCENES.some((s) => s.id === body.scene)) throw new Say('모르는 자료예요.');

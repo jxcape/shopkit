@@ -15,6 +15,8 @@ export const SCENES = [
   { id: 'weeks', name: '몇 주 쌓임' },
   { id: 'alerts', name: '알림 많음' },
   { id: 'year', name: '1년치 매출' },
+  { id: 'nocost', name: '원가 없음' },
+  { id: 'short', name: '가져온 날이 적음' },
   { id: 'none', name: '아직 안 가져옴(예시)' },
 ];
 
@@ -50,6 +52,10 @@ const PLANS = {
     noPrice: 'P0000A06', noCost: 'P0000A04', unused: 'P0000A03/하늘/M',
   },
   year: { start: 380, fetches: () => [...range(380, 61, 7), ...range(60, 15, 2), ...range(14, 0, 1)], dailyMonths: 12 },
+  // 원가(공급가)를 아는 상품이 둘뿐: 마진과 그 설명에 '원가를 모르는 …'이 보인다
+  nocost: { start: 50, fetches: () => [...range(50, 15, 3), ...range(14, 0, 1)], dailyMonths: 12, noCost: ['P0000A01', 'P0000A03', 'P0000A04', 'P0000A05', 'P0000A07'] },
+  // 가져온 지 아흐레: 견줄 앞 기간의 우리 자료가 모자라다
+  short: { start: 9, fetches: () => range(9, 0, 1), dailyMonths: 2 },
 };
 function* rangeGen(from, to, step) { for (let d = from; d >= to; d -= step) yield d; }
 const range = (from, to, step) => [...rangeGen(from, to, step)];
@@ -118,7 +124,7 @@ export function scene(id, now = Date.now()) {
   }
   const last = snaps.at(-1);
   // 상품 목록(판매가, 공급가, 분류). 알림 모습에서는 한 상품의 판매가를 모른다
-  files.push([name(last.t, '상품', last.at), [GOODS_COLUMNS, ...GOODS.map((g) => [MALL, g.code, g.name, plan.noPrice === g.code ? '' : g.price, plan.noCost === g.code ? '' : g.supply ?? '', g.category])], last.at]);
+  files.push([name(last.t, '상품', last.at), [GOODS_COLUMNS, ...GOODS.map((g) => [MALL, g.code, g.name, plan.noPrice === g.code ? '' : g.price, [].concat(plan.noCost || []).includes(g.code) ? '' : g.supply ?? '', g.category])], last.at]);
   // 카페24 월별 매출: 이번 달까지 12달
   const months = [];
   for (let k = 11; k >= 0; k--) { const d = new Date(new Date(today).getFullYear(), new Date(today).getMonth() - k, 1); months.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }

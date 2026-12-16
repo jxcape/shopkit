@@ -1,0 +1,24 @@
+/* 이름: (흐름 후보) */
+/* 1. 수익 그래프 아래의 설명. 숫자와 품목은 사실로, 한계는 옅게, 해 볼 것은 선으로 나눠 따로 */
+.explain { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
+.explain[hidden] { display: none; }
+.explain-head { color: var(--ink); }
+.explain-head b { font-variant-numeric: tabular-nums; }
+.explain-head b.up, .explain-item.up b { color: var(--plus); }
+.explain-head b.down, .explain-item.down b { color: var(--alert); }
+.explain-margin { font-size: 13px; font-variant-numeric: tabular-nums; }
+.explain-items { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 6px; }
+.explain-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.explain-item { border: 0; background: none; padding: 1px 0; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.explain-item:disabled { cursor: default; text-decoration: none; }
+.explain-item b { font-variant-numeric: tabular-nums; }
+.explain-limit { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.explain-todo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.explain-todo .btn { padding: 3px 9px; font-size: 12.5px; }
+.chart.bars .hit.pickable { cursor: pointer; }
+.chart.bars .hit.picked { fill: rgba(42, 120, 214, .08); }
+/* 2. 대화 칸이 먼저 꺼내는 말(이 PC에서 센 것. Claude의 말풍선과 구별되게 옅은 판) */
+.chat-first { padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); font-size: 14px; line-height: 1.55; }
+.chat-first-title { font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 2px; }
+.chat-first-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chat-first-btns .chip { padding: 4px 9px; font-size: 12.5px; }

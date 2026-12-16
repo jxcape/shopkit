@@ -144,10 +144,11 @@ const Overview = (() => {
      올려 둔 동안 막대 아래에 바뀌기까지 남은 때가 선으로 찬다. 누르면 바로 바뀐다. 'click'이면 눌러야만 바뀐다. 터치는 늘 누르면 바뀐다.
      일별에서는 왼쪽 위 [월별]이나 Esc로 돌아온다. 돌아온 뒤에는 마우스가 그래프를 한 번 벗어날 때까지 올려 두어도 다시 바뀌지 않는다(calm) */
   const DWELL = 650;
-  let drill = null, drillMode = 'hover', calm = false, arm = null;
+  let drill = null, drillMode = 'hover', calm = false, arm = null, pickDay = null;
   const DOW = ['일', '월', '화', '수', '목', '금', '토'];
   function setDrill(key) {
     drill = key;
+    pickDay = null;
     if (!key) calm = true;
     const wrap = $('#profit-chart');
     if (wrap && wrap._hideTip) wrap._hideTip();
@@ -170,6 +171,59 @@ const Overview = (() => {
     const g = bar ? drawDays(wrap, tip, p, bar) : null;
     if (!g) { drill = null; drawBars(wrap, tip, p); } else if (fade) g.classList.add('fade-in');
     if (fade && !g) wrap.querySelector(':scope > svg')?.classList.add('fade-in');
+    renderExplain(p, g ? bar : null);
+  }
+
+  /* 흐름 후보 1: 그래프 아래에 고른 기간이 앞 기간과 얼마나 다른지, 그 차이를 품목마다, 한계, 그리고 해 볼 것.
+     고른 기간: 달마다 볼 때는 마지막 막대, 일별로 바꿨으면 그 달(7일), 일별에서 날을 누르면 그날. 셈은 insight.js의 explain.
+     까닭은 이 자료로 알 수 없으므로 '왜'를 말하지 않는다. 해 볼 것은 품목 줄로 가기와 대화 입력칸 채우기(보내기 전에는 Claude를 쓰지 않는다) */
+  const LIMIT_TEXT = {
+    noItems: () => '카페24 집계에는 품목별 숫자가 없어 어느 품목에서 달라졌는지는 몰라요',
+    running: () => '진행 중인 달이라 카페24 집계로는 견주지 않았어요',
+    noBase: () => '견줄 앞 달의 카페24 숫자가 없어요',
+    short: (l) => (l.have ? `견줄 기간의 자료가 ${l.need}일 가운데 ${l.have}일뿐이라 견주지 않았어요` : '견줄 기간의 자료가 없어 견주지 않았어요'),
+    partNow: (l) => `이 기간은 ${l.need}일 가운데 ${l.have}일만 셌어요`,
+    noPrice: (l) => `판매가를 모르는 ${names(l.items)}는 매출에서 빠졌어요`,
+    noCost: (l) => `원가를 모르는 ${names(l.items)}는 마진에서 빠졌어요`,
+    few: (l) => `두 기간에 팔린 수가 ${fmtInt(Math.round(l.qty))}장뿐이라 차이를 믿기 어려워요`,
+    spread: (l) => `이날 판매는 ${l.days}일치를 고르게 나눈 값이라 날마다 견주기 어려워요`,
+  };
+  const names = (list) => (list.length > 2 ? `${list.slice(0, 2).join(', ')} 등 ${list.length}개` : list.join(', '));
+  const minDate = (...xs) => xs.filter(Boolean).reduce((a, b) => (a < b ? a : b));
+  function renderExplain(p, bar) {
+    let box = $('#profit-explain');
+    if (!FLOW(1) || p.mode === 'wait') { if (box) box.hidden = true; return; }
+    if (!box) { box = el('div', { id: 'profit-explain', class: 'explain', 'aria-live': 'polite' }); $('#profit-chart').after(box); }
+    const b = bar ?? p.bars.at(-1), today = todayStr();
+    const last = minDate(b.last, today, b.source === 'cafe24' ? (S.monthly && S.monthly.date) : S.settings.as_of);
+    const span = pickDay && bar ? { kind: 'day', first: pickDay, last: pickDay, source: 'own' } : { kind: p.mode === 'week' ? 'week' : 'month', first: b.first, last, source: b.source };
+    const e = Insight.explain(S, calc().D, span);
+    const [, m1, d1] = span.first.split('-').map(Number), d2 = Number(span.last.slice(8, 10));
+    const label = span.kind === 'day' ? `${m1}월 ${d1}일` : span.kind === 'week' ? b.label : `${m1}월${d2 < Number(b.last.slice(8, 10)) ? `(${d2}일까지)` : ''}`;
+    const base = span.kind === 'day' ? '한 주 전 같은 요일' : span.kind === 'week' ? '그 전 7일' : last < b.last ? '지난달 같은 기간' : '지난달';
+    const metric = e.ext ? '순매출' : e.money ? '매출' : '팔린 수', josa = e.money || e.ext ? '이' : '가';
+    const amount = (v) => (e.money || e.ext ? `${fmtManWon(Math.round(Math.abs(v)))}원` : `${fmtInt(Math.round(Math.abs(v)))}장`);
+    const k = e.money || e.ext ? 'revenue' : 'qty';
+    const sign = (v) => (v > 0 ? '+' : v < 0 ? '−' : '');
+    let head;
+    if (!e.delta) head = el('p', { class: 'explain-head' }, `${label} ${metric} `, el('b', null, amount(e.now[k] ?? 0)));
+    else {
+      const r = e.ratio[k], d = e.delta[k], same = r != null ? Math.abs(r) < 0.03 : Math.abs(d) < 1e-9;
+      head = el('p', { class: 'explain-head' }, `${label} ${metric}${josa} ${base}보다 `,
+        same ? '비슷해요' : [el('b', { class: d > 0 ? 'up' : 'down' }, `${amount(d)}${r != null ? ` (${sign(d)}${Math.round(Math.abs(r) * 100)}%)` : ''}`), d > 0 ? ' 늘었어요' : ' 줄었어요']);
+    }
+    const margin = e.delta && e.money && !e.ext && e.before.margin ? el('p', { class: 'explain-margin' }, `마진 ${sign(e.delta.margin)}${amount(e.delta.margin)}${e.ratio.margin != null ? ` (${sign(e.delta.margin)}${Math.round(Math.abs(e.ratio.margin) * 100)}%)` : ''}`) : null;
+    const known = new Set(calc().items.map((x) => x.item));
+    const parts = e.items.length ? el('div', { class: 'explain-items' }, el('span', { class: 'explain-label' }, '품목마다'),
+      ...e.items.slice(0, 4).map((x) => el('button', { type: 'button', class: 'explain-item ' + (x.delta > 0 ? 'up' : 'down'), disabled: !known.has(x.item), onclick: () => gotoItem(x.item) }, x.item, ' ', el('b', null, `${sign(x.delta)}${amount(x.delta)}`)))) : null;
+    const limits = e.limits.map((l) => LIMIT_TEXT[l.kind]?.(l)).filter(Boolean);
+    const top = e.items.find((x) => known.has(x.item));
+    const ask = e.delta && !S.example ? `${label} ${metric}${josa} ${base}보다 ${e.delta[k] >= 0 ? '늘어난' : '줄어든'} 것을 품목별로 같이 봐 줘` : null;
+    const todo = top || ask ? el('div', { class: 'explain-todo' }, el('span', { class: 'explain-label' }, '해 볼 것'),
+      top ? el('button', { type: 'button', class: 'btn ghost', onclick: () => gotoItem(top.item) }, `${top.item} 줄 보기`) : null,
+      ask ? el('button', { type: 'button', class: 'btn ghost', onclick: () => Chat.prefill(ask) }, '대화에 묻기') : null) : null;
+    box.hidden = false;
+    box.replaceChildren(...[head, margin, parts, ...limits.map((t) => el('p', { class: 'explain-limit' }, t)), todo].filter(Boolean));
   }
   function drawBars(wrap, tip, p) {
     const money = p.money, bars = p.bars, val = (b) => (money ? b.revenue : b.qty);
@@ -277,6 +331,9 @@ const Overview = (() => {
       hit.addEventListener('pointermove', show);
       hit.addEventListener('pointerdown', show);
       hit.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hidden = true; });
+      // 흐름 후보 1: 날을 누르면 그날을 아래에 설명한다(다시 누르면 그 달로)
+      if (FLOW(1)) { hit.classList.add('pickable'); hit.addEventListener('click', () => { pickDay = pickDay === x.date ? null : x.date; g.querySelectorAll('.picked').forEach((n) => n.classList.remove('picked')); if (pickDay) hit.classList.add('picked'); renderExplain(p, bar); }); }
+      if (FLOW(1) && pickDay === x.date) hit.classList.add('picked');
       g.append(hit);
     });
     // 왼쪽 위: [월별]로 돌아가기, 이 기간의 이름, 앞뒤 막대로
@@ -379,7 +436,27 @@ const Overview = (() => {
     row.focus({ preventScroll: true });
   }
 
-  function render() { if (!calc()) return; renderAlerts(); renderProfit(); renderTrends(); }
+  /* 흐름 후보 2: 그날 대시보드를 처음 열면 대화 칸 맨 아래에 오늘 먼저 볼 것 한두 줄과 이어서 물을 단추.
+     이 PC에서 센 숫자로 쓰고 Claude를 부르지 않는다. 단추는 품목 줄로 가거나 대화 입력칸을 채울 뿐이라, 사람이 [보내기]를 눌러야 사용량이 든다 */
+  const FIRST_KEY = 'shopkit.first.v1';
+  function renderFirst() {
+    if (!FLOW(2) || typeof Chat === 'undefined') return;
+    const today = todayStr();
+    try { if (localStorage.getItem(FIRST_KEY) === today) return; localStorage.setItem(FIRST_KEY, today); } catch (e) { /* 저장소를 못 쓰면 늘 보인다 */ }
+    const { alerts, profit: p } = calc(), lines = [], chips = [];
+    const hot = alerts[0];
+    if (hot) lines.push(`${hot.text}${alerts.length > 1 ? ` · 그 밖의 알림 ${alerts.length - 1}개` : ''}`);
+    const last = p.mode !== 'wait' ? p.bars.at(-1) : null, r = last?.change && (p.money ? last.change.revenue : last.change.qty);
+    if (r != null) lines.push(`${p.mode === 'week' ? '최근 7일' : '이번 달'} ${p.money ? '매출이' : '팔린 수가'} ${p.mode === 'week' ? '그 전 7일' : last.current ? '지난달 같은 기간' : '지난달'}보다 ${r > 0 ? '+' : ''}${Math.round(r * 100)}%예요.`);
+    if (!lines.length) lines.push('지금 급한 것은 없어요.');
+    if (hot?.action.type === 'item') chips.push([`${hot.action.item} 보기`, () => gotoItem(hot.action.item)]);
+    if (!S.example && r != null) chips.push(['매출 달라진 것 묻기', () => Chat.prefill(`${p.mode === 'week' ? '최근 7일' : '이번 달'} 매출이 앞 기간과 어떻게 다른지 품목별로 봐 줘`)]);
+    if (!S.example && alerts.some((a) => a.kind === 'runout' || a.kind === 'soldout')) chips.push(['리오더 볼 것 묻기', () => Chat.prefill('리오더 볼 거 있어?')]);
+    Chat.pin(el('div', { class: 'chat-first' }, el('p', { class: 'chat-first-title' }, '오늘 먼저 볼 것'), ...lines.map((t) => el('p', null, t)),
+      chips.length ? el('div', { class: 'chat-first-btns' }, ...chips.map(([t, fn]) => el('button', { type: 'button', class: 'chip', onclick: fn }, t))) : null));
+  }
+
+  function render() { if (!calc()) return; renderAlerts(); renderProfit(); renderTrends(); renderFirst(); }
   /* 막대 → 일별로 바뀌는 방식: 'hover'(기본, 올려 두면) 또는 'click'(눌러야). 미리 보기에서 견주려고 바꾼다 */
   const drillHow = (mode) => { if (mode === 'hover' || mode === 'click') { drillMode = mode; disarm(); } return drillMode; };
   return { render, drawProfit: () => drawProfit(), gotoItem, drillHow, drilled: () => drill };

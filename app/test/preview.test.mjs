@@ -99,7 +99,9 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
   // 처음 자료는 '몇 주 쌓임'. 처음 준비는 끝났고 카페24는 이어진 것으로 보인다
   const info = JSON.parse((await c.get('/api/preview/info')).text);
   assert.equal(info.scene, 'weeks');
-  assert.deepEqual(info.scenes.map((s) => s.id), ['first', 'weeks', 'alerts', 'year', 'none']);
+  assert.deepEqual(info.scenes.map((s) => s.id), ['first', 'weeks', 'alerts', 'year', 'nocost', 'short', 'none']);
+  // 새 판: 미리 보기에서는 받지도 바꾸지도 않는다
+  assert.deepEqual([(await c.post('/api/update/start', { version: '9.9.9' })).status, (await c.post('/api/update/start')).json.error], [409, '미리 보기에서는 새 판을 받지 않아요.']);
   // Claude 확인(가짜 Claude Code를 한 번 켠다)이 끝날 때까지 기다린다. 바쁜 윈도우 Actions에서는 1초를 넘는다
   let st = null;
   for (let i = 0; i < 150 && st?.claude !== 'in'; i++) { if (st) await sleep(100); st = JSON.parse((await c.get('/api/status')).text); }
@@ -171,6 +173,20 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g5')]);
     await p.locator('#first-use .g-rows').waitFor();
     assert.doesNotMatch(await p.locator('#first-use').innerText(), /구글\(골라서\)/, '위쪽 단추로 열면 단계 줄이 없다');
+    // 새 판 알림: 오른쪽 아래에 뜨고, 눌러도 받지 않는다고 알린다
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'uOffer')]);
+    await p.locator('#update').getByText('새 판이 나왔어요').waitFor();
+    await p.locator('#update').getByRole('button', { name: '지금 업데이트' }).click();
+    await p.locator('#toast').getByText('미리 보기에서는 새 판을 받지 않아요.').waitFor();
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'uChat')]);
+    await p.locator('#chat-log .chat-ask').getByText(/바꿀까요\?/).waitFor();
+    // 흐름 1: 수익 그래프 아래 설명. 흐름 2: 대화 칸 맨 아래의 오늘 먼저 볼 것
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'now')]);
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="흐름"]', '12')]);
+    await p.locator('#profit-explain').waitFor();
+    assert.match(await p.locator('#profit-explain').innerText(), /매출/);
+    await p.locator('#chat-log .chat-first').waitFor();
+    assert.match(await p.locator('#chat-log .chat-first').innerText(), /오늘 먼저 볼 것/);
     assert.deepEqual(errors, []);
   }
 

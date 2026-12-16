@@ -7,3 +7,10 @@
 .dock-bubble:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dock-bubble .ic { width: 25px; height: 25px; fill: currentColor; }
 .dock-bubble .dock-count { position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--surface); }
+/* 새 판 알림(update.js)은 오른쪽 아래에 뜬다. 둥근 단추가 보이는 동안(넓은 창에서 접었을 때, 좁은 창에서 대화 덮개를 닫았을 때)은 그 위로 올린다 */
+body.chat-folded .update { bottom: 88px; }
+body.chat-folded.update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+@media (max-width: 1079px) {
+  body:not(.chat-on) .update { bottom: 88px; }
+  body:not(.chat-on).update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+}
