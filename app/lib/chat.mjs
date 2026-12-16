@@ -117,6 +117,7 @@ const ERRORS = {
   offline: '인터넷이 끊긴 것 같아요. 연결을 확인하고 다시 보내 주세요.',
   long: '일이 너무 길어져서 멈췄어요. 조금 나눠서 부탁해 주세요.',
   unknown: '대답을 받지 못했어요. 다시 보내 주세요.',
+  nosession: '그 대화를 찾지 못했어요.',
 };
 /* 오류 글(영어)을 보고 무슨 일인지 고른다. 글 자체는 화면에 보이지 않는다 */
 export function errorKind(code, text = '') {
@@ -221,15 +222,16 @@ export class SessionBook {
 /* work: { fetchStock, compareStock, planRecord, saveRecord, listGoods, planGoods, saveGoods, sheets, update } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply),
    update는 새 판(check, plan, start. lib/update.mjs의 forChat, planForChat, startForChat)
    book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
-   firstNote: 첫 세션(앞 대화가 없을 때)의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
+   firstNote: 모든 세션의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
 export class Chat {
   constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, firstNote = () => '' }) {
     Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, firstNote, turn: null });
   }
 
-  /* 어느 세션에 이어 쓸지는 서버가 정한다. 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 여기서 막히므로 그사이에 넘어가지 않는다 */
-  send(text) {
+  /* 어느 세션에 이어 쓸지는 서버가 정한다. 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 여기서 막히므로 그사이에 넘어가지 않는다.
+     session: 화면이 고른 대화. 'new'면 새 세션, 세션 번호면 그 세션(없는 번호는 Turn이 error 이벤트로 알린다), 없으면 서버가 고른다 */
+  send(text, { session } = {}) {
     const t = String(text ?? '').trim();
     if (!t) throw new Say('할 말을 적어 주세요.');
     if (t.length > 8000) throw new Say('글이 너무 길어요. 조금 나눠서 보내 주세요.');
@@ -237,7 +239,7 @@ export class Chat {
     const turn = new Turn(null);
     turn.text = t;
     this.turn = turn;
-    this.#run(turn, t).finally(() => { turn.end(); this.onTurnEnd(); });
+    this.#run(turn, t, session ?? null).finally(() => { turn.end(); this.onTurnEnd(); });
     return turn;
   }
 
@@ -358,11 +360,12 @@ export class Chat {
     ];
   }
 
-  async #run(turn, text) {
+  async #run(turn, text, session = null) {
     const claude = this.find();
     if (!claude) return this.#fail(turn, 'missing');
     const none = { resume: null, carry: '' };
-    let pick = await this.#pick().catch(() => none);
+    let pick = await this.#pick(null, session).catch((e) => (e instanceof Say ? e : none));
+    if (pick instanceof Say) { turn.finish(); return this.#fail(turn, 'nosession'); }
     let out = await this.#attempt(turn, text, claude, pick);
     // 이어 쓰려던 세션이 없어졌다. [새 대화]를 누르게 하지 않고 새 세션으로 다시 보낸다
     if (out.kind === 'gone' && pick.resume && !out.wrote && !turn.stopped) {
@@ -385,14 +388,20 @@ export class Chat {
       .sort((a, b) => b.created - a.created || b.modified - a.modified);
   }
 
-  /* 이번 말을 어느 세션에 보낼지와 새 세션에 붙일 앞 대화. gone: 없어진 세션(빼고 새로 시작한다) */
-  async #pick(gone = null) {
+  /* 이번 말을 어느 세션에 보낼지와 새 세션에 붙일 앞 대화. gone: 없어진 세션(빼고 새로 시작한다)
+     session: 화면이 고른 대화. 'new'는 앞 대화를 붙이지 않고 새로 시작, 번호는 날짜를 보지 않고 그 세션(커졌으면 새로 시작하며 그 세션의 끝부분을 붙인다), 장부에 없는 번호는 404 */
+  async #pick(gone = null, session = null) {
     const all = (await this.#sessions()).filter((s) => s.id !== gone);
-    const { resume, from } = gone ? { resume: null, from: all[0] ?? null } : pickSession(all, { today: this.today(), rollBytes: this.rollBytes });
+    const at = session && session !== 'new' ? all.findIndex((s) => s.id === session) : -1;
+    if (session && session !== 'new' && !gone && at < 0) throw new Say(ERRORS.nosession, 404);
+    const { resume, from } = gone ? { resume: null, from: all[0] ?? null }
+      : session === 'new' ? { resume: null, from: null }
+      : session ? (all[at].size < this.rollBytes ? { resume: session, from: all[at + 1] ?? null } : { resume: null, from: all[at] })
+      : pickSession(all, { today: this.today(), rollBytes: this.rollBytes });
     let carry = '';
     if (from) { try { carry = carryText(toHistory(await this.store.messages(from.id, this.shop))); } catch { /* 못 읽으면 붙이지 않는다 */ } }
-    // 앞 대화가 하나도 없는 첫 세션에는 설치할 때의 쪽지를 붙인다. 이어 쓰는 첫 세션에도 시작할 때와 같은 것을 붙인다
-    if (!from && !all.some((s) => s.id !== resume)) { try { carry += this.firstNote() || ''; } catch { /* 없어도 된다 */ } }
+    // 설치할 때의 쪽지는 세션마다 같은 자리(앞 대화 뒤)에 붙인다. 이어 쓸 때도 시작할 때와 같은 시스템 프롬프트가 되게
+    try { carry += this.firstNote() || ''; } catch { /* 없어도 된다 */ }
     return { resume, carry };
   }
 
@@ -542,11 +551,32 @@ export class Chat {
     if (kind === 'login' || kind === 'missing') this.onAuthError();
   }
 
+  /* 대화 목록: 마지막으로 말한 것부터 50개. 첫 'me' 말을 제목으로 쓰고(40자까지), 말이 없거나 못 읽는 세션은 뺀다. at: 시작한 때, last: 마지막으로 바뀐 때 */
+  async list() {
+    const out = [];
+    for (const s of (await this.#sessions()).sort((a, b) => b.modified - a.modified || b.created - a.created)) {
+      if (out.length >= 50) break;
+      let first;
+      try { first = toHistory(await this.store.messages(s.id, this.shop)).find((m) => m.who === 'me'); } catch { continue; }
+      if (!first) continue;
+      const t = first.text.replace(/\s+/g, ' ').trim();
+      out.push({ id: s.id, title: t.length > 40 ? `${t.slice(0, 40)}…` : t, at: s.created, last: s.modified });
+    }
+    return out;
+  }
+
   /* 화면에 이어 붙일 대화 한 묶음(세션 하나). before가 없으면 가장 새것, 있으면 그 바로 앞 세션. 말이 없는 세션은 건너뛴다.
      at: 말한 때(ms). 기록에 없으면 그 세션을 시작한 때 */
-  async feed(before = null) {
+  async feed(before = null, id = null) {
     if (before && !SESSION_ID.test(before)) throw new Say('지난 대화를 찾지 못했어요.', 404);
     const all = await this.#sessions();
+    if (id) {
+      const s = all.find((x) => x.id === id);
+      if (!s) return { id: null, messages: [], more: false };
+      let messages = [];
+      try { messages = toHistory(await this.store.messages(s.id, this.shop)); } catch { /* 못 읽으면 빈 대화 */ }
+      return { id: s.id, messages: messages.map((m) => ({ ...m, at: m.at ?? s.created })), more: false };
+    }
     let i = 0;
     if (before) { i = all.findIndex((s) => s.id === before) + 1; if (!i) return { id: null, messages: [], more: false }; }
     for (; i < all.length; i++) {

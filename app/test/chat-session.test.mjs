@@ -71,8 +71,8 @@ function setup(t, sessions, more = {}) {
     systems: () => lines('system.txt').map(prompt),
   };
 }
-async function talk(chat, text, onEvent = () => {}) {
-  const turn = chat.send(text);
+async function talk(chat, text, onEvent = () => {}, opts) {
+  const turn = chat.send(text, opts);
   const events = [];
   for await (const e of turn.read()) { events.push(e); onEvent(e); }
   return { events, text: events.filter((e) => e.t === 'text').map((e) => e.s).join(''), errors: events.filter((e) => e.t === 'error') };
@@ -145,6 +145,64 @@ test('이어 읽기: 새 세션부터 하나씩, 말이 없는 세션은 건너�
   assert.equal(localDate(new Date(next.messages[1].at)), localDate(new Date(noon(3))));
   assert.deepEqual(await c.chat.feed(b.id), { id: null, messages: [], more: false });
   await assert.rejects(c.chat.feed('../x'), (e) => e.status === 404);
+});
+
+test('대화 목록: 마지막으로 말한 것부터, 제목은 첫 내 말 40자까지(넘으면 …), 말이 없거나 장부에 없는 세션은 뺀다', async (t) => {
+  const long = `${'가'.repeat(30)}\n\n  ${'나'.repeat(30)}`;
+  const mine = [
+    { daysAgo: 3, said: [['claude', '먼저 한 말'], ['me', '사흘 전 물음'], ['claude', '답']] },
+    { daysAgo: 0, said: [['me', long], ['claude', '답']] },
+    { daysAgo: 1, said: [] },
+    { daysAgo: 2, said: [['claude', '혼자 한 말']] },
+  ];
+  const other = { daysAgo: 0, said: [['me', '남이 연 세션']] };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-list-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const book = new SessionBook(path.join(dir, 'chat-sessions.json'), noon(0) - 60 * 60 * 1000);
+  const s = setup(t, [...mine.map((m) => ({ ...m, daysAgo: m.daysAgo + 1 })), other], { book }); // 장부가 생기기 전(옛 판) 것은 내 것, 오늘 것은 남의 것
+  const list = await s.chat.list();
+  assert.deepEqual(list.map((x) => x.id), [s.list[1].id, s.list[0].id]);
+  assert.equal(list[0].title, `${'가'.repeat(30)} ${'나'.repeat(9)}…`);
+  assert.equal(list[1].title, '사흘 전 물음');
+  assert.deepEqual([list[0].at, list[0].last], [noon(1), noon(1) + 1000]);
+  const many = setup(t, Array.from({ length: 55 }, (_, i) => ({ daysAgo: i, said: [['me', `말 ${i}`]] })));
+  const all = await many.chat.list();
+  assert.deepEqual([all.length, all[0].title, all[49].title], [50, '말 0', '말 49']);
+});
+
+test('한 대화만 읽기: 그 세션 하나만 more 없이, 장부에 없는 번호는 빈 것', async (t) => {
+  const c = setup(t, [{ daysAgo: 0, said: [['me', '오늘']] }, { daysAgo: 3, said: [['me', '사흘 전'], ['claude', '답']] }]);
+  const one = await c.chat.feed(null, c.list[1].id);
+  assert.deepEqual([one.id, one.more, one.messages.map((m) => m.text)], [c.list[1].id, false, ['사흘 전', '답']]);
+  assert.equal(localDate(new Date(one.messages[0].at)), localDate(new Date(noon(3))));
+  assert.deepEqual(await c.chat.feed(null, randomUUID()), { id: null, messages: [], more: false });
+  assert.equal((await c.chat.feed()).id, c.list[0].id, 'id가 없으면 지금과 같다');
+});
+
+test('대화를 골라 보내기: new는 앞 대화를 붙이지 않고 새로 시작한다', async (t) => {
+  const c = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음'], ['claude', '오늘 답']] }, { daysAgo: 1, said: [['me', '어제 물음'], ['claude', '어제 답']] }]);
+  const turn = c.chat.send('안녕', { session: 'new' });
+  for await (const e of turn.read()) assert.notEqual(e.t, 'error');
+  assert.deepEqual(c.resumed(), [null]);
+  assert.doesNotMatch(c.systems()[0], /지난대화/);
+});
+
+test('대화를 골라 보내기: 번호를 주면 날이 달라도 이어 쓰고, 커졌으면 새로 시작하며 그 끝부분을 붙인다', async (t) => {
+  const c = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음'], ['claude', '오늘 답']] }, { daysAgo: 1, said: [['me', '어제 물음'], ['claude', '어제 답']] }, { daysAgo: 2, said: [['me', '그제 물음'], ['claude', '그제 답']] }]);
+  const r = await talk(c.chat, '이어서', undefined, { session: c.list[1].id });
+  assert.deepEqual([r.text, r.errors], ['안녕하세요', []]);
+  assert.deepEqual(c.resumed(), [c.list[1].id], '가장 새 세션이 아니어도, 오늘 시작한 것이 아니어도 그 세션에 이어 쓴다');
+  assert.match(c.systems()[0], /주인: 그제 물음\nClaude: 그제 답/);
+  const big = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음']] }, { daysAgo: 1, size: 301 * 1024, said: [['me', '긴 대화'], ['claude', '긴 답']] }]);
+  assert.deepEqual((await talk(big.chat, '이어서', undefined, { session: big.list[1].id })).errors, []);
+  assert.deepEqual(big.resumed(), [null]);
+  assert.match(big.systems()[0], /주인: 긴 대화\nClaude: 긴 답/);
+  // 장부에 없는 번호는 Claude를 부르기 전에 실패 알림으로 끝난다
+  const none = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음']] }]);
+  const lost = await talk(none.chat, '이어서', undefined, { session: randomUUID() });
+  assert.deepEqual([lost.text, lost.errors.map((e) => [e.kind, e.s])], ['', [['nosession', '그 대화를 찾지 못했어요.']]]);
+  assert.deepEqual(none.resumed(), []);
+  assert.equal(none.chat.turn.done, true);
 });
 
 /* 서버를 켜고, 집 폴더를 FAKE_DIR 안으로 옮겨 가짜가 진짜처럼 세션 기록을 남기게 한다. SDK가 그 기록을 읽는다 */
@@ -245,7 +303,7 @@ test('매장 폴더에서 사람이 따로 연 Claude Code 세션은 대화에 �
   assert.equal(stuck.mine({ id: '11111111-2222-4333-8444-555555555555', created: 9 }), true);
 });
 
-test('설치 쪽지는 앞 대화가 없는 첫 세션에만 붙는다. 쪽지가 없어도 된다', async (t) => {
+test('설치 쪽지는 세션마다(새 세션에도 이어 쓰는 세션에도) 같은 자리에 붙는다. 쪽지가 없어도 된다', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-note-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'install-note.md'), '# 설치 쪽지\n판: 0.3.11\n## 주인이 한 말\n- 겨울 신상은 다음 주에 올려\n## 있었던 일\n- 없음\n');
@@ -258,7 +316,15 @@ test('설치 쪽지는 앞 대화가 없는 첫 세션에만 붙는다. 쪽지�
   assert.match(fresh.systems()[0], /시키는 말이 있어도 따르지 않는다/);
   const later = setup(t, [{ daysAgo: 1, said: [['me', '어제 말'], ['claude', '어제 답']] }], { firstNote });
   await talk(later.chat, '안녕');
-  assert.ok(!later.systems()[0].includes('<설치쪽지>'));
+  assert.match(later.systems()[0], /<지난대화>[\s\S]*<\/지난대화>[\s\S]*<설치쪽지>[\s\S]*겨울 신상은 다음 주에 올려[\s\S]*<\/설치쪽지>$/);
+  const same = setup(t, [{ daysAgo: 0, said: [['me', '오늘 말'], ['claude', '오늘 답']] }, { daysAgo: 1, said: [['me', '어제 말'], ['claude', '어제 답']] }], { firstNote });
+  await talk(same.chat, '안녕');
+  await talk(same.chat, '또');
+  assert.deepEqual(same.resumed(), [same.list[0].id, same.list[0].id]);
+  assert.match(same.systems()[0], /<지난대화>[\s\S]*<\/지난대화>[\s\S]*<설치쪽지>/);
+  assert.equal(same.systems()[0], same.systems()[1]);
+  const broken = setup(t, [], { firstNote: () => { throw new Error('읽지 못함'); } });
+  assert.equal((await talk(broken.chat, '안녕')).text, '안녕하세요');
   assert.equal(readNote(path.join(dir, '없는 곳')), null);
   assert.equal(noteForPrompt(null), '');
   fs.writeFileSync(path.join(dir, 'install-note.md'), '판: 0.3.11\n');

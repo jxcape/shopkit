@@ -285,10 +285,13 @@ async function main() {
     'POST /api/icon/seen': () => { icon.seen(); return status(); },
 
     // 대화는 한 줄로 이어 보인다. before가 없으면 가장 새 세션, 있으면 그 앞 세션 하나
-    'GET /api/chats/feed': async ({ url }) => chat.feed(url.searchParams.get('before') || null),
+    'GET /api/chats/feed': async ({ url }) => chat.feed(url.searchParams.get('before') || null, url.searchParams.get('id') || null),
+    // 대화 목록(마지막으로 말한 것부터). 화면이 여기서 대화를 고른다
+    'GET /api/chats/list': () => chat.list(),
     // 대화 칸 맨 위의 첫 말(모델을 부르지 않는 정해진 글)에 쓸 것. said: 설치할 때 주인이 따로 한 말(쪽지에 있으면)
     'GET /api/chats/welcome': () => ({ onboarded: onboard.done, items: office.last()?.items ?? null, said: readNote(P.data)?.said ?? null }),
-    'POST /api/chat': ({ body }) => { updater.hold(); const t = chat.send(body.text); tellStatus(); return { turn: t.id }; },
+    // session: 'new'(새 대화)나 세션 번호를 주면 그 대화로 보낸다. 없거나 다른 값이면 어느 세션에 이을지 서버가 정한다
+    'POST /api/chat': ({ body }) => { updater.hold(); const t = chat.send(body.text, { session: body.session === 'new' || (typeof body.session === 'string' && /^[0-9a-f-]{36}$/i.test(body.session)) ? body.session : undefined }); tellStatus(); return { turn: t.id }; },
     'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, text: chat.turn.text } : { turn: null }),
     'GET /api/chat/turn': async ({ req, res, url }) => {
       if (!chat.turn || chat.turn.id !== url.searchParams.get('id')) throw new Say('끝난 대화예요.', 404);
