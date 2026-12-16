@@ -155,7 +155,9 @@ export function installerRun({ root, data, env = process.env }) {
     fs.copyFileSync(script, copy);
     fs.copyFileSync(starter, run);
     const wscript = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
-    return spawn(wscript, ['//B', '//nologo', '//E:JScript', run], { cwd: data, env: { ...env, ...vars, SHOPKIT_UPDATE_SCRIPT: copy, SHOPKIT_UPDATE_LOG: newLog(data) }, detached: true, windowsHide: true, stdio: 'ignore' });
+    // Windows PowerShell은 모듈 자리를 스스로 정한다. PowerShell 7에서 켜진 대시보드라면 그 자리가 따라와 Windows PowerShell의 모듈을 가린다
+    const clean = Object.fromEntries(Object.entries(env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'));
+    return spawn(wscript, ['//B', '//nologo', '//E:JScript', run], { cwd: data, env: { ...clean, ...vars, SHOPKIT_UPDATE_SCRIPT: copy, SHOPKIT_UPDATE_LOG: newLog(data) }, detached: true, windowsHide: true, stdio: 'ignore' });
   };
 }
 
@@ -164,9 +166,9 @@ export class Updater {
      run(vars): 설치를 띄운다. 없으면 이 PC에서는 여기서 바꿀 수 없다(맥, 개발할 때)
      busy(): 기다릴 일 'cafe24' | 'chat' | 'claude' | null
      quit(to): 다 받았고 하던 일도 끝났다. 열쇠를 넘기고 대시보드를 끈다
-     url, now, timeout, poll, waitIdle, getLimit, startLimit는 시험에서 바꿔 끼운다 */
-  constructor({ data, root = path.dirname(data), version, run = null, busy = () => null, onChange = () => {}, quit = () => {}, url = latestUrl(), now = () => Date.now(), timeout = TIMEOUT, poll = 500, waitIdle = WAIT_IDLE, getLimit = GET_LIMIT, startLimit = START_LIMIT }) {
-    Object.assign(this, { data, root, version, run, busy, onChange, quit, url, now, timeout, poll, waitIdle, getLimit, startLimit });
+     log: 기록(data/log.txt로 가는 console.log). url, now, timeout, poll, waitIdle, getLimit, startLimit, log는 시험에서 바꿔 끼운다 */
+  constructor({ data, root = path.dirname(data), version, run = null, busy = () => null, onChange = () => {}, quit = () => {}, url = latestUrl(), now = () => Date.now(), timeout = TIMEOUT, poll = 500, waitIdle = WAIT_IDLE, getLimit = GET_LIMIT, startLimit = START_LIMIT, log = (...a) => console.log(...a) }) {
+    Object.assign(this, { data, root, version, run, busy, onChange, quit, url, now, timeout, poll, waitIdle, getLimit, startLimit, log });
     this.file = path.join(data, 'update.json');
     this.saved = readJson(this.file, {}) ?? {}; // { checked: 마지막으로 본 때, tried: 마지막으로 해 본 때, latest: {version, change, sha256}, later: {version, until} }
     this.phase = null;    // get 받는 중, wait 하던 일이 끝나기를 기다림, swap 끄는 중
@@ -188,8 +190,8 @@ export class Updater {
     if (!s) return;
     if (s.word === 'new' || s.word === 'fail' || !s.fresh) this.#clearStep();
     if (!s.fresh) return;
-    if (s.word === 'new' && s.arg === this.version) { this.done = this.version; console.log(`새 판: ${ro(this.version)} 바뀜`); }
-    if (s.word === 'fail') { this.failed = Object.hasOwn(FAIL, s.arg) ? s.arg : 'other'; console.log(`새 판: 바꾸지 못함 (${s.arg})`); }
+    if (s.word === 'new' && s.arg === this.version) { this.done = this.version; this.log(`새 판: ${ro(this.version)} 바뀜`); }
+    if (s.word === 'fail') { this.failed = Object.hasOwn(FAIL, s.arg) ? s.arg : 'other'; this.log(`새 판: 바꾸지 못함 (${s.arg})`); }
   }
 
   /* 알려 줄 새 판. 지금 판보다 새것만(옛 판으로는 바꾸지 않는다) */
@@ -223,10 +225,10 @@ export class Updater {
         const latest = readRelease(JSON.parse(await readCapped(res)));
         if (!latest) throw new Error('알아볼 수 없는 릴리스');
         this.#keep({ checked: at, latest });
-        console.log(`새 판 확인: 최신 ${latest.version}${newer(latest.version, this.version) ? ' (새 판)' : ''}`);
+        this.log(`새 판 확인: 최신 ${latest.version}${newer(latest.version, this.version) ? ' (새 판)' : ''}`);
         return latest;
       } catch (e) {
-        console.log(`새 판 확인: 못 함 (${String(e?.cause?.code ?? e?.message ?? e).split('\n')[0].slice(0, 120)})`);
+        this.log(`새 판 확인: 못 함 (${String(e?.cause?.code ?? e?.message ?? e).split('\n')[0].slice(0, 120)})`);
         return null;
       } finally {
         this.checking = null;
@@ -255,7 +257,7 @@ export class Updater {
     this.failed = Object.hasOwn(FAIL, code) ? code : 'other';
     this.phase = null;
     this.target = null;
-    console.log(`새 판: 바꾸지 못함 (${code})`);
+    this.log(`새 판: 바꾸지 못함 (${code})`);
     this.onChange();
   }
 
@@ -279,10 +281,10 @@ export class Updater {
     try {
       child = this.run({ SHOPKIT_HOME: this.root, SHOPKIT_UPDATE: l.version, SHOPKIT_SHA256: l.sha256, SHOPKIT_UPDATE_PID: String(process.pid) });
     } catch (e) {
-      console.error('새 판: 설치를 띄우지 못함', e?.message ?? e);
+      this.log('새 판: 설치를 띄우지 못함', e?.message ?? e);
       return this.#fail('other');
     }
-    console.log(`새 판: ${l.version} 받기 시작`);
+    this.log(`새 판: ${l.version} 받기 시작`);
     this.#watch(child);
   }
 
@@ -294,7 +296,7 @@ export class Updater {
     let ready = null, lastWait = null;
     const mine = () => this.running === run;
     const end = (code) => { clearInterval(timer); if (!mine()) return; this.running = null; this.#clearStep(); this.#fail(code); };
-    child?.on?.('error', (e) => { console.error('새 판: 설치를 띄우지 못함', e?.message ?? e); end('other'); });
+    child?.on?.('error', (e) => { this.log('새 판: 설치를 띄우지 못함', e?.message ?? e); end('other'); });
     child?.unref?.();
     const timer = setInterval(() => {
       if (!mine() || this.phase === 'swap') return clearInterval(timer);
@@ -309,7 +311,7 @@ export class Updater {
         if (s?.word !== 'ready') { if (this.now() - started > this.getLimit) { clearInterval(timer); this.cancel('noNet'); } return; }
         ready = this.now();
         this.phase = 'wait';
-        console.log(`새 판: ${this.target.version} 다 받음`);
+        this.log(`새 판: ${this.target.version} 다 받음`);
         this.onChange();
       }
       const why = this.busy();
@@ -317,7 +319,7 @@ export class Updater {
       clearInterval(timer);
       if (why) return this.cancel('busy');
       this.phase = 'swap';
-      console.log(`새 판: ${ro(this.target.version)} 바꾸려고 끔`);
+      this.log(`새 판: ${ro(this.target.version)} 바꾸려고 끔`);
       this.onChange();
       this.quit(this.target.version);
     }, this.poll);

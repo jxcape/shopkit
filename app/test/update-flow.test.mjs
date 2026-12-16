@@ -217,6 +217,11 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
   await clear(page);
   await shot(page, '6-progress-waiting');
+  await page.setViewportSize(NARROW);
+  await sleep(200);
+  await clear(page);
+  await shot(page, '6b-progress-waiting-narrow');
+  await page.setViewportSize(WIDE);
   // 기다리는 동안에는 새 일을 받지 않는다
   assert.equal((await s.call('POST', '/api/stock/fetch')).status, 409);
   // 답이 끝나면 꺼지고, 다시 켜지면 화면이 저절로 새로 읽힌다
@@ -265,7 +270,15 @@ test('실패하면 지금 판이 그대로 돌고 한 줄로 알린다: 받은 �
     assert.equal((await s.health()).version, NOW);
     assert.equal(s.marker(), '');
     assert.ok(!fs.existsSync(path.join(s.root, '.new')));
-    if (mode === 'badhash') { await clear(page); await shot(page, '9-failed'); }
+    if (mode === 'badhash') {
+      await clear(page);
+      await shot(page, '9-failed');
+      await page.setViewportSize(NARROW);
+      await sleep(200);
+      await clear(page);
+      await shot(page, '9b-failed-narrow');
+      await page.setViewportSize(WIDE);
+    }
   }
   // [다시 하기]
   rel.mode = 'ok';

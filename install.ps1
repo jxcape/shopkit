@@ -171,8 +171,10 @@ $shopkit = {
             Copy-Item -LiteralPath $from -Destination $zip
         }
         if ($update) {
+            # .NET itself, not Get-FileHash: that one comes from a module a PowerShell 7 started before this one can hide.
             $why = $say.noHash
-            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+            $stream = [IO.File]::OpenRead($zip)
+            try { $hash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Dispose() }
             if ($hash -ne $sha256) { throw "The package has SHA-256 $hash, the release says $sha256." }
         }
 
@@ -254,7 +256,10 @@ $shopkit = {
         }
 
         $swapped = $null
-        try { Clear-Path $new, $old } catch { }
+        # What was moved away may be held for a moment (a virus scanner): try a little longer, and say what stayed.
+        for ($i = 1; $i -le 10; $i++) {
+            try { Clear-Path $new, $old; break } catch { if ($i -eq 10) { Write-Host "left behind: $_" } else { Start-Sleep -Seconds 1 } }
+        }
         # Once a day without the dashboard open: a task in Task Scheduler for this user, only while signed in (windows\daily.js).
         # A PC that refuses it still gets the dashboard, which then says it fetches only while open.
         $daily = ''

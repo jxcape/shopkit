@@ -44,16 +44,21 @@ function mover() {
 }
 for (var wait = 0; wait < 120 && mover() === true; wait++) WScript.Sleep(1000);
 if (mover() === false) {
-  var parts = ["node", "app", "windows"];
-  try {
-    for (var p = 0; p < parts.length; p++) {
-      var part = home + "\\" + parts[p], kept = home + "\\.old\\" + parts[p];
+  // windows (where this file runs from) goes last; whatever cannot be put back now is left with the mark for the installer.
+  var parts = ["node", "app", "windows"], done = true;
+  for (var p = 0; p < parts.length; p++) {
+    var part = home + "\\" + parts[p], kept = home + "\\.old\\" + parts[p];
+    try {
       if (files.FolderExists(kept)) {
         if (files.FolderExists(part)) files.DeleteFolder(part, true);
         files.MoveFolder(kept, part);
       }
-    }
-    files.DeleteFile(mark, true);
+    } catch (e) { done = false; }
+  }
+  try {
+    var left = home + "\\.old";
+    if (done && files.FolderExists(left) && files.GetFolder(left).SubFolders.Count + files.GetFolder(left).Files.Count === 0) files.DeleteFolder(left, true);
+    if (done) files.DeleteFile(mark, true);
     var step = files.CreateTextFile(home + "\\data\\update-step.txt", true);
     step.Write("fail other");
     step.Close();

@@ -49,7 +49,7 @@ function updater(t, { url, version = '0.3.15', busy = () => null, clock = null, 
   const runs = [], quits = [];
   let child = null;
   const u = new Updater({
-    data, root, version, url, busy, timeout: 300, poll: 20,
+    data, root, version, url, busy, timeout: 300, poll: 20, log: () => {},
     run: run === 'fake' ? (vars) => { runs.push(vars); child = fakeChild(t, data); return child; } : run,
     quit: (to) => quits.push(to),
     ...(clock ? { now: () => clock.t } : {}),
@@ -326,7 +326,7 @@ test('이 PC에서 바꿀 수 없으면(설치 파일이 없는 맥, 개발할 �
 test('켜질 때 지난번 바꾸기의 끝을 읽는다: 바뀐 판은 한 번 알리고, 실패는 까닭을 보인다. 오래된 낱말은 버린다', async (t) => {
   const { root, data } = dirs(t);
   const step = path.join(data, 'update-step.txt');
-  const make = (version) => new Updater({ data, root, version });
+  const make = (version) => new Updater({ data, root, version, log: () => {} });
   fs.writeFileSync(step, 'new 0.3.16');
   const a = make('0.3.16');
   assert.equal(a.view.done, '0.3.16');

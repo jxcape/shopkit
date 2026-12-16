@@ -319,7 +319,8 @@ Check 'and never installed' ("$($said.error)".Contains('최신') -and (Get-Versi
 
 foreach ($case in @(
     @{ Mode = 'badhash'; What = 'a package that is not the one in the release'; Says = '올린 것과 달라서' }
-    @{ Mode = 'cut'; What = 'a download that stops half way'; Says = '받지 못했어요' }
+    # Windows PowerShell keeps a download that stopped half way as it is; then the digest does not match.
+    @{ Mode = 'cut'; What = 'a download that stops half way'; Says = '받지 못했어요|올린 것과 달라서' }
 )) {
     Set-Release $next $newer $case.Mode
     [void](Send-Request '/api/update/seen')
@@ -328,7 +329,7 @@ foreach ($case in @(
     [void](Send-Request '/api/update/start')
     $update = Wait-Update { param($u) $u.failed } 120
     Show-UpdateLog
-    Check "$($case.What): says so in one line" ("$($update.failed)".Contains($case.Says) -and "$($update.failed)".Contains('쓰던 판은 그대로')) "$($update.failed)"
+    Check "$($case.What): says so in one line" ("$($update.failed)" -match $case.Says -and "$($update.failed)".Contains('쓰던 판은 그대로')) "$($update.failed)"
     Check "$($case.What): the same dashboard keeps running" ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "pid $((Get-Health).pid), node $((Get-Node).Id)"
     Check "$($case.What): nothing changed" ((Get-Marker) -eq 'two' -and (Get-Version) -eq $now) "$(Get-Marker) $(Get-Version)"
     Check "$($case.What): nothing left behind" (-not (Get-ChildItem $base -Force -Filter '.*')) "$(Get-ChildItem $base -Force -Name)"
@@ -379,6 +380,7 @@ Write-Output "`n[6c] a run that stopped half way (the PC went off while it moved
 Get-Node | Stop-Process -Force
 Remove-Item "$base\data\server.json" -ErrorAction SilentlyContinue
 # The app it had moved away, and the mark of an installer that is gone.
+Remove-Item "$base\.old" -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$base\.old" | Out-Null
 Copy-Item "$base\app" "$base\.old\app" -Recurse
 [IO.File]::WriteAllText("$base\.old\app\ci-marker.txt", 'before')
