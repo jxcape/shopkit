@@ -498,7 +498,7 @@ test('채팅: 구글이 안 이어져 있으면 상자를 띄우지 않고 어�
   assert.equal(r.ask, undefined);
   assert.match(r.out, /구글 시트가 이어져 있지 않다.*Google Sheets를 켜야/);
   const find = await useTool(s, true, { name: 'mcp__shop__find_sheet', input: { name: '재고' } });
-  assert.match(find.out, /\[구글 연결\]/);
+  assert.match(find.out, /\[Claude에서 구글 시트 켜기\]/);
 });
 
 test('채팅: 매장 폴더에 든 설정 파일을 쓰지 않는다', async (t) => {

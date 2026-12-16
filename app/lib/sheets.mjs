@@ -13,8 +13,15 @@ import { findClaude } from './claude.mjs';
 import { readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
 
-/* claude.ai에서 커넥터를 잇는 화면 */
-export const CONNECTORS_URL = 'https://claude.ai/customize/connectors';
+/* Claude에서 구글 커넥터를 켜는 화면. 대시보드의 [켜기]가 평소 브라우저에 연다. Claude 쪽이 주소를 바꾸면 여기만 고친다.
+   걸음 안내(web/google.js의 ROWS)는 이 주소에서 누를 것이라, 주소를 바꾸면 그쪽도 같이 본다. 확인한 것은 docs/google.md '켜는 주소'.
+   - drive: claude.com 커넥터 목록의 Google Drive 페이지(claude.com/marketplace/connectors/google-drive)에 있는 [Add to Claude]가 가리키는 주소
+   - sheets: Google Sheets 커넥터는 공개 페이지가 없다(2026-12-16). Claude 문서가 Connectors directory로 안내하는 주소를 연다.
+     Claude가 탭을 Plugins 페이지 하나로 합친 뒤로는 여러 플러그인이 섞인 페이지가 열리므로, 검색 칸에 Google Sheets를 치게 한다 */
+export const CONNECT_URLS = {
+  sheets: 'https://claude.ai/customize/connectors',
+  drive: 'https://claude.ai/directory/b89f7865-a755-4f86-8062-c3bd651740ce',
+};
 const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 /* 부를 수 있는 커넥터 도구. 이 밖의 것은 부르지 않는다(지우기·공유·옮기기·비우기·다른 파일 읽기는 여기 없다) */
 export const ALLOWED = { sheets: ['get_spreadsheet', 'get_values', 'update_spreadsheet'], drive: ['search_files', 'create_file', 'copy_file'] };
@@ -132,7 +139,7 @@ export function openDefault(url) {
 const isGoogle = (s, what) => typeof s?.name === 'string' && s.name.endsWith(` Google ${what}`) && ['claudeai', 'dynamic'].includes(s.source ?? s.scope);
 const toolName = (server, tool) => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__${tool}`;
 /* 채팅이 주인에게 전할 말(구글이 안 이어졌을 때) */
-export const HOW_TO_LINK = '대시보드 위쪽의 [구글 연결]을 누르면 Claude의 연결 설정이 열린다. 거기서 Google Sheets를 켜야 시트를 읽고 고칠 수 있고, Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 켜고 나서 다시 부탁하면 된다';
+export const HOW_TO_LINK = '대시보드 위쪽의 [Claude에서 구글 시트 켜기]를 누르면 켜는 법이 나온다. Google Sheets를 켜야 시트를 읽고 고칠 수 있고, Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 켜고 나서 다시 부탁하면 된다';
 
 export class Sheets {
   #spawn;
@@ -164,7 +171,13 @@ export class Sheets {
   get view() { return { state: this.state, sheets: this.found.sheets, drive: this.found.drive, later: this.saved.later === true }; }
   #keep(more) { this.saved = { ...this.saved, ...more }; writeFileSafe(this.file, JSON.stringify(this.saved)); }
   later(on = true) { this.#keep({ later: on === true }); this.onChange(); return this.view; }
-  openConnectors() { this.launch(CONNECTORS_URL); return { url: CONNECTORS_URL }; }
+  /* which: 'sheets' 또는 'drive'. 그 커넥터에 가장 가까운 Claude 페이지를 연다 */
+  openConnectors(which = 'sheets') {
+    const url = Object.hasOwn(CONNECT_URLS, which) ? CONNECT_URLS[which] : null;
+    if (!url) throw new Say('켤 수 없는 것이에요.', 400);
+    this.launch(url);
+    return { url };
+  }
 
   #cwd() { const cwd = path.join(this.dir, 'google'); fs.mkdirSync(cwd, { recursive: true }); return cwd; }
   #claude() { const c = this.find(); if (!c) throw new Say('Claude 프로그램을 찾지 못했어요. 설치를 다시 해 주세요.', 503); return c; }

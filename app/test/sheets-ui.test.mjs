@@ -1,4 +1,4 @@
-// 구글 연결 표시와 채팅으로 시트 고치기의 화면. 서버와 화면을 실제로 띄우고, Claude Code와 구글 커넥터는 가짜(fake-claude.mjs, fake-google.mjs)를 쓴다.
+// 구글 켜는 안내와 채팅으로 시트 고치기의 화면. 서버와 화면을 실제로 띄우고, Claude Code와 구글 커넥터는 가짜(fake-claude.mjs, fake-google.mjs)를 쓴다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -60,25 +60,84 @@ async function open(t, google, { width = 1280, height = 800, popup = 'close', fi
   return { page, errors, dir, g, setG, log: () => log, put: (name, text) => fs.writeFileSync(path.join(dir, name), text) };
 }
 
-test('구글 연결 표시: 안 이어졌으면 [구글 연결], 이으면 저절로 바뀌고 채팅에 해 볼 말이 붙는다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
+const shot = async (page, name, opts = {}) => { if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', `-${name}.png`), ...opts }); };
+const DRIVE_URL = 'https://claude.ai/directory/b89f7865-a755-4f86-8062-c3bd651740ce';
+
+test('구글 단추: 위쪽에서 누르면 켜는 법이 팝업에 남고, [켜기]는 커넥터마다 주소를 열고, 켜지는 대로 줄이 바뀌다 둘 다 켜지면 닫힌다', { skip: !exe && '브라우저가 없음', timeout: 120000 }, async (t) => {
   const { page, errors, setG, log } = await open(t, { sheets: null, drive: null, files: {} });
-  const btn = page.locator('#status').getByRole('button', { name: '구글 연결' });
+  const btn = page.locator('#status').getByRole('button', { name: 'Claude에서 구글 시트 켜기' });
   await btn.waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#chat-quick .chip.google').count(), 0);
+  await shot(page, 'top-button', { clip: { x: 0, y: 0, width: 1280, height: 140 } });
   await btn.click();
-  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Claude의 연결 설정을 열었어요'));
-  assert.match(log(), /열 주소: https:\/\/claude\.ai\/customize\/connectors/);
+  const pop = page.locator('#first-use');
+  await pop.waitFor();
+  const row = (which) => pop.locator(`.g-row[data-which="${which}"]`);
+  assert.equal(await pop.locator('.first-use-text').innerText(), 'Claude에서 켜 주세요.');
+  assert.deepEqual(await pop.locator('.g-name b').allInnerTexts(), ['Google Sheets', 'Google Drive']);
+  assert.deepEqual(await pop.locator('.g-name small').allInnerTexts(), ['꼭 필요: 시트 읽기와 고치기', '이름으로 찾기, 새 시트 만들기']);
+  for (const w of ['sheets', 'drive']) assert.match(await row(w).locator('.g-state').innerText(), /^안 켜짐\s*켜기$/);
+  assert.deepEqual(await pop.locator('.g-steps li').allInnerTexts(), ['열린 Claude 페이지의 검색 칸에 Google Sheets를 쳐서 눌러 주세요.', '[연결](Connect)을 눌러 주세요.', '구글 계정을 고르고 허용해 주세요.']);
+  assert.equal(await pop.locator('.g-login').innerText(), 'Claude 로그인 화면이 나오면 Claude 앱과 같은 계정으로 로그인해 주세요.');
+  assert.equal(await pop.locator('.steps-row').count(), 0, '위쪽에서 연 안내에는 처음 준비의 단계 줄이 없다');
+  assert.ok(await pop.getByRole('button', { name: '닫기' }).isVisible());
+  await shot(page, 'top-open');
+  // [켜기]: Sheets는 Connectors directory, Drive는 Google Drive의 디렉터리 페이지. 걸음은 마지막으로 누른 것을 따른다
+  const opened = async (url) => { // 서버는 SHOPKIT_NO_BROWSER면 브라우저 대신 '열 주소'를 적는다
+    for (let i = 0; !log().includes(`열 주소: ${url}\n`) && i < 100; i++) await sleep(100);
+    assert.ok(log().includes(`열 주소: ${url}\n`), log());
+  };
+  await row('sheets').getByRole('button', { name: 'Google Sheets 켜기' }).click();
+  await opened('https://claude.ai/customize/connectors');
+  await row('drive').getByRole('button', { name: 'Google Drive 켜기' }).click();
+  await opened(DRIVE_URL);
+  assert.deepEqual(await pop.locator('.g-steps li').allInnerTexts(), ['열린 Claude 페이지에서 Google Drive의 [연결](Connect)을 눌러 주세요.', '구글 계정을 고르고 허용해 주세요.']);
+  // 예전 안내는 9초 토스트였다. 안내는 켜질 때까지 남는다
+  await sleep(10000);
+  assert.ok(await pop.isVisible());
+  assert.equal(await page.locator('#toast.show').count(), 0, '토스트로 안내하지 않는다');
   setG({ sheets: 'connected' }); // Google Sheets만 켰다
   await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // 브라우저에서 돌아왔다
-  await page.locator('#status').getByRole('button', { name: /구글 시트만 연결됨/ }).waitFor({ timeout: 20000 });
+  await row('sheets').locator('.st.ok').waitFor({ timeout: 20000 });
+  assert.equal(await row('sheets').locator('.g-state').innerText(), '켜짐');
+  assert.equal(await row('sheets').getByRole('button').count(), 0);
+  assert.match(await row('drive').locator('.g-state').innerText(), /^안 켜짐\s*켜기$/);
+  assert.equal(await pop.locator('.first-use-text').innerText(), '이제 채팅으로 시트를 다룰 수 있어요.');
+  assert.ok(await pop.isVisible(), 'Drive가 남아 안내는 그대로다');
+  assert.ok(await page.locator('#status').getByRole('button', { name: /구글 시트만 연결됨/ }).isVisible());
   assert.equal(await page.locator('#chat-quick .chip.google').count(), 3, 'Sheets만 이어져도 채팅으로 다룬다');
+  await shot(page, 'top-sheets');
   setG({ drive: 'connected' });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.locator('#status').getByText('구글 연결됨').waitFor({ timeout: 20000 });
+  await pop.waitFor({ state: 'hidden', timeout: 20000 });
+  assert.equal(await page.locator('#toast').innerText(), '구글과 이어졌어요.');
+  assert.ok(await page.locator('#status').getByText('구글 연결됨').isVisible());
+  await shot(page, 'top-ready');
   assert.deepEqual(await page.locator('#chat-quick .chip.google').allInnerTexts(), ['재고 시트 열어 줘', '○○ 재고를 30으로 바꿔 줘', '카페24 재고를 구글 시트로 만들어 줘']);
   await page.locator('#chat-quick .chip.google').nth(1).click(); // 바꿀 자리가 있는 말은 입력 칸에 넣는다
   assert.equal(await page.locator('#chat-text').inputValue(), '○○ 재고를 30으로 바꿔 줘');
   assert.equal(await page.evaluate(() => { const i = document.querySelector('#chat-text'); return i.value.slice(i.selectionStart, i.selectionEnd); }), '○○');
+  assert.deepEqual(errors, []);
+});
+
+test('구글 안내: [닫기]로 닫고, 좁은 창에서도 줄과 [켜기]가 옆으로 넘치지 않는다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t, { sheets: null, drive: null, files: {} }, { width: 400, height: 760 });
+  const btn = page.locator('#status').getByRole('button', { name: 'Claude에서 구글 시트 켜기' });
+  await btn.waitFor({ timeout: 30000 });
+  await shot(page, 'narrow-top');
+  await btn.click();
+  const pop = page.locator('#first-use');
+  await pop.locator('.g-rows').waitFor();
+  const box = pop.locator('.first-use-box');
+  assert.ok(await box.evaluate((b) => b.scrollWidth <= b.clientWidth), '옆으로 넘치지 않는다');
+  for (const b of await pop.getByRole('button', { name: /켜기$/ }).all()) {
+    const r = await b.boundingBox();
+    assert.ok(r && r.x >= 0 && r.x + r.width <= 400, '[켜기]가 창 안에 있다');
+  }
+  await shot(page, 'narrow-open');
+  await pop.getByRole('button', { name: '닫기' }).click();
+  await pop.waitFor({ state: 'hidden' });
+  assert.ok(await btn.isVisible());
   assert.deepEqual(errors, []);
 });
 
@@ -104,38 +163,70 @@ test('채팅으로 칸 고치기: [네] 상자에 시트·탭·칸과 지금 값
   assert.deepEqual(errors, []);
 });
 
-test('처음 준비 팝업: 재고까지 끝내면 넷째 구글 연결(골라서)로 이어 가고, 나중에 하기로 넘긴다', { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
-  const { page, errors } = await open(t, { sheets: null, drive: null, files: {} }, { popup: 'keep' });
+for (const [tag, size] of [['', {}], ['-narrow', { width: 400, height: 760 }]]) test(`처음 준비 팝업${tag ? '(좁은 창)' : ''}: 재고까지 끝내면 넷째 구글(골라서)로 이어 가고, 누르면 켜는 법이 펼쳐져 둘 다 켜질 때까지 남고, 나중에 하기로 넘긴다`, { skip: !exe && '브라우저가 없음', timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t, { sheets: null, drive: null, files: {} }, { popup: 'keep', ...size });
   await sleep(1500);
   const base = { onboarded: false, claude: 'in', cafe24: 'in', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'none', sheets: 'missing', drive: 'missing', later: false } };
   const set = (more) => page.evaluate((st) => setStatus(st), { ...base, ...more });
   const done = { onboarded: true, last: { date: '2026-12-14', at: Date.now(), items: 3 } }; // 재고까지 가져오면 서버가 끝낸 것으로 적는다
+  const pop = page.locator('#first-use');
   await set({});
-  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /재고/);
+  assert.match(await pop.locator('[aria-current="step"]').innerText(), /재고/);
   await set(done);
-  assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /구글/);
-  const text = await page.locator('#first-use').innerText();
-  assert.match(text, /구글 시트도 쓸까요\?/);
-  assert.ok(await page.locator('#first-use').getByRole('button', { name: '구글 연결' }).isVisible());
-  assert.ok(await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).isVisible());
+  assert.match(await pop.locator('[aria-current="step"]').innerText(), /구글/);
+  // 누르기 전: 한 문장, 단추 하나
+  assert.equal(await pop.locator('.first-use-text').innerText(), '채팅으로 구글 시트도 다룰까요?');
+  assert.equal(await pop.locator('.first-use-note').count(), 0, '풀이 줄을 붙이지 않는다');
+  assert.equal(await pop.locator('.g-rows').count(), 0, '안내는 누른 뒤에 펼친다');
+  const main = pop.getByRole('button', { name: 'Claude에서 구글 시트 켜기' });
+  assert.ok(await main.isVisible());
+  assert.ok(await pop.getByRole('button', { name: '나중에 하기' }).isVisible());
   assert.ok(!(await page.locator('#steps').isVisible()), '띠로는 알리지 않는다');
-  // Sheets만 이어져도 끝난 것으로 본다
+  await shot(page, `step4-before${tag}`);
+  // 안내를 펼치지 않았으면 Sheets만 이어져도 끝난 것으로 본다
   await set({ ...done, sheets: { ...base.sheets, state: 'partial', sheets: 'connected' } });
-  assert.ok(!(await page.locator('#first-use').isVisible()));
+  assert.ok(!(await pop.isVisible()));
+
+  // 누른 뒤: 같은 팝업에 줄 둘과 걸음. Sheets만 켜지면 그 줄에 표시가 붙고 남으며, 둘 다 켜지면 닫힌다
   await page.reload();
   await page.waitForFunction(() => STATUS_NOW !== null);
   await set({});
   await set(done);
-  await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).click();
+  await main.click();
+  assert.match(await pop.locator('[aria-current="step"]').innerText(), /구글/, '처음 준비의 단계 줄은 그대로');
+  assert.equal(await pop.locator('.first-use-text').innerText(), 'Claude에서 켜 주세요.');
+  assert.equal(await pop.locator('.g-row').count(), 2);
+  assert.equal(await pop.locator('.g-steps li').count(), 3);
+  assert.ok(await pop.getByRole('button', { name: '나중에 하기' }).isVisible());
+  await shot(page, `step4-after${tag}`);
+  await set({ ...done, sheets: { ...base.sheets, state: 'partial', sheets: 'connected' } });
+  assert.ok(await pop.isVisible(), '안내를 펼친 동안은 Drive가 남아도 닫지 않는다');
+  assert.equal(await pop.locator('.g-row[data-which="sheets"] .g-state').innerText(), '켜짐');
+  assert.equal(await pop.locator('.first-use-text').innerText(), '이제 채팅으로 시트를 다룰 수 있어요.');
+  assert.deepEqual(await pop.locator('.g-steps li').allInnerTexts(), ['열린 Claude 페이지에서 Google Drive의 [연결](Connect)을 눌러 주세요.', '구글 계정을 고르고 허용해 주세요.']);
+  await shot(page, `step4-sheets${tag}`);
+  await set({ ...done, sheets: { ...base.sheets, state: 'ready', sheets: 'connected', drive: 'connected' } });
+  assert.ok(!(await pop.isVisible()));
+  await sleep(500); // 준비 끝 알림이 구글 알림을 덮지 않는다
+  assert.equal(await page.locator('#toast').innerText(), '구글과 이어졌어요.');
+  await shot(page, `step4-ready${tag}`);
+
+  // 펼친 뒤에도 [나중에 하기]로 넘긴다
+  await page.reload();
+  await page.waitForFunction(() => STATUS_NOW !== null);
+  await set({});
+  await set(done);
+  await main.click();
+  await pop.getByRole('button', { name: '나중에 하기' }).click();
   await page.waitForFunction(async () => (await (await fetch('/api/status')).json()).sheets.later === true);
   await set({ ...done, sheets: { ...base.sheets, later: true } });
-  assert.ok(!(await page.locator('#first-use').isVisible()));
+  assert.ok(!(await pop.isVisible()));
   // 재고까지 끝난 사람에게는 새로 띄우지 않는다. 이 서버의 진짜 상태(카페24 안 이어짐)가 끼어들지 않게 알림 길을 막고 연다
   await page.route('**/api/live', (r) => r.abort());
   await page.reload();
   await page.waitForFunction(() => typeof setStatus === 'function');
   await set(done);
-  assert.ok(!(await page.locator('#first-use').isVisible()));
+  assert.ok(!(await pop.isVisible()));
   assert.deepEqual(errors, []);
 });
 
