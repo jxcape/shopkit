@@ -112,6 +112,7 @@ jobs:
           name: package
       # The dashboard reads the release's notes for its "what changed" line (the first line), and checks the package it downloads
       # against the SHA-256 GitHub keeps for the asset (app/lib/update.mjs). docs/changes.md says how to write the line.
+      # A new release is made as a draft and published only once GitHub's digest is that of the package built and tested here.
       - name: Attach the package to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,18 +123,28 @@ jobs:
           grep -m1 -F -e "- $version: " docs/changes.md | sed "s/^- $version: //" > notes.txt || true
           if [ ! -s notes.txt ]; then echo "::warning::docs/changes.md has no line for $version, so the dashboard shows the new version with no line on what changed"; fi
           if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null; then
+            made=no
+            draft="$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
             gh release upload "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --clobber
             if [ -z "$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json body --jq .body)" ] && [ -s notes.txt ]; then
               gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --notes-file notes.txt
             fi
           else
-            gh release create "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.txt
+            made=yes
+            draft=true
+            gh release create "$GITHUB_REF_NAME" shopkit-win-x64.zip -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file notes.txt
           fi
           want="sha256:$(sha256sum shopkit-win-x64.zip | cut -d' ' -f1)"
           for i in 1 2 3 4 5 6; do
-            got="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets[] | select(.name == "shopkit-win-x64.zip") | .digest')"
+            got="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .assets[] | select(.name == \"shopkit-win-x64.zip\") | .digest" | head -n1)"
             if [ "$got" = "$want" ]; then break; fi
             sleep 10
           done
           echo "built $want, release has $got"
-          if [ "$got" != "$want" ]; then echo "::error::The release's package is not the one built and tested here"; exit 1; fi
+          if [ "$got" != "$want" ]; then
+            echo "::error::The release's package is not the one built and tested here"
+            # A published one goes back to draft, so that no dashboard offers it.
+            if [ "$draft" = false ]; then gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=true; fi
+            exit 1
+          fi
+          if [ "$made" = yes ]; then gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest; fi

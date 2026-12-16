@@ -23,7 +23,7 @@ Push-Location "$stage/app"
 npm ci --omit=optional --omit=dev --no-audit --no-fund
 Pop-Location
 
-'start.js', 'icon.js', 'daily.js', 'uninstall.ps1', 'shopkit.ico' | ForEach-Object { Copy-Item "$PSScriptRoot/$_" "$stage/windows/" }
+'start.js', 'icon.js', 'daily.js', 'update.js', 'uninstall.ps1', 'shopkit.ico' | ForEach-Object { Copy-Item "$PSScriptRoot/$_" "$stage/windows/" }
 # The dashboard updates itself with the same installer (app/lib/update.mjs runs windows\install.ps1 in update mode).
 Copy-Item (Join-Path $root 'install.ps1') "$stage/windows/install.ps1"
 

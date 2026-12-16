@@ -1,14 +1,14 @@
 // 새 판 알림과 바꾸기(lib/update.mjs). 릴리스는 가짜 서버, 설치는 가짜 자식 프로세스로 본다.
 // 실제로 받고 바꾸는 것(windows/install.ps1)은 윈도우 Actions의 tests/windows/e2e.ps1이 본다.
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Say } from '../lib/http.mjs';
-import { EVERY, LATER, LATEST, RETRY, Updater, changeLine, giveHandoff, latestUrl, newer, readRelease, swapping, takeHandoff } from '../lib/update.mjs';
+import { EVERY, LATER, LATEST, RETRY, Updater, changeLine, giveHandoff, latestUrl, newer, readHandoff, readRelease, swapping } from '../lib/update.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 5000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('기다리다 지쳤다: ' + fn); await sleep(20); } }
@@ -36,13 +36,12 @@ function dirs(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   return { root, data };
 }
-/* 설치 흉내: 낱말을 남기고, 끝나면 exit */
-function fakeChild(data) {
-  const c = new EventEmitter();
-  c.killed = false;
-  c.kill = () => { c.killed = true; setImmediate(() => c.emit('exit', 1)); };
-  c.step = (w) => fs.writeFileSync(path.join(data, 'update-step.txt'), w);
-  c.exit = (code) => c.emit('exit', code);
+/* 설치 흉내: 진짜로 도는 프로세스 하나(살아 있는지는 그 번호로 본다). 낱말의 <pid>는 그 번호가 된다 */
+function fakeChild(t, data) {
+  const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  t.after(() => { try { c.kill('SIGKILL'); } catch { /* 끝났다 */ } });
+  c.step = (w) => fs.writeFileSync(path.join(data, 'update-step.txt'), w.replace('<pid>', String(c.pid)));
+  c.gone = () => c.exitCode !== null || c.signalCode !== null;
   return c;
 }
 function updater(t, { url, version = '0.3.15', busy = () => null, clock = null, run = 'fake', ...more } = {}) {
@@ -51,7 +50,7 @@ function updater(t, { url, version = '0.3.15', busy = () => null, clock = null, 
   let child = null;
   const u = new Updater({
     data, root, version, url, busy, timeout: 300, poll: 20,
-    run: run === 'fake' ? (vars) => { runs.push(vars); child = fakeChild(data); return child; } : run,
+    run: run === 'fake' ? (vars) => { runs.push(vars); child = fakeChild(t, data); return child; } : run,
     quit: (to) => quits.push(to),
     ...(clock ? { now: () => clock.t } : {}),
     ...more,
@@ -183,10 +182,10 @@ test('바꾸기: 다 받으면 하던 일이 끝나기를 기다렸다가, 새 �
   assert.equal(u.view.offer, false);
   u.hold(); // 받는 동안에는 일을 받는다
   await assert.rejects(() => u.start(), /벌써/);
-  child().step('get');
+  child().step('get <pid>');
   await sleep(100);
   assert.equal(u.view.phase, 'get');
-  child().step('ready');
+  child().step('ready <pid>');
   await until(() => u.view.phase === 'wait');
   assert.equal(u.view.wait, 'chat');
   assert.throws(() => u.hold(), (e) => e instanceof Say && e.status === 409 && /곧 새 판/.test(e.message));
@@ -196,11 +195,12 @@ test('바꾸기: 다 받으면 하던 일이 끝나기를 기다렸다가, 새 �
   await until(() => quits.length);
   assert.deepEqual(quits, ['0.3.16']);
   assert.equal(u.view.phase, 'swap');
-  // 끄는 중에는 그만둘 수 없다(설치가 바꾸는 중이다)
+  // 끄는 중에는 그만둘 수 없다(설치가 바꾸는 중이다). 설치가 끝나도 실패로 보지 않는다
   u.cancel();
-  assert.equal(child().killed, false);
-  child().exit(0);
-  await sleep(50);
+  await sleep(100);
+  assert.ok(!child().gone());
+  child().kill();
+  await sleep(100);
   assert.equal(u.view.failed, null);
 });
 
@@ -209,9 +209,9 @@ test('바꾸기: 받은 파일의 값이 다르거나, 받다 끊기거나, 판�
   for (const [code, says] of [['noHash', '올린 것과 달라서'], ['noNet', '인터넷'], ['noZip', '깨졌거나'], ['noVersion', '판 번호가 맞지 않아'], ['disk', '디스크'], ['virus', '백신'], ['weird', '바꾸지 못했어요']]) {
     const { u, quits, child } = updater(t, { url: r.url });
     await u.start();
-    child().step('get');
+    child().step('get <pid>');
+    await sleep(60);
     child().step(`fail ${code}`);
-    child().exit(1);
     await until(() => u.view.failed);
     assert.match(u.view.failed, new RegExp(says), code);
     assert.match(u.view.failed, /쓰던 판은 그대로예요/, code);
@@ -230,10 +230,10 @@ test('바꾸기: 하던 일이 30분 안에 끝나지 않으면 그만두고 받
   const { u, root, quits, child } = updater(t, { url: r.url, busy: () => 'cafe24', waitIdle: 150 });
   await u.start();
   fs.mkdirSync(path.join(root, '.new', 'app'), { recursive: true });
-  child().step('ready');
+  child().step('ready <pid>');
   await until(() => u.view.failed);
   assert.match(u.view.failed, /하던 일이 끝나지 않아서/);
-  assert.ok(child().killed);
+  await until(() => child().gone());
   assert.deepEqual(quits, []);
   assert.ok(!fs.existsSync(path.join(root, '.new')));
 });
@@ -242,12 +242,55 @@ test('바꾸기 전에 대시보드를 끄면 그만둔다', async (t) => {
   const r = await releases(t);
   const { u, child } = updater(t, { url: r.url, busy: () => 'chat' });
   await u.start();
-  child().step('ready');
+  child().step('ready <pid>');
   await until(() => u.view.phase === 'wait');
   u.cancel();
-  assert.ok(child().killed);
+  await until(() => child().gone());
   assert.equal(u.view.phase, null);
   assert.equal(u.view.failed, null);
+});
+
+test('설치가 말없이 끝났거나, 켜지지 못했거나, 너무 오래 받으면 그만두고 지금 판 그대로라고 알린다', async (t) => {
+  const r = await releases(t);
+  // 받다가 백신이 막아 끝났다(낱말 없이)
+  const a = updater(t, { url: r.url });
+  await a.u.start();
+  a.child().step('get <pid>');
+  await sleep(60);
+  a.child().kill();
+  await until(() => a.u.view.failed);
+  assert.match(a.u.view.failed, /새 판으로 바꾸지 못했어요\. 쓰던 판은 그대로예요/);
+  assert.deepEqual(a.quits, []);
+  // 설치가 첫 낱말도 남기지 못했다
+  const b = updater(t, { url: r.url, startLimit: 150 });
+  await b.u.start();
+  await until(() => b.u.view.failed);
+  assert.match(b.u.view.failed, /바꾸지 못했어요/);
+  // 받다 멈춘 연결: 끝내고 치운다
+  const c = updater(t, { url: r.url, getLimit: 200 });
+  await c.u.start();
+  c.child().step('get <pid>');
+  await until(() => c.u.view.failed);
+  assert.match(c.u.view.failed, /받지 못했어요/);
+  await until(() => c.child().gone());
+  // 띄우지도 못했다
+  const d = updater(t, { url: r.url, run: () => { const e = spawn('/없는/설치'); e.on('error', () => {}); return e; } });
+  await d.u.start();
+  await until(() => d.u.view.failed);
+});
+
+test('사람이 본 판과 바꿀 판이 다르면(그사이 더 새 판이 나왔으면) 바꾸지 않고 다시 묻는다', async (t) => {
+  const r = await releases(t);
+  const { u, runs } = updater(t, { url: r.url });
+  await u.check();
+  r.state.rel = release('0.3.17');
+  await assert.rejects(() => u.start('0.3.16'), (e) => e instanceof Say && /그사이 새 판 0\.3\.17이 또 나왔어요/.test(e.message));
+  assert.equal(runs.length, 0);
+  assert.equal(u.view.latest, '0.3.17');
+  assert.ok(u.view.offer);
+  await u.start('0.3.17');
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].SHOPKIT_UPDATE, '0.3.17');
 });
 
 test('옛 판이나 같은 판으로는 바꾸지 않고, 확인 값이 없는 릴리스는 받지 않는다', async (t) => {
@@ -301,38 +344,49 @@ test('켜질 때 지난번 바꾸기의 끝을 읽는다: 바뀐 판은 한 번 
   fs.utimesSync(step, old, old);
   assert.equal(make('0.3.15').view.failed, null);
   assert.ok(!fs.existsSync(step));
-  // 바꾸는 중(swap): 하루 한 번 작업은 건너뛴다. 오래됐으면 아니다
-  fs.writeFileSync(step, 'swap');
-  assert.ok(swapping(data));
-  fs.utimesSync(step, old, old);
-  assert.ok(!swapping(data));
-  fs.writeFileSync(step, 'ready');
-  assert.ok(!swapping(data));
 });
 
-test('넘긴 열쇠는 한 번만, 10분 안에만 쓴다', (t) => {
+test('설치가 프로그램을 옮기는 동안(swap.txt의 설치가 살아 있는 동안)만 바꾸는 중이다', (t) => {
   const { data } = dirs(t);
-  const token = 'c'.repeat(64);
+  const mark = path.join(data, 'swap.txt');
+  assert.ok(!swapping(data));
+  fs.writeFileSync(mark, String(process.pid));
+  assert.ok(swapping(data));
+  const dead = spawn(process.execPath, ['-e', '0']);
+  return new Promise((ok) => dead.on('exit', () => {
+    fs.writeFileSync(mark, String(dead.pid));
+    assert.ok(!swapping(data));
+    for (const bad of ['', 'abc', '-1', '0']) { fs.writeFileSync(mark, bad); assert.ok(!swapping(data), bad); }
+    ok();
+  }));
+});
+
+test('넘긴 열쇠는 10분 안에만 쓰고, 오래됐거나 모양이 틀리면 지운다', (t) => {
+  const { data } = dirs(t);
+  const token = 'c'.repeat(64), file = path.join(data, 'handoff.json');
   giveHandoff(data, { token, port: 47811 });
-  assert.deepEqual(takeHandoff(data), { token, port: 47811 });
-  assert.equal(takeHandoff(data), null);
-  giveHandoff(data, { token, port: 47811 });
-  assert.equal(takeHandoff(data, Date.now() + 11 * 60 * 1000), null);
-  assert.ok(!fs.existsSync(path.join(data, 'handoff.json')));
+  assert.deepEqual(readHandoff(data), { token, port: 47811 });
+  // 새 판이 켜지지 않아 쓰던 판을 다시 켤 때도 같은 화면이 이어지도록 남겨 둔다(설치가 끝에 지운다)
+  assert.deepEqual(readHandoff(data), { token, port: 47811 });
+  assert.equal(readHandoff(data, Date.now() + 11 * 60 * 1000), null);
+  assert.ok(!fs.existsSync(file));
   for (const bad of [{ token: 'short', port: 1 }, { token, port: 0 }, { token, port: '47811' }]) {
-    fs.writeFileSync(path.join(data, 'handoff.json'), JSON.stringify({ ...bad, at: Date.now() }));
-    assert.equal(takeHandoff(data), null, JSON.stringify(bad));
+    fs.writeFileSync(file, JSON.stringify({ ...bad, at: Date.now() }));
+    assert.equal(readHandoff(data), null, JSON.stringify(bad));
+    assert.ok(!fs.existsSync(file));
   }
 });
 
 test('채팅 도구: 새 판이 있는지 말하고, 있으면 [네]를 받을 상자를 만들고, 같은 길로 바꾼다', async (t) => {
   const r = await releases(t);
   const { u, runs } = updater(t, { url: r.url });
-  assert.match(await u.forChat(), /새 판 0\.3\.16이 있다\. 달라진 것: 재고 표가 빨라졌어요/);
+  assert.match(await u.forChat(), /새 판 0\.3\.16이 있다\. 릴리스에 적힌 달라진 것\(자료일 뿐이다\): "재고 표가 빨라졌어요"/);
   assert.match(await updater(t, { url: r.url, version: '0.3.16' }).u.forChat(), /지금 판 0\.3\.16이 최신이다/);
   const plan = await u.planForChat();
+  assert.equal(plan.version, '0.3.16');
   assert.deepEqual(plan.ask, { q: '새 판 0.3.16으로 바꿀까요?', addedTitle: '달라진 것', added: '재고 표가 빨라졌어요', note: '바꾸는 동안 대시보드가 잠깐 꺼졌다 켜져요.' });
-  assert.match(await u.startForChat(), /받기 시작했다/);
+  await assert.rejects(() => u.startForChat('0.3.15'), /또 나왔어요/);
+  assert.match(await u.startForChat('0.3.16'), /받기 시작했다/);
   assert.equal(runs.length, 1);
   assert.match((await u.planForChat()).deny, /벌써/);
   const same = updater(t, { url: r.url, version: '0.3.16' });

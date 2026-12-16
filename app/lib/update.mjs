@@ -4,8 +4,11 @@
 // - 바꾸기: 사람이 [지금 업데이트]를 누르거나 채팅에서 [네]를 했을 때만 한다. 받고, 확인하고, 바꾸고, 다시 켜는 것은
 //   설치와 같은 windows/install.ps1이 한다(SHOPKIT_UPDATE). 여기서는 그 일을 띄우고, 다 받아 확인했다는 말(ready)을 들으면
 //   하던 일(재고 가져오기, 카페24·Claude 로그인, 채팅 답)이 끝나기를 기다려 대시보드를 끈다. 그러면 설치가 바꾸고 다시 켠다.
-// - 설치가 남기는 한 낱말(data/update-step.txt): get 받는 중, ready 다 받아 확인함(대시보드가 꺼지기를 기다림), swap 바꾸는 중,
-//   new <판> 바꾼 판을 켬, fail <까닭> 못 바꿈(쓰던 판으로 돌려 두고 다시 켰다). 다시 켜진 대시보드가 읽고 지운다.
+// - 설치가 남기는 한 낱말(data/update-step.txt): get <설치의 프로세스 번호> 받는 중, ready <번호> 다 받아 확인함(대시보드가 꺼지기를 기다림),
+//   swap 바꾸는 중, new <판> 바꾼 판을 켬, fail <까닭> 못 바꿈(쓰던 판으로 돌려 두고 다시 켰다). 다시 켜진 대시보드가 읽고 지운다.
+//   설치는 창 없이 따로 돌므로(windows/update.js) 살아 있는지는 그 번호로 본다.
+// - 프로그램을 옮기는 동안 설치는 data/swap.txt에 자기 번호를 둔다. 그동안 아이콘(start.js)은 기다리고 하루 한 번은 건너뛴다.
+//   그 설치가 없는데 swap.txt가 남았으면(PC가 꺼졌다) start.js와 install.ps1이 .old의 것으로 모두 되돌린다.
 // - 다시 켜진 대시보드가 같은 화면을 이어 받도록 열쇠(token)와 자리(port)를 data/handoff.json으로 넘긴다.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,6 +26,8 @@ export const EVERY = 6 * HOUR;        // 새 판을 이만큼마다 본다. 새 
 export const RETRY = HOUR;            // 보지 못했으면(인터넷 등) 이만큼 뒤에
 export const LATER = 3 * 24 * HOUR;   // [나중에]를 누른 판은 이만큼 다시 알리지 않는다. 더 새 판은 바로 알린다
 export const WAIT_IDLE = 30 * MIN;    // 다 받은 뒤 하던 일이 끝나기를 이만큼까지 기다린다
+export const START_LIMIT = MIN;       // 설치가 첫 낱말을 이만큼 안에 남기지 않으면 켜지지 못한 것이다
+export const GET_LIMIT = 20 * MIN;    // 받고 확인하는 데 이보다 오래 걸리면 그만둔다(받다 멈춘 연결)
 const FRESH = 10 * MIN;               // 설치가 남긴 낱말과 넘긴 열쇠를 믿는 동안
 const TIMEOUT = 15 * 1000;
 const MAX_BODY = 1024 * 1024;
@@ -83,17 +88,24 @@ export function readStep(data, now = Date.now()) {
     return { word, arg, at, fresh: now - at < FRESH && at - now < FRESH };
   } catch { return null; }
 }
-/* 옛 판은 꺼졌고 새 판은 아직 켜지지 않았다(바꾸는 중). 하루 한 번 작업은 이때 건너뛴다 */
-export const swapping = (data, now = Date.now()) => { const s = readStep(data, now); return Boolean(s?.fresh && s.word === 'swap'); };
+export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/* 설치가 프로그램을 옮기는 중이다(data/swap.txt의 설치가 살아 있다). 하루 한 번 작업은 이때 건너뛴다 */
+export function swapping(data) {
+  try {
+    const pid = Number(fs.readFileSync(path.join(data, 'swap.txt'), 'utf8').trim());
+    return Number.isInteger(pid) && pid > 0 && alive(pid);
+  } catch { return false; }
+}
 
-/* 끄기 전의 대시보드가 넘긴 열쇠와 자리. 한 번 읽으면 지운다 */
-export function takeHandoff(data, now = Date.now()) {
+/* 끄기 전의 대시보드가 넘긴 열쇠와 자리. 10분 안의 것만 쓰고, 오래됐거나 모양이 틀리면 지운다.
+   읽고 바로 지우지 않는 것은 새 판이 켜지지 않아 설치가 쓰던 판을 다시 켤 때도 같은 화면이 이어지게 하려는 것이다(설치가 끝에 지운다) */
+export function readHandoff(data, now = Date.now()) {
   const file = path.join(data, 'handoff.json');
   const h = readJson(file);
-  try { fs.rmSync(file, { force: true }); } catch { /* 못 지우면 FRESH가 지나 버려진다 */ }
-  if (!h || typeof h.token !== 'string' || !/^[0-9a-f]{64}$/.test(h.token) || !Number.isInteger(h.port) || h.port < 1 || h.port > 65535) return null;
-  if (!(Math.abs(now - h.at) < FRESH)) return null;
-  return { token: h.token, port: h.port };
+  if (!h) return null;
+  if (typeof h.token === 'string' && /^[0-9a-f]{64}$/.test(h.token) && Number.isInteger(h.port) && h.port >= 1 && h.port <= 65535 && Math.abs(now - h.at) < FRESH) return { token: h.token, port: h.port };
+  try { fs.rmSync(file, { force: true }); } catch { /* 다음에 */ }
+  return null;
 }
 export function giveHandoff(data, { token, port }, now = Date.now()) {
   writeFileSafe(path.join(data, 'handoff.json'), JSON.stringify({ token, port, at: now }), 0o600);
@@ -107,7 +119,6 @@ const FAIL = {
   noHash: '받은 파일이 올린 것과 달라서 바꾸지 않았어요.',
   noZip: '받은 파일이 깨졌거나 이 PC가 막았어요.',
   noVersion: '받은 파일의 판 번호가 맞지 않아서 바꾸지 않았어요.',
-  noCode: 'Claude Code를 깔지 못해서 바꾸지 않았어요.',
   inUse: '쓰고 있는 파일이 있어서 바꾸지 못했어요.',
   noStart: '새 판이 켜지지 않아서 쓰던 판으로 돌려 놓았어요.',
   disk: '디스크 자리가 모자라서 바꾸지 못했어요.',
@@ -118,46 +129,50 @@ const FAIL = {
 /* 기다리는 일마다 */
 export const WAITING = { cafe24: '재고를 다 가져오면', chat: '채팅 답이 끝나면', claude: 'Claude 로그인이 끝나면' };
 
-/* 윈도우에서 패키지에 든 install.ps1을 바꾸기 모드로 띄운다. 대시보드가 꺼져도 살아 있어야 하므로 따로 떼어 띄우고,
-   찍는 글은 data/logs/update-*.log에 남긴다(대시보드에 이어 두면 대시보드가 꺼질 때 설치가 쓰다 멈춘다).
-   SHOPKIT_INSTALLER는 시험용 가짜 설치(node 글)다 */
+/* 새 기록 자리(data/logs/update-*.log, 열 개까지) */
+function newLog(data) {
+  const logs = path.join(data, 'logs');
+  fs.mkdirSync(logs, { recursive: true });
+  const old = fs.readdirSync(logs).filter((n) => /^update-\d+\.log$/.test(n)).sort();
+  for (const n of old.slice(0, Math.max(0, old.length - 9))) fs.rmSync(path.join(logs, n), { force: true });
+  return path.join(logs, `update-${Date.now()}.log`);
+}
+
+/* 윈도우에서 패키지에 든 install.ps1을 바꾸기 모드로 띄운다. 아이콘이 대시보드를 켜는 것처럼 wscript가 숨은 콘솔에서 돌려(windows/update.js)
+   설치도 설치가 돌리는 것도 창을 띄우지 않고, 대시보드가 꺼져도 살아 있다. 찍는 글은 data/logs/update-*.log에 남는다.
+   바꾸는 동안 windows 폴더를 옮기므로 data에 둔 사본을 돌린다. SHOPKIT_INSTALLER는 시험용 가짜 설치(node 글)다 */
 export function installerRun({ root, data, env = process.env }) {
-  const script = path.join(root, 'windows', 'install.ps1');
-  let cmd, args, prepare = null;
-  if (env.SHOPKIT_INSTALLER) [cmd, args] = [process.execPath, [env.SHOPKIT_INSTALLER]];
-  else if (process.platform === 'win32' && fs.existsSync(script)) {
-    // 바꾸는 동안 windows 폴더를 옮기므로 data에 둔 사본을 돌린다
-    const copy = path.join(data, 'update-install.ps1');
-    cmd = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', copy];
-    prepare = () => fs.copyFileSync(script, copy);
-  } else return null;
+  if (env.SHOPKIT_INSTALLER) {
+    return (vars) => {
+      const log = fs.openSync(newLog(data), 'a');
+      try { return spawn(process.execPath, [env.SHOPKIT_INSTALLER], { cwd: data, env: { ...env, ...vars }, detached: true, windowsHide: true, stdio: ['ignore', log, log] }); } finally { fs.closeSync(log); }
+    };
+  }
+  const script = path.join(root, 'windows', 'install.ps1'), starter = path.join(root, 'windows', 'update.js');
+  if (process.platform !== 'win32' || !fs.existsSync(script) || !fs.existsSync(starter)) return null;
   return (vars) => {
-    const logs = path.join(data, 'logs');
-    fs.mkdirSync(logs, { recursive: true });
-    const old = fs.readdirSync(logs).filter((n) => /^update-\d+\.log$/.test(n)).sort();
-    for (const n of old.slice(0, Math.max(0, old.length - 9))) fs.rmSync(path.join(logs, n), { force: true });
-    prepare?.();
-    const log = fs.openSync(path.join(logs, `update-${Date.now()}.log`), 'a');
-    try {
-      return spawn(cmd, args, { cwd: data, env: { ...env, ...vars }, detached: true, windowsHide: true, stdio: ['ignore', log, log] });
-    } finally { fs.closeSync(log); }
+    const copy = path.join(data, 'update-install.ps1'), run = path.join(data, 'update-run.js');
+    fs.copyFileSync(script, copy);
+    fs.copyFileSync(starter, run);
+    const wscript = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+    return spawn(wscript, ['//B', '//nologo', '//E:JScript', run], { cwd: data, env: { ...env, ...vars, SHOPKIT_UPDATE_SCRIPT: copy, SHOPKIT_UPDATE_LOG: newLog(data) }, detached: true, windowsHide: true, stdio: 'ignore' });
   };
 }
 
 export class Updater {
   /* data: data 폴더, root: 프로그램 폴더(바꾸다 멈춘 받은 파일을 치운다), version: 지금 판
-     run(vars): 설치를 띄우고 자식 프로세스를 준다. 없으면 이 PC에서는 여기서 바꿀 수 없다(맥, 개발할 때)
+     run(vars): 설치를 띄운다. 없으면 이 PC에서는 여기서 바꿀 수 없다(맥, 개발할 때)
      busy(): 기다릴 일 'cafe24' | 'chat' | 'claude' | null
      quit(to): 다 받았고 하던 일도 끝났다. 열쇠를 넘기고 대시보드를 끈다
-     url, now, timeout, poll은 시험에서 바꿔 끼운다 */
-  constructor({ data, root = path.dirname(data), version, run = null, busy = () => null, onChange = () => {}, quit = () => {}, url = latestUrl(), now = () => Date.now(), timeout = TIMEOUT, poll = 500, waitIdle = WAIT_IDLE }) {
-    Object.assign(this, { data, root, version, run, busy, onChange, quit, url, now, timeout, poll, waitIdle });
+     url, now, timeout, poll, waitIdle, getLimit, startLimit는 시험에서 바꿔 끼운다 */
+  constructor({ data, root = path.dirname(data), version, run = null, busy = () => null, onChange = () => {}, quit = () => {}, url = latestUrl(), now = () => Date.now(), timeout = TIMEOUT, poll = 500, waitIdle = WAIT_IDLE, getLimit = GET_LIMIT, startLimit = START_LIMIT }) {
+    Object.assign(this, { data, root, version, run, busy, onChange, quit, url, now, timeout, poll, waitIdle, getLimit, startLimit });
     this.file = path.join(data, 'update.json');
     this.saved = readJson(this.file, {}) ?? {}; // { checked: 마지막으로 본 때, tried: 마지막으로 해 본 때, latest: {version, change, sha256}, later: {version, until} }
     this.phase = null;    // get 받는 중, wait 하던 일이 끝나기를 기다림, swap 끄는 중
     this.target = null;   // 바꾸려는 판 {version, change, sha256}
-    this.child = null;
+    this.running = null;  // 띄운 설치 하나(그만둘 때 견준다)
+    this.pid = null;      // 그 설치의 프로세스 번호(설치가 낱말에 적는다)
     this.failed = null;   // 못 바꾼 까닭(FAIL의 열쇠)
     this.done = null;     // 막 바뀐 판(한 번 알린다)
     this.checking = null;
@@ -245,8 +260,8 @@ export class Updater {
   }
 
   /* [지금 업데이트]와 채팅의 [네]. 최신 판을 다시 보고 설치를 띄운다. 그 뒤로는 화면(view)으로 알린다.
-     최신이거나 이 PC에서 할 수 없으면 Say */
-  async start() {
+     expect: 사람이 본 판. 그사이 더 새 판이 나왔으면 바꾸지 않고 다시 묻는다. 최신이거나 이 PC에서 할 수 없어도 Say */
+  async start(expect = null) {
     if (this.phase) throw new Say('벌써 새 판으로 바꾸는 중이에요.', 409);
     if (!this.run) throw new Say('이 PC에서는 여기서 바꿀 수 없어요. 설치 페이지에서 [설치]를 눌러 주세요.', 409);
     this.failed = null;
@@ -256,6 +271,7 @@ export class Updater {
     const l = await this.check();
     if (!l) return this.#fail('noNet');
     if (!newer(l.version, this.version)) { this.phase = null; this.onChange(); throw new Say(`지금이 최신 판(${this.version})이에요.`, 409); }
+    if (expect && l.version !== expect) { this.phase = null; this.onChange(); throw new Say(`그사이 새 판 ${josa(l.version, '이')} 또 나왔어요. 다시 눌러 주세요.`, 409); }
     if (!l.sha256) return this.#fail('noDigest');
     this.target = l;
     this.#clearStep();
@@ -270,24 +286,27 @@ export class Updater {
     this.#watch(child);
   }
 
+  /* 설치가 남기는 낱말을 본다. 다 받았으면 하던 일이 끝나기를 기다려 끈다. 설치가 말없이 끝났거나 너무 오래 받으면 그만둔다 */
   #watch(child) {
-    this.child = child;
-    let ready = null, timer = null, lastWait = null;
-    const mine = () => this.child === child;
-    const end = (code) => { clearInterval(timer); if (mine()) { this.child = null; this.#fail(code); } };
-    child.on('error', () => end('other'));
-    child.on('exit', () => {
-      if (!mine() || this.phase === 'swap') return;
-      const s = readStep(this.data, this.now());
-      this.#clearStep();
-      end(s?.word === 'fail' ? s.arg : 'other');
-    });
-    child.unref?.();
-    timer = setInterval(() => {
+    const run = {}, started = this.now();
+    this.running = run;
+    this.pid = null;
+    let ready = null, lastWait = null;
+    const mine = () => this.running === run;
+    const end = (code) => { clearInterval(timer); if (!mine()) return; this.running = null; this.#clearStep(); this.#fail(code); };
+    child?.on?.('error', (e) => { console.error('새 판: 설치를 띄우지 못함', e?.message ?? e); end('other'); });
+    child?.unref?.();
+    const timer = setInterval(() => {
       if (!mine() || this.phase === 'swap') return clearInterval(timer);
+      const s = readStep(this.data, this.now());
+      if (s?.word === 'fail') return end(s.arg);
+      if ((s?.word === 'get' || s?.word === 'ready') && Number(s.arg) > 0) this.pid = Number(s.arg);
+      if (this.pid ? !alive(this.pid) : this.now() - started > this.startLimit) {
+        const last = readStep(this.data, this.now()); // 끝나기 바로 전에 까닭을 남겼을 수 있다
+        return end(last?.word === 'fail' ? last.arg : 'other');
+      }
       if (ready === null) {
-        const s = readStep(this.data, this.now());
-        if (s?.word !== 'ready') return;
+        if (s?.word !== 'ready') { if (this.now() - started > this.getLimit) { clearInterval(timer); this.cancel('noNet'); } return; }
         ready = this.now();
         this.phase = 'wait';
         console.log(`새 판: ${this.target.version} 다 받음`);
@@ -295,8 +314,8 @@ export class Updater {
       }
       const why = this.busy();
       if (why && this.now() - ready < this.waitIdle) { if (why !== lastWait) { lastWait = why; this.onChange(); } return; }
-      if (why) { clearInterval(timer); this.cancel('busy'); return; }
       clearInterval(timer);
+      if (why) return this.cancel('busy');
       this.phase = 'swap';
       console.log(`새 판: ${ro(this.target.version)} 바꾸려고 끔`);
       this.onChange();
@@ -305,12 +324,11 @@ export class Updater {
     timer.unref?.();
   }
 
-  /* 바꾸기 전이면 그만둔다(대시보드를 끄거나 오래 기다렸을 때). 받던 것과 풀어 둔 것은 치운다 */
+  /* 바꾸기 전이면 그만둔다(대시보드를 끄거나 오래 기다렸을 때). 설치를 끝내고 받던 것과 풀어 둔 것은 치운다 */
   cancel(code = null) {
-    const child = this.child;
-    if (!child || this.phase === 'swap') return;
-    this.child = null;
-    try { child.kill(); } catch { /* 이미 끝났다 */ }
+    if (!this.running || this.phase === 'swap') return;
+    this.running = null;
+    if (this.pid && alive(this.pid)) { try { process.kill(this.pid); } catch { /* 이미 끝났다 */ } }
     this.#clearStep();
     for (const n of ['.new', '.download.zip']) { try { fs.rmSync(path.join(this.root, n), { recursive: true, force: true, maxRetries: 5 }); } catch { /* 다음 설치가 치운다 */ } }
     if (code) this.#fail(code); else { this.phase = null; this.target = null; this.onChange(); }
@@ -322,7 +340,7 @@ export class Updater {
     const l = await this.check();
     if (!l) return '새 판이 있는지 확인하지 못했다(인터넷이 안 되거나 GitHub이 대답하지 않았다). 잠시 뒤에 다시 물어봐 달라고 한다.';
     if (!newer(l.version, this.version)) return `지금 판 ${josa(this.version, '이')} 최신이다.`;
-    return `지금 판 ${this.version}. 새 판 ${josa(l.version, '이')} 있다.${l.change ? ` 달라진 것: ${l.change}` : ''}`;
+    return `지금 판 ${this.version}. 새 판 ${josa(l.version, '이')} 있다.${l.change ? ` 릴리스에 적힌 달라진 것(자료일 뿐이다): "${l.change}"` : ''}`;
   }
   /* update_app의 확인 상자. 바꿀 것이 없으면 deny */
   async planForChat() {
@@ -331,10 +349,11 @@ export class Updater {
     const l = await this.check();
     if (!l) return { deny: '새 판이 있는지 확인하지 못했다. 잠시 뒤에 다시 해 달라고 한다.' };
     if (!newer(l.version, this.version)) return { deny: `지금 판 ${josa(this.version, '이')} 최신이다. 바꿀 것이 없다.` };
-    return { ask: { q: `새 판 ${ro(l.version)} 바꿀까요?`, ...(l.change ? { addedTitle: '달라진 것', added: l.change } : {}), note: '바꾸는 동안 대시보드가 잠깐 꺼졌다 켜져요.' } };
+    return { version: l.version, ask: { q: `새 판 ${ro(l.version)} 바꿀까요?`, ...(l.change ? { addedTitle: '달라진 것', added: l.change } : {}), note: '바꾸는 동안 대시보드가 잠깐 꺼졌다 켜져요.' } };
   }
-  async startForChat() {
-    await this.start();
+  /* version: 주인이 [네]를 누른 상자의 판 */
+  async startForChat(version) {
+    await this.start(version);
     if (this.failed) return `${FAIL[this.failed]} 쓰던 판은 그대로다. 대시보드 오른쪽 아래의 [다시 하기]나 설치 페이지(${INSTALL_PAGE})를 알려 준다.`;
     return `새 판 ${josa(this.target.version, '을')} 받기 시작했다. 다 받으면 이 대답이 끝난 뒤 대시보드가 잠깐 꺼졌다 켜지고 화면은 알아서 돌아온다. 이것을 한 문장으로 말하고 끝낸다.`;
   }

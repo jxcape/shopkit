@@ -6,7 +6,7 @@ import { format } from 'node:util';
 import path from 'node:path';
 import { APP_DIR, VERSION, paths, readJson, scrubEnv, writeFileSafe } from './lib/env.mjs';
 import { Say, createServer, stream } from './lib/http.mjs';
-import { Updater, giveHandoff, installerRun, swapping, takeHandoff } from './lib/update.mjs';
+import { Updater, giveHandoff, installerRun, readHandoff, swapping } from './lib/update.mjs';
 
 scrubEnv();
 const P = paths();
@@ -94,7 +94,7 @@ async function main() {
   fs.mkdirSync(P.data, { recursive: true });
   keepLog();
   // 새 판으로 바꾸려고 막 꺼진 대시보드가 넘긴 열쇠와 자리. 열려 있던 화면이 그대로 이어진다
-  const handoff = takeHandoff(P.data);
+  const handoff = readHandoff(P.data);
   ensureShop(P.shop);
   const shop = fs.realpathSync.native(P.shop);
 
@@ -168,7 +168,7 @@ async function main() {
     book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
     firstNote: () => noteForPrompt(readNote(P.data)),
     work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), listGoods: () => office.goodsForChat(), planGoods: (a) => office.planGoods(a), saveGoods: (a) => office.saveGoods(a), sheets: sheetWork,
-      update: { check: () => updater.forChat(), plan: () => updater.planForChat(), start: () => updater.startForChat() } },
+      update: { check: () => updater.forChat(), plan: () => updater.planForChat(), start: (version) => updater.startForChat(version) } },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });
@@ -242,7 +242,7 @@ async function main() {
     },
     'POST /api/quit': () => { setTimeout(quit, 50); return { ok: true }; },
 
-    'POST /api/claude/login': () => { claude.login(); return status(); },
+    'POST /api/claude/login': () => { updater.hold(); claude.login(); return status(); },
     'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
@@ -257,7 +257,7 @@ async function main() {
     'POST /api/chrome/check': async () => { await chrome.check(); return status(); },
     'POST /api/chrome/store': () => chrome.openStore(),
     'POST /api/chrome/signin': () => chrome.openSignIn(),
-    'POST /api/chrome/use': ({ body }) => { chrome.choose(body.on === true); return status(); },
+    'POST /api/chrome/use': ({ body }) => { updater.hold(); chrome.choose(body.on === true); return status(); },
     'POST /api/cafe24/done': () => { cafe24.loginDone(); },
     'POST /api/cafe24/mall': ({ body }) => { cafe24.answerMall(body.yes); },
 
@@ -273,7 +273,7 @@ async function main() {
 
     // 새 판: 지금 보기(시험과 채팅), 바꾸기, 이 판은 나중에, 끝났다는 말이나 실패를 봄
     'POST /api/update/check': async () => { await updater.check(); return status(); },
-    'POST /api/update/start': async () => { await updater.start(); return status(); },
+    'POST /api/update/start': async ({ body }) => { await updater.start(typeof body.version === 'string' ? body.version : null); return status(); },
     'POST /api/update/later': () => { updater.later(); return status(); },
     'POST /api/update/seen': () => { updater.seen(); return status(); },
 
@@ -298,7 +298,7 @@ async function main() {
     'POST /api/chat/answer': ({ body }) => { chat.answer(String(body.id), body.yes === true); },
   };
 
-  const token = handoff?.token ?? crypto.randomBytes(32).toString('hex');
+  let token = handoff?.token ?? crypto.randomBytes(32).toString('hex');
   const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes });
   // 아이콘을 두 번 눌러 거의 같이 켜졌으면 먼저 켜진 쪽을 연다
   port = await app.listen(handoff?.port ?? PORT, async () => {
@@ -310,6 +310,9 @@ async function main() {
     return false;
   });
   if (port === null) process.exit(0);
+  // 넘겨받은 자리를 다른 프로그램이 먼저 잡았으면 그 열쇠는 쓰지 않는다(열려 있던 화면은 옛 자리를 보고 있어 어차피 이어지지 않는다)
+  const resumed = Boolean(handoff) && port === handoff.port;
+  if (handoff && !resumed) { token = crypto.randomBytes(32).toString('hex'); app.rekey(token); }
   const me = { port, token, pid: process.pid, version: VERSION };
   writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
@@ -318,7 +321,7 @@ async function main() {
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
   if (daily) { console.log(`하루 한 번: ${auto.daily()}`); dailyOnly = true; }
   // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다. 새 판으로 바뀌어 켜졌으면 열려 있던 화면이 스스로 다시 이어진다
-  if (wantOpen) { if (!handoff) openPage(me); icon.start(); }
+  if (wantOpen) { if (!resumed) openPage(me); icon.start(); }
   setInterval(() => { if (live.size) updater.tick(); }, 10 * 60 * 1000).unref();
 }
 

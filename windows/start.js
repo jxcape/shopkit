@@ -23,27 +23,41 @@ old.sort();
 while (old.length > 9) {
   try { files.DeleteFile(old.shift()); } catch (e) {}
 }
-// While the dashboard updates itself (install.ps1 run by app/lib/update.mjs writes "swap"), its parts are moved for a few seconds.
-function swapping() {
-  var step = home + "\\data\\update-step.txt";
+// While an installer moves the parts (install.ps1, also when the dashboard updates itself), data\swap.txt holds its process id.
+// Wait for it. One left by an installer that is gone (the PC went off half way) means some parts are new and some old:
+// put back all that it moved to .old, so the version that was there opens, and let the dashboard say the update did not happen.
+var mark = home + "\\data\\swap.txt";
+function mover() {
   try {
-    if (!files.FileExists(step)) return false;
-    var age = new Date().getTime() - new Date(files.GetFile(step).DateLastModified).getTime();
-    if (age > 600000 || age < -600000) return false;
-    var text = files.OpenTextFile(step, 1);
-    var word = text.AtEndOfStream ? "" : text.ReadAll();
+    if (!files.FileExists(mark)) return null;
+    var text = files.OpenTextFile(mark, 1);
+    var id = text.AtEndOfStream ? "" : text.ReadAll();
     text.Close();
-    return /^swap/.test(word);
-  } catch (e) { return false; }
+    id = id.replace(/\s+/g, "");
+    if (!/^\d+$/.test(id)) return false;
+    var found = GetObject("winmgmts:").ExecQuery("SELECT Name FROM Win32_Process WHERE ProcessId = " + id);
+    for (var all = new Enumerator(found); !all.atEnd(); all.moveNext()) {
+      if (/^(powershell|pwsh)\.exe$/i.test(all.item().Name)) return true;
+    }
+    return false;
+  } catch (e) { return null; }
 }
-for (var wait = 0; wait < 120 && swapping(); wait++) WScript.Sleep(1000);
-// A run that stopped half way (the PC went off while it moved the parts) left some in .old: put them back, so this version opens.
-if (!swapping()) {
+for (var wait = 0; wait < 120 && mover() === true; wait++) WScript.Sleep(1000);
+if (mover() === false) {
   var parts = ["node", "app", "windows"];
-  for (var p = 0; p < parts.length; p++) {
-    var part = home + "\\" + parts[p], kept = home + "\\.old\\" + parts[p];
-    if (!files.FolderExists(part) && files.FolderExists(kept)) { try { files.MoveFolder(kept, part); } catch (e) {} }
-  }
+  try {
+    for (var p = 0; p < parts.length; p++) {
+      var part = home + "\\" + parts[p], kept = home + "\\.old\\" + parts[p];
+      if (files.FolderExists(kept)) {
+        if (files.FolderExists(part)) files.DeleteFolder(part, true);
+        files.MoveFolder(kept, part);
+      }
+    }
+    files.DeleteFile(mark, true);
+    var step = files.CreateTextFile(home + "\\data\\update-step.txt", true);
+    step.Write("fail other");
+    step.Close();
+  } catch (e) {}
 }
 
 var started = new Date().getTime();

@@ -61,10 +61,11 @@ const CLOSED_PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 
 export function createServer({ token, webDir, version, routes }) {
   let port = 0;
+  let key = token; // 새 판에서 넘겨받은 열쇠를 다른 자리에서 쓰게 되면 새것으로 바꾼다(rekey)
   const server = http.createServer(async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
     try {
-      const no = refuse(req, { port, token });
+      const no = refuse(req, { port, token: key });
       const url = new URL(req.url, `http://127.0.0.1:${port}`);
       const isApi = url.pathname.startsWith('/api/');
       if (no) {
@@ -73,7 +74,7 @@ export function createServer({ token, webDir, version, routes }) {
       }
       if (url.pathname === '/api/health') return json(res, 200, { ok: true, version });
       if (url.pathname === '/' && url.searchParams.has('token')) {
-        res.setHeader('Set-Cookie', `shopkit_${port}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+        res.setHeader('Set-Cookie', `shopkit_${port}=${key}; Path=/; HttpOnly; SameSite=Strict`);
         res.writeHead(303, { Location: '/' });
         return res.end();
       }
@@ -97,6 +98,7 @@ export function createServer({ token, webDir, version, routes }) {
   server.requestTimeout = 0; // 대답을 흘려보내는 연결이 끊기지 않게
   return {
     server,
+    rekey(t) { key = t; },
     /* 늘 같은 자리를 먼저 쓴다. 누가 쓰고 있으면 whenTaken()을 부르고(참이면 켜지 않는다), 그 밖에는 빈 자리 아무 데나 */
     async listen(preferred, whenTaken = async () => false) {
       const tryPort = (p) => new Promise((ok, fail) => {

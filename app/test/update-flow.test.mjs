@@ -341,11 +341,11 @@ test('옛 판이나 같은 판은 알리지도 바꾸지도 않는다', async (t
   assert.ok(!rel.hits.includes('/zip'));
 });
 
-test('바꾸는 중(옛 판은 꺼졌고 새 판은 아직)에는 하루 한 번 작업이 서버를 켜지 않는다', async (t) => {
+test('설치가 프로그램을 옮기는 동안에는 하루 한 번 작업이 서버를 켜지 않는다', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-flow-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'home/data/update-step.txt'), 'swap');
+  fs.writeFileSync(path.join(dir, 'home/data/swap.txt'), String(process.pid)); // 이 시험이 그 설치인 셈이다
   const env = { ...process.env, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: path.join(dir, '매장'), SHOPKIT_NO_BROWSER: '1' };
   const p = spawn(process.execPath, [path.join(APP, 'server.mjs'), '--daily'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';

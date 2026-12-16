@@ -314,10 +314,11 @@ export class Chat {
         wrap(() => u.check()), { annotations: { readOnlyHint: true } }),
       tool('update_app', '대시보드를 최신 판으로 바꾼다. 화면이 주인에게 확인을 받는다. 다 받으면 이 대답이 끝난 뒤 대시보드가 잠깐 꺼졌다 켜진다. 가게 자료와 대화는 그대로다.', {},
         wrap(() => {
-          const at = approved.indexOf('update');
+          // 주인이 [네]를 누른 상자의 판으로만 바꾼다
+          const at = approved.findIndex((k) => k.startsWith('update '));
           if (at < 0) throw new Say('주인이 확인하지 않았다.');
-          approved.splice(at, 1);
-          return u.start();
+          const [key] = approved.splice(at, 1);
+          return u.start(key.slice('update '.length));
         })),
     ];
   }
@@ -436,7 +437,7 @@ export class Chat {
         const plan = await this.work.update.plan();
         if (plan.deny) return { behavior: 'deny', message: plan.deny };
         if (!(await turn.ask(plan.ask, signal))) return { behavior: 'deny', message: '주인이 [아니요]를 눌렀다. 바꾸지 않았다.' };
-        approved.push('update');
+        approved.push(`update ${plan.version}`);
         return { behavior: 'allow', updatedInput: input };
       }
       if (SHEET_WRITES.has(name)) {

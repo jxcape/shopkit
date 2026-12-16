@@ -44,7 +44,7 @@ $shopkit = {
     # SHOPKIT_UPDATE_PID the dashboard, which ends itself once its work is done. Then the package must match the digest and be newer,
     # and whatever happens the dashboard is started again (the new version, or the one it had). Nothing else changes.
     $update, $sha256, $dashboardId = $env:SHOPKIT_UPDATE, $env:SHOPKIT_SHA256, $env:SHOPKIT_UPDATE_PID
-    'SHOPKIT_UPDATE', 'SHOPKIT_SHA256', 'SHOPKIT_UPDATE_PID' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+    'SHOPKIT_UPDATE', 'SHOPKIT_SHA256', 'SHOPKIT_UPDATE_PID', 'SHOPKIT_UPDATE_SCRIPT' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
     # SHOPKIT_HOME and SHOPKIT_ZIP (a file or an address) are for tests. An update takes the release it was asked for, from this repository only.
     $base = if ($env:SHOPKIT_HOME) { $env:SHOPKIT_HOME } else { "$env:USERPROFILE\shopkit" }
     $from = if ($env:SHOPKIT_ZIP) { $env:SHOPKIT_ZIP }
@@ -59,6 +59,23 @@ $shopkit = {
         for ($i = 0; $i -lt 10; $i++) {
             try { [IO.File]::WriteAllText("$data\update-step.txt", $word); return } catch { Start-Sleep -Milliseconds 200 }
         }
+    }
+
+    # While the parts are moved, data\swap.txt holds this run's process id: the icon (start.js) waits, the once-a-day run skips.
+    # One left behind by a run that is gone (the PC went off) means some parts are new and some old: put all of .old back.
+    $swapMark = "$data\swap.txt"
+    function Restore-Old {
+        if (-not (Test-Path -LiteralPath $swapMark)) { return }
+        $id = "$(Get-Content -LiteralPath $swapMark -ErrorAction SilentlyContinue)".Trim()
+        $runner = if ($id -match '^\d+$') { Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -in 'powershell', 'pwsh' } }
+        if ($runner) { throw 'Another installer is moving the parts.' }
+        foreach ($part in $parts) {
+            if (Test-Path -LiteralPath "$old\$part") {
+                Clear-Path "$base\$part"
+                Move-Part "$old\$part" "$base\$part"
+            }
+        }
+        Clear-Path $swapMark
     }
 
     # As the icon does (windows\start.js): no console window, and what it prints kept in data\logs.
@@ -126,10 +143,7 @@ $shopkit = {
         if ((Test-Path -LiteralPath $base) -and -not (Test-Path -LiteralPath $data) -and (Get-ChildItem -LiteralPath $base -Force)) { throw 'Not a shopkit folder.' }
         $why = $say.inUse
         [void](New-Item -ItemType Directory -Force -Path "$data\logs")
-        # A run that stopped half way (the PC went off while it moved the parts) left some in .old: put them back first.
-        foreach ($part in $parts) {
-            if (-not (Test-Path -LiteralPath "$base\$part") -and (Test-Path -LiteralPath "$old\$part")) { Move-Part "$old\$part" "$base\$part" }
-        }
+        Restore-Old
         Clear-Path $new, $old, $zip
         $dashboard = $null
         if ($update) {
@@ -138,8 +152,11 @@ $shopkit = {
             $why = $say.noHash
             if ($sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'No SHA-256 to check the package against.' }
             # Held from now: an id alone could be given to another program once the dashboard has ended.
-            if ($dashboardId) { $dashboard = Get-Process -Id $dashboardId -ErrorAction SilentlyContinue }
-            Step 'get'
+            if ($dashboardId) {
+                $dashboard = Get-Process -Id $dashboardId -ErrorAction SilentlyContinue
+                if ($dashboard) { try { [void]$dashboard.Handle } catch { } }
+            }
+            Step "get $PID"
         }
 
         Write-Host $say.get
@@ -175,8 +192,9 @@ $shopkit = {
             if ($got -ne $update -or [version]$got -le [version]$have) { throw "The package is $got, asked for $update over $have." }
         }
 
+        # An update installs nothing else: the dashboard asks for Claude Code itself when it is missing.
         $why = $say.noCode
-        if (-not (Test-Claude)) {
+        if (-not $update -and -not (Test-Claude)) {
             Write-Host $say.claude
             Install-Claude
             if (-not (Test-Claude)) { throw "Claude Code is missing. See $data\logs\claude-install.log" }
@@ -186,7 +204,7 @@ $shopkit = {
         if ($update) {
             # Everything is here and checked. The dashboard sees this, finishes what it is doing (a stock fetch, a chat answer, a sign-in)
             # and ends itself. It gives up after 30 minutes and ends this run; this waits a little longer.
-            Step 'ready'
+            Step "ready $PID"
             $why = $say.busy
             if ($dashboard -and -not $dashboard.WaitForExit(40 * 60 * 1000)) { throw 'The dashboard did not end.' }
             $stopped = $true
@@ -194,6 +212,7 @@ $shopkit = {
         }
         $why = $say.inUse
         $had = Test-Path -LiteralPath "$base\app\server.mjs"
+        [IO.File]::WriteAllText($swapMark, "$PID")
         $swapped = @()
         Stop-App
         [void](New-Item -ItemType Directory -Path $old)
@@ -202,6 +221,7 @@ $shopkit = {
             $swapped += $part
             Move-Part "$new\$part" "$base\$part"
         }
+        Clear-Path $swapMark
 
         if ($update) {
             # The dashboard looks after its own icons. Started as the icon starts it; the page that was open finds it again.
@@ -209,7 +229,9 @@ $shopkit = {
             $why = $say.noStart
             $end = "$($say.updated)$update"
             Start-Dashboard
-            if (-not (Test-App 60 $update)) { throw "The new version did not answer. See $data\logs" }
+            # A first start of a new node.exe can wait for the virus scanner.
+            if (-not (Test-App 120 $update)) { throw "The new version did not answer. See $data\logs" }
+            Clear-Path "$data\handoff.json"
         } else {
             $why = $say.noIcon
             $made = & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\icon.js" desktop | ConvertFrom-Json
@@ -257,17 +279,22 @@ $shopkit = {
         }
         try {
             if ($null -ne $swapped) {
+                [IO.File]::WriteAllText($swapMark, "$PID")
                 Stop-App
                 Clear-Path @($swapped | ForEach-Object { "$base\$_" })
                 foreach ($part in $parts) { Move-Part "$old\$part" "$base\$part" }
+                Clear-Path $swapMark
                 if ($icon) { if ($had) { Start-Process explorer.exe "`"$icon`"" } else { Clear-Path $icon } }
             }
             Clear-Path $new, $old, $zip
         } catch { }
         if ($update) {
             Step "fail $(if ($reason) { $reason } else { 'other' })"
-            # The owner pressed a button in the dashboard and is looking at it: bring back the version they had.
-            if ($stopped -and (Test-Path -LiteralPath "$base\app\server.mjs")) { try { Start-Dashboard } catch { } }
+            # The owner pressed a button in the dashboard and is looking at it: bring back the version they had, with the same page.
+            if ($stopped -and (Test-Path -LiteralPath "$base\app\server.mjs") -and -not (Test-Path -LiteralPath $swapMark)) {
+                try { Start-Dashboard; [void](Test-App 60) } catch { }
+            }
+            Clear-Path "$data\handoff.json"
         }
         Write-Host "detail: $detail"
         Write-Host "$($say.failed)$why$(if (Test-Path -LiteralPath "$base\app\server.mjs") { $say.kept })"

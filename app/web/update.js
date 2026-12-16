@@ -12,9 +12,11 @@ const Update = (() => {
   /* 0.3.16으로, 0.3.15로(끝 숫자를 읽은 소리로) */
   const ro = (v) => `${v}${/[036]$/.test(String(v)) ? '으로' : '로'}`;
 
-  async function post(url) {
-    try { const r = await api('POST', url, {}); if (r && r.claude) setStatus(r); } catch (e) { toast(e.message, true); }
+  async function post(url, body) {
+    try { const r = await api('POST', url, body || {}); if (r && r.claude) setStatus(r); } catch (e) { toast(e.message, true); }
   }
+  // 본 판으로만 바꾼다(그사이 더 새 판이 나왔으면 서버가 다시 묻는다)
+  const start = (u) => post('/api/update/start', { version: u.latest });
   const btn = (text, fn, cls) => el('button', { type: 'button', class: 'btn' + (cls ? ' ' + cls : ''), onclick: fn }, text);
   const pageLink = (u) => el('a', { class: 'btn ghost', href: u.page, target: '_blank', rel: 'noopener noreferrer' }, '설치 페이지');
 
@@ -36,7 +38,7 @@ const Update = (() => {
       body = [el('p', { class: 'update-title' }, `${ro(u.to ?? u.latest ?? '')} 바꾸는 중`), steps(u.phase === 'get' ? 0 : 1, wait)];
     } else if (u && u.failed) {
       body = [el('p', { class: 'update-title' }, u.failed),
-        el('div', { class: 'update-btns' }, u.can && u.latest ? btn('다시 하기', () => post('/api/update/start')) : null, pageLink(u), btn('닫기', () => post('/api/update/seen'), 'ghost'))];
+        el('div', { class: 'update-btns' }, u.can && u.latest ? btn('다시 하기', () => start(u)) : null, pageLink(u), btn('닫기', () => post('/api/update/seen'), 'ghost'))];
     } else if (u && u.done) {
       body = [el('p', { class: 'update-title' }, `${ro(u.done)} 바뀌었어요`)];
       if (shownDone !== u.done) {
@@ -46,7 +48,7 @@ const Update = (() => {
       }
     } else if (u && u.offer) {
       body = [el('p', { class: 'update-title' }, `새 판이 나왔어요 (${u.latest})`), u.change ? el('p', { class: 'update-change' }, u.change) : null,
-        el('div', { class: 'update-btns' }, u.can ? btn('지금 업데이트', () => post('/api/update/start')) : pageLink(u), btn('나중에', () => post('/api/update/later'), 'ghost'))];
+        el('div', { class: 'update-btns' }, u.can ? btn('지금 업데이트', () => start(u)) : pageLink(u), btn('나중에', () => post('/api/update/later'), 'ghost'))];
     }
     // 처음 준비 팝업이 떠 있으면 숨긴다(그 팝업이 닫히면 다시 그린다)
     const on = Boolean(body) && !document.body.classList.contains('first-use-on');

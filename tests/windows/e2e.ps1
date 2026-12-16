@@ -113,6 +113,11 @@ function Get-Status {
     curl.exe -s -o $answer -H "Cookie: shopkit_$($state.port)=$($state.token)" "http://127.0.0.1:$($state.port)/api/status"
     Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
 }
+# What the installer printed in its last update run.
+function Show-UpdateLog {
+    Get-ChildItem "$base\data\logs" -Filter 'update-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1 |
+        Get-Content -Encoding UTF8 | Select-Object -Last 12 | ForEach-Object { Write-Output "        | $_" }
+}
 function Wait-Update([scriptblock]$done, [int]$seconds = 120) {
     for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 700) {
         try { $update = (Get-Status).update; if ($update -and (& $done $update)) { return $update } } catch { }
@@ -277,7 +282,8 @@ Check 'the shop folder is untouched' (Test-Shop) $shop
 
 Write-Output "`n[6b] updates itself when the owner presses [update], from a release that stands in for GitHub's"
 $now = Get-Version
-$next = $now -replace '\d+$', { [int]$_.Value + 1 }
+$v = $now.Split('.')
+$next = "$($v[0]).$($v[1]).$([int]$v[2] + 1)"
 $newer = New-Variant 'three' -Version $next
 $older = New-Variant 'old' -Version '0.0.1'
 # The stand-in runs on a copy of node.exe: the one in the program folder is moved while it updates.
@@ -321,6 +327,7 @@ foreach ($case in @(
     Check "$($case.What): offered" ($update.offer -and $update.latest -eq $next -and $update.can) ($update | ConvertTo-Json -Compress)
     [void](Send-Request '/api/update/start')
     $update = Wait-Update { param($u) $u.failed } 120
+    Show-UpdateLog
     Check "$($case.What): says so in one line" ("$($update.failed)".Contains($case.Says) -and "$($update.failed)".Contains('쓰던 판은 그대로')) "$($update.failed)"
     Check "$($case.What): the same dashboard keeps running" ((Get-Health).pid -eq $state.pid -and (Get-Node).Count -eq 1) "pid $((Get-Health).pid), node $((Get-Node).Id)"
     Check "$($case.What): nothing changed" ((Get-Marker) -eq 'two' -and (Get-Version) -eq $now) "$(Get-Marker) $(Get-Version)"
@@ -335,6 +342,7 @@ try {
     [void](Send-Request '/api/update/start')
     $update = Wait-Update { param($u) $u.failed } 180
 } finally { $lock.Dispose() }
+Show-UpdateLog
 $back = Get-Health
 Check 'a file in use: says so in one line' ("$($update.failed)".Contains('쓰고 있는 파일')) "$($update.failed)"
 Check 'a file in use: the version it had runs again' ($back -and $back.pid -ne $state.pid -and (Get-Version) -eq $now -and (Get-Marker) -eq 'two' -and (Get-Node).Count -eq 1) "pid $($back.pid), $(Get-Version) $(Get-Marker), node $((Get-Node).Id)"
@@ -344,12 +352,13 @@ Check 'a file in use: nothing left behind' (-not (Get-ChildItem $base -Force -Fi
 # The one that works, with the dashboard running and its files in use.
 [void](Send-Request '/api/update/seen')
 $before = Get-Health
+$since = Get-Date
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $said = Send-Request '/api/update/start'
 $updated = Wait-For { try { (Invoke-RestMethod "http://127.0.0.1:$($before.port)/api/health" -TimeoutSec 3).version -eq $next } catch { $false } } 180
 $after = Get-Health
 Write-Output ('        {0} -> {1} in {2:N0} s' -f $now, $next, $clock.Elapsed.TotalSeconds)
-Get-ChildItem "$base\data\logs" -Filter 'update-*.log' | Sort-Object Name | Select-Object -Last 1 | Get-Content -Encoding UTF8 | ForEach-Object { Write-Output "        | $_" }
+Show-UpdateLog
 Check 'the new version answers' ($updated -and (Get-Version) -eq $next -and (Get-Marker) -eq 'three') "$(Get-Version) $(Get-Marker) $($said | ConvertTo-Json -Compress)"
 Check 'on the same address with the same key, so the open page comes back' ($after.port -eq $before.port -and $after.token -eq $before.token -and $after.pid -ne $before.pid) "$($before.port)/$($after.port)"
 Check 'one dashboard, on the Node in the program folder' ((Get-Node).Count -eq 1 -and (Get-Node).Id -contains $after.pid) "node $((Get-Node).Id), pid $($after.pid)"
@@ -359,12 +368,28 @@ Check 'data is untouched' ((Test-Path "$base\data\keep.txt") -and (Test-Path "$b
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'still the one once-a-day task' ((Get-Daily).ok -and (Get-Daily).name -eq $dailyName) "$(Get-Daily | ConvertTo-Json -Compress)"
 Check 'no leftovers' (-not (Get-ChildItem $base -Force -Filter '.*') -and -not (Test-Path "$base\data\update-step.txt")) "$(Get-ChildItem $base -Force -Name)"
-Check 'no window shows' (-not @(Get-Process node, cmd, wscript, powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) ''
+$window = @(Get-Process node, cmd, wscript, powershell, cscript, conhost -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne 0 -and $(try { $_.StartTime -gt $since } catch { $false }) })
+Check 'no window shows' (-not $window) "$($window | ForEach-Object { "$($_.Name) $($_.Id)" })"
 
 Stop-Process -InputObject $release -Force
 Get-Content "$env:USERPROFILE\release.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "        release | $_" }
 Remove-Item Env:SHOPKIT_RELEASES, Env:SHOPKIT_ZIP
+
+Write-Output "`n[6c] a run that stopped half way (the PC went off while it moved the parts) is undone at the next start"
+Get-Node | Stop-Process -Force
+Remove-Item "$base\data\server.json" -ErrorAction SilentlyContinue
+# The app it had moved away, and the mark of an installer that is gone.
+New-Item -ItemType Directory "$base\.old" | Out-Null
+Copy-Item "$base\app" "$base\.old\app" -Recurse
+[IO.File]::WriteAllText("$base\.old\app\ci-marker.txt", 'before')
+$gone = Start-Process "$env:SystemRoot\System32\cmd.exe" '/c exit' -WindowStyle Hidden -PassThru
+$gone.WaitForExit()
+[IO.File]::WriteAllText("$base\data\swap.txt", "$($gone.Id)")
 Restart-App
+Check 'what it had moved is back' ((Get-Marker) -eq 'before' -and -not (Test-Path "$base\.old") -and -not (Test-Path "$base\data\swap.txt")) "$(Get-Marker) $(Get-ChildItem $base -Force -Name)"
+$update = (Get-Status).update
+Check 'the dashboard opens and says the new version is not in' ("$($update.failed)".Contains('바꾸지 못했어요')) ($update | ConvertTo-Json -Compress)
+[void](Send-Request '/api/update/seen')
 
 Write-Output "`n[7] Chrome and Edge open on their own folders and answer (and stay open for [9])"
 foreach ($kind in 'chrome', 'edge') {
