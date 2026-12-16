@@ -23,6 +23,29 @@ old.sort();
 while (old.length > 9) {
   try { files.DeleteFile(old.shift()); } catch (e) {}
 }
+// While the dashboard updates itself (install.ps1 run by app/lib/update.mjs writes "swap"), its parts are moved for a few seconds.
+function swapping() {
+  var step = home + "\\data\\update-step.txt";
+  try {
+    if (!files.FileExists(step)) return false;
+    var age = new Date().getTime() - new Date(files.GetFile(step).DateLastModified).getTime();
+    if (age > 600000 || age < -600000) return false;
+    var text = files.OpenTextFile(step, 1);
+    var word = text.AtEndOfStream ? "" : text.ReadAll();
+    text.Close();
+    return /^swap/.test(word);
+  } catch (e) { return false; }
+}
+for (var wait = 0; wait < 120 && swapping(); wait++) WScript.Sleep(1000);
+// A run that stopped half way (the PC went off while it moved the parts) left some in .old: put them back, so this version opens.
+if (!swapping()) {
+  var parts = ["node", "app", "windows"];
+  for (var p = 0; p < parts.length; p++) {
+    var part = home + "\\" + parts[p], kept = home + "\\.old\\" + parts[p];
+    if (!files.FolderExists(part) && files.FolderExists(kept)) { try { files.MoveFolder(kept, part); } catch (e) {} }
+  }
+}
+
 var started = new Date().getTime();
 var log = logs + "\\" + kind + "-" + started + ".log";
 

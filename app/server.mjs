@@ -6,6 +6,7 @@ import { format } from 'node:util';
 import path from 'node:path';
 import { APP_DIR, VERSION, paths, readJson, scrubEnv, writeFileSafe } from './lib/env.mjs';
 import { Say, createServer, stream } from './lib/http.mjs';
+import { Updater, giveHandoff, installerRun, swapping, takeHandoff } from './lib/update.mjs';
 
 scrubEnv();
 const P = paths();
@@ -72,6 +73,8 @@ async function main() {
   // --open 아이콘으로 켬, --daily 하루 한 번 작업이 켬(브라우저를 열지 않고 한 번 가져온 뒤 꺼진다), 둘 다 없으면 설치가 켜지는지만 봄
   let wantOpen = process.argv.includes('--open');
   const daily = process.argv.includes('--daily');
+  // 새 판으로 바꾸는 중(옛 판은 꺼졌고 새 판은 아직)이면 하루 한 번은 건너뛴다. 새 판이 켜지면 그쪽이 한다
+  if (daily && swapping(P.data)) { console.log('하루 한 번: 새 판으로 바꾸는 중이라 건너뜀'); return; }
   const old = await running();
   if (daily && old) { await askDaily(old); return; }
   if (old && old.version === VERSION) { if (wantOpen) openPage(old); return; }
@@ -90,6 +93,8 @@ async function main() {
   const { DailyTask } = await import('./lib/daily.mjs');
   fs.mkdirSync(P.data, { recursive: true });
   keepLog();
+  // 새 판으로 바꾸려고 막 꺼진 대시보드가 넘긴 열쇠와 자리. 열려 있던 화면이 그대로 이어진다
+  const handoff = takeHandoff(P.data);
   ensureShop(P.shop);
   const shop = fs.realpathSync.native(P.shop);
 
@@ -97,6 +102,7 @@ async function main() {
   const live = new Set();
   const tell = (event, data = {}) => { for (const res of live) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   let auto = null; // 저절로 가져오기(아래). 상태가 바뀔 때마다 다음 때를 다시 잡는다
+  let chat = null, port = null; // 채팅(아래), 이 서버의 자리
   const tellStatus = () => { const st = status(); if (auto) { auto.changed(); st.auto = auto.view; } tell('status', st); };
   const tellData = () => { sig = signature(shop); tell('data'); tellStatus(); };
 
@@ -127,12 +133,20 @@ async function main() {
   /* 채팅 도구가 쓰는 것. 새 시트를 카페24 재고로 만들 때의 표는 대시보드가 만든다 */
   const sheetWork = { findSheet: (a) => sheets.findSheet(a), readSheet: (a) => sheets.readSheet(a), plan: (k, a) => sheets.plan(k, a, { stock: () => office.stockTable() }), apply: (p) => sheets.apply(p) };
   const working = () => cafe24.job ?? chrome.job;
+  /* 새 판: 확인과 바꾸기(lib/update.mjs). 바꾸는 것은 설치(windows/install.ps1)가 하고, 다 받은 뒤 하던 일이 끝나면 여기를 끈다 */
+  let leaving = null; // 새 판으로 바꾸려고 끄는 중이면 그 판
+  const updater = new Updater({
+    data: P.data, root: P.root, version: VERSION, run: installerRun({ root: P.root, data: P.data }),
+    busy: () => (working() || auto?.run ? 'cafe24' : chat?.turn && !chat.turn.done ? 'chat' : claude.state === 'signing' ? 'claude' : null),
+    onChange: () => tellStatus(),
+    quit: (to) => { giveHandoff(P.data, { token, port }); leaving = to; quit(); },
+  });
   const onboard = new Onboard({ dir: P.data });
   /* 저절로 가져오기. 처음 준비를 끝냈고, 기본 길(보이지 않는 창)이고, 카페24 로그인이 살아 있고, 대시보드가 열려 있을 때만.
      열린 화면이 없으면(설치가 켜지는지만 볼 때, 탭을 닫은 뒤 꺼지기 전 10분) 하지 않는다 */
   auto = new AutoFetch({
     file: path.join(P.data, 'auto.json'),
-    why: () => (!onboard.done ? 'first' : chrome.use ? 'chrome' : cafe24.state !== 'in' ? 'out' : !live.size ? 'closed' : null),
+    why: () => (!onboard.done ? 'first' : updater.holding ? 'update' : chrome.use ? 'chrome' : cafe24.state !== 'in' ? 'out' : !live.size ? 'closed' : null),
     busy: () => Boolean(working()),
     last: () => office.last()?.at ?? null,
     fetch: (keep) => office.fetch({ quiet: true, keep }),
@@ -149,11 +163,12 @@ async function main() {
       return office.fetchStock();
     })(), (n) => `카페24에 연결하고 재고를 가져왔어요. 품목 ${n}개예요.`);
   };
-  const chat = new Chat({
+  chat = new Chat({
     shop,
     book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
     firstNote: () => noteForPrompt(readNote(P.data)),
-    work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), listGoods: () => office.goodsForChat(), planGoods: (a) => office.planGoods(a), saveGoods: (a) => office.saveGoods(a), sheets: sheetWork },
+    work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), listGoods: () => office.goodsForChat(), planGoods: (a) => office.planGoods(a), saveGoods: (a) => office.saveGoods(a), sheets: sheetWork,
+      update: { check: () => updater.forChat(), plan: () => updater.planForChat(), start: () => updater.startForChat() } },
     onAuthError: () => claude.check(),
     onTurnEnd: () => { checkFiles(); tellStatus(); },
   });
@@ -162,7 +177,7 @@ async function main() {
     const last = office.last();
     onboard.see({ claude: claude.state, cafe24: cafe24Shown(), last });
     const a = auto?.view ?? null;
-    return { onboarded: onboard.done, claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true, quiet: working().quiet === true && !a?.joined }, last, auto: a, daily: dailyTask.state, busy: Boolean(chat.turn && !chat.turn.done), icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
+    return { onboarded: onboard.done, claude: claude.state, cafe24: cafe24Shown(), job: working() && { phase: working().phase, page: working().page, from: working().from, to: working().to, browser: working().browser, via: working().via, notYet: working().notYet === true, quiet: working().quiet === true && !a?.joined }, last, auto: a, daily: dailyTask.state, busy: Boolean(chat.turn && !chat.turn.done), update: updater.view, icon: icon.hint, chrome: chrome.view, sheets: claude.state === 'in' ? sheets.view : { ...sheets.view, state: 'off' } };
   }
   let sig = signature(shop);
   function checkFiles() { const now = signature(shop); if (now !== sig) { sig = now; tell('data'); tellStatus(); } }
@@ -174,12 +189,16 @@ async function main() {
   async function quit() {
     if (quitting) return;
     quitting = true;
-    tell('bye');
+    tell('bye', leaving ? { update: leaving } : {});
+    // 화면이 bye를 받기 전에 끊기면 꺼진 줄 모른다(새 판으로 바꿀 때는 다시 켜질 때까지 기다리게 하는 말이다)
+    const said = Promise.all([...live].map((res) => new Promise((r) => res.end(r))));
+    updater.cancel(); // 바꾸기 전이면 그만둔다(받던 것은 치운다)
     const s = readJson(P.serverFile);
     if (s && s.pid === process.pid) fs.rmSync(P.serverFile, { force: true });
     auto.stop(); cafe24.cancel(); chrome.cancel(); claude.cancelLogin(); chat.stop(); sheets.close();
     app.server.close();
     for (let i = 0; i < 25 && (working() || (chat.turn && !chat.turn.done)); i++) await sleep(200);
+    await Promise.race([said, sleep(1000)]);
     process.exit(0);
   }
   let idleSince = Date.now();
@@ -219,6 +238,7 @@ async function main() {
       checkFiles();
       if (wantOpen && chrome.use && claude.state === 'in') chrome.check(); // 그사이 크롬 확장을 끄거나 켰을 수 있다
       auto.opened(); // 마지막으로 확인한 지 오래됐으면 창 없이 한 번 가져온다
+      updater.tick(); // 새 판을 본 지 오래됐으면 한 번 본다
     },
     'POST /api/quit': () => { setTimeout(quit, 50); return { ok: true }; },
 
@@ -226,9 +246,9 @@ async function main() {
     'POST /api/claude/cancel': () => { claude.cancelLogin(); return status(); },
     'POST /api/claude/check': async () => { await claude.check(); return status(); },
 
-    'POST /api/cafe24/connect': () => { if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); startConnect(); },
+    'POST /api/cafe24/connect': () => { updater.hold(); if (working()) throw new Say('지금 카페24를 보는 중이에요.', 409); startConnect(); },
     // 저절로 가져오는 중에 누르면 그 일에 얹는다(같은 숫자여도 저장하고, 로그인이 풀렸으면 이어서 로그인 창을 띄운다)
-    'POST /api/stock/fetch': () => { if (working() && !working().quiet) throw new Say('지금 카페24를 보는 중이에요.', 409); background(fetchByHand(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
+    'POST /api/stock/fetch': () => { updater.hold(); if (working() && !working().quiet) throw new Say('지금 카페24를 보는 중이에요.', 409); background(fetchByHand(), (n) => `재고를 가져왔어요. 품목 ${n}개예요.`); },
     'POST /api/auto': ({ body }) => { auto.turn(body.on === true); return status(); },
     'POST /api/auto/daily': () => ({ said: auto.daily() }), // 하루 한 번 작업이 맡긴 것
     'POST /api/cafe24/cancel': () => { cafe24.cancel(); chrome.cancel(); },
@@ -251,6 +271,12 @@ async function main() {
     'POST /api/sheets/connect': () => { if (claude.state !== 'in') throw new Say('먼저 Claude에 연결해 주세요. 구글 연결은 Claude 계정에 붙어요.', 409); return sheets.openConnectors(); },
     'POST /api/sheets/later': ({ body }) => { sheets.later(body.on !== false); return status(); },
 
+    // 새 판: 지금 보기(시험과 채팅), 바꾸기, 이 판은 나중에, 끝났다는 말이나 실패를 봄
+    'POST /api/update/check': async () => { await updater.check(); return status(); },
+    'POST /api/update/start': async () => { await updater.start(); return status(); },
+    'POST /api/update/later': () => { updater.later(); return status(); },
+    'POST /api/update/seen': () => { updater.seen(); return status(); },
+
     'POST /api/icon/again': () => icon.again(),
     'POST /api/icon/seen': () => { icon.seen(); return status(); },
 
@@ -258,7 +284,7 @@ async function main() {
     'GET /api/chats/feed': async ({ url }) => chat.feed(url.searchParams.get('before') || null),
     // 대화 칸 맨 위의 첫 말(모델을 부르지 않는 정해진 글)에 쓸 것. said: 설치할 때 주인이 따로 한 말(쪽지에 있으면)
     'GET /api/chats/welcome': () => ({ onboarded: onboard.done, items: office.last()?.items ?? null, said: readNote(P.data)?.said ?? null }),
-    'POST /api/chat': ({ body }) => { const t = chat.send(body.text); tellStatus(); return { turn: t.id }; },
+    'POST /api/chat': ({ body }) => { updater.hold(); const t = chat.send(body.text); tellStatus(); return { turn: t.id }; },
     'GET /api/chat/now': () => (chat.turn && !chat.turn.done ? { turn: chat.turn.id, text: chat.turn.text } : { turn: null }),
     'GET /api/chat/turn': async ({ req, res, url }) => {
       if (!chat.turn || chat.turn.id !== url.searchParams.get('id')) throw new Say('끝난 대화예요.', 404);
@@ -272,10 +298,10 @@ async function main() {
     'POST /api/chat/answer': ({ body }) => { chat.answer(String(body.id), body.yes === true); },
   };
 
-  const token = crypto.randomBytes(32).toString('hex');
+  const token = handoff?.token ?? crypto.randomBytes(32).toString('hex');
   const app = createServer({ token, webDir: path.join(APP_DIR, 'web'), version: VERSION, routes });
   // 아이콘을 두 번 눌러 거의 같이 켜졌으면 먼저 켜진 쪽을 연다
-  const port = await app.listen(PORT, async () => {
+  port = await app.listen(handoff?.port ?? PORT, async () => {
     for (let i = 0; i < 10; i++) {
       const s = await running();
       if (s) { if (wantOpen) openPage(s); return true; }
@@ -291,7 +317,9 @@ async function main() {
   auto.changed();
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
   if (daily) { console.log(`하루 한 번: ${auto.daily()}`); dailyOnly = true; }
-  if (wantOpen) { openPage(me); icon.start(); } // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다
+  // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다. 새 판으로 바뀌어 켜졌으면 열려 있던 화면이 스스로 다시 이어진다
+  if (wantOpen) { if (!handoff) openPage(me); icon.start(); }
+  setInterval(() => { if (live.size) updater.tick(); }, 10 * 60 * 1000).unref();
 }
 
 main().catch((e) => { console.error('켜지 못했습니다:', e?.stack || e); process.exit(1); });

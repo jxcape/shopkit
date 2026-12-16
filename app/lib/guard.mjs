@@ -5,7 +5,7 @@ import path from 'node:path';
 const READ = new Set(['Read', 'Glob', 'Grep']);
 const WRITE = new Set(['Write', 'Edit']);
 export const FILE_TOOLS = [...READ, ...WRITE];
-export const SHOP_TOOLS = ['get_stock', 'compare_stock', 'write_record', 'find_sheet', 'read_sheet', 'change_sheet', 'add_rows', 'new_sheet', 'copy_sheet', 'list_goods', 'write_goods'].map((t) => `mcp__shop__${t}`);
+export const SHOP_TOOLS = ['get_stock', 'compare_stock', 'write_record', 'find_sheet', 'read_sheet', 'change_sheet', 'add_rows', 'new_sheet', 'copy_sheet', 'list_goods', 'write_goods', 'check_update', 'update_app'].map((t) => `mcp__shop__${t}`);
 
 const nfc = (s) => s.normalize('NFC');
 const inside = (base, p) => { const rel = path.relative(base, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };

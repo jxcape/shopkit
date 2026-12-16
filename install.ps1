@@ -3,6 +3,7 @@
 # Uses no administrator rights and changes no system settings. Running it again updates; the shop's own files stay as they are.
 # Adds one task to Task Scheduler that fetches the stock once a day while the owner is signed in (windows\daily.js).
 # To remove: run windows\uninstall.ps1 in that folder.
+# The dashboard runs a copy of this file (windows\install.ps1 in the package) to update itself when the owner asks for it: see $update below.
 
 $shopkit = {
     Set-StrictMode -Off
@@ -30,15 +31,40 @@ $shopkit = {
         noIcon  = '\uC544\uC774\uCF58\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.'                         # Cannot make the icon.
         forClaude = "Claude\uC5D0\uAC8C: \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uACE0, \uCC98\uC74C \uC900\uBE44\uB294 \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC774\uC5B4\uC11C \uC548\uB0B4\uD574\uC694. \uC0AC\uC6A9\uC790\uC5D0\uAC8C\uB294 '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uC5B4\uC694. \uC774\uC81C\uBD80\uD130\uB294 \uB300\uC2DC\uBCF4\uB4DC\uC5D0\uC11C \uCC28\uB840\uB85C \uC548\uB0B4\uD574 \uB4DC\uB9B4\uAC8C\uC694.{2}'\uCC98\uB7FC \uC9E7\uAC8C \uB9D0\uD574 \uC8FC\uC138\uC694. \uADF8\uB9AC\uACE0 {1} \uC5D0 \uCABD\uC9C0\uB97C UTF-8\uB85C \uB0A8\uACA8 \uC8FC\uC138\uC694: \uCCAB \uC904 '\uD310: {0}', '## \uC8FC\uC778\uC774 \uD55C \uB9D0' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uB9D0\uACE0 \uB530\uB85C \uD55C \uB9D0\uC744 \uADF8\uB300\uB85C, '## \uC788\uC5C8\uB358 \uC77C' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uC911\uC5D0 \uC0DD\uAE34 \uBB38\uC81C\uC640 \uD47C \uBC29\uBC95. \uBE44\uBC00\uAC12, \uACC4\uC815, \uC0AC\uC6A9\uC790 \uC774\uB984\uC774 \uB4E0 \uACBD\uB85C\uB294 \uC801\uC9C0 \uC54A\uC544\uC694. \uD55C \uB9D0\uC774\uB098 \uC788\uC5C8\uB358 \uC77C\uC774 \uC5C6\uC73C\uBA74 '\uC5C6\uC74C'\uC774\uB77C\uACE0 \uC368\uC694."    # For Claude: say the dashboard takes over, and leave the install note.
         noStart = '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uCF1C\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.'                        # The dashboard does not start.
+        noHash  = '\uBC1B\uC740 \uD30C\uC77C\uC774 \uC62C\uB9B0 \uAC83\uACFC \uB2EC\uB77C \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The download is not the file in the release.
+        noVersion = '\uBC1B\uC740 \uD30C\uC77C\uC758 \uD310 \uBC88\uD638\uAC00 \uB9DE\uC9C0 \uC54A\uC544 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The package is not the version asked for, or not newer.
+        busy    = '\uD558\uB358 \uC77C\uC774 \uB05D\uB098\uC9C0 \uC54A\uC544 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The dashboard did not end its work.
+        updated = '\uC0C8 \uD310\uC73C\uB85C \uBC14\uAFE8\uC2B5\uB2C8\uB2E4: '    # Updated to:
         daily   = ' PC\uAC00 \uCF1C\uC838 \uC788\uC73C\uBA74 \uB300\uC2DC\uBCF4\uB4DC\uB97C \uC5F4\uC9C0 \uC54A\uC544\uB3C4 \uD558\uB8E8 \uD55C \uBC88 \uC7AC\uACE0\uB97C \uAC00\uC838\uC640\uC694.'    # Once a day it fetches stock while the PC is on, even with the dashboard closed.
     }
     foreach ($key in @($say.Keys)) { $say[$key] = [regex]::Unescape($say[$key]) }
 
-    # SHOPKIT_HOME and SHOPKIT_ZIP (a file or an address) are for tests.
+    # Update mode, set by the dashboard when the owner pressed [update] or said yes in its chat (app/lib/update.mjs):
+    # SHOPKIT_UPDATE the version to install, SHOPKIT_SHA256 the digest GitHub keeps for that release's package,
+    # SHOPKIT_UPDATE_PID the dashboard, which ends itself once its work is done. Then the package must match the digest and be newer,
+    # and whatever happens the dashboard is started again (the new version, or the one it had). Nothing else changes.
+    $update, $sha256, $dashboardId = $env:SHOPKIT_UPDATE, $env:SHOPKIT_SHA256, $env:SHOPKIT_UPDATE_PID
+    'SHOPKIT_UPDATE', 'SHOPKIT_SHA256', 'SHOPKIT_UPDATE_PID' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+    # SHOPKIT_HOME and SHOPKIT_ZIP (a file or an address) are for tests. An update takes the release it was asked for, from this repository only.
     $base = if ($env:SHOPKIT_HOME) { $env:SHOPKIT_HOME } else { "$env:USERPROFILE\shopkit" }
-    $from = if ($env:SHOPKIT_ZIP) { $env:SHOPKIT_ZIP } else { 'https://github.com/jxcape/shopkit/releases/latest/download/shopkit-win-x64.zip' }
+    $from = if ($env:SHOPKIT_ZIP) { $env:SHOPKIT_ZIP }
+        elseif ($update) { "https://github.com/jxcape/shopkit/releases/download/v$update/shopkit-win-x64.zip" }
+        else { 'https://github.com/jxcape/shopkit/releases/latest/download/shopkit-win-x64.zip' }
     $data, $new, $old, $zip = "$base\data", "$base\.new", "$base\.old", "$base\.download.zip"
     $parts = 'node', 'app', 'windows'
+
+    # What the dashboard reads while it waits, and when it starts again: get, ready, swap, new <version>, fail <reason>.
+    function Step([string]$word) {
+        if (-not $update) { return }
+        for ($i = 0; $i -lt 10; $i++) {
+            try { [IO.File]::WriteAllText("$data\update-step.txt", $word); return } catch { Start-Sleep -Milliseconds 200 }
+        }
+    }
+
+    # As the icon does (windows\start.js): no console window, and what it prints kept in data\logs.
+    function Start-Dashboard {
+        Start-Process "$env:SystemRoot\System32\wscript.exe" "//nologo //E:JScript `"$base\windows\start.js`"" -WorkingDirectory $base
+    }
 
     function Clear-Path([string[]]$paths) {
         $paths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force }
@@ -60,13 +86,15 @@ $shopkit = {
         Clear-Path "$data\server.json"
     }
 
-    function Test-App([int]$seconds) {
+    # Answers within that time, and is that version when one is given.
+    function Test-App([int]$seconds, [string]$version) {
         for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 500) {
             try {
                 $port = (Get-Content -LiteralPath "$data\server.json" -Raw | ConvertFrom-Json).port
                 $web = New-Object Net.WebClient
                 $web.Proxy = $null
-                if (($web.DownloadString("http://127.0.0.1:$port/api/health") | ConvertFrom-Json).ok) { return $true }
+                $health = $web.DownloadString("http://127.0.0.1:$port/api/health") | ConvertFrom-Json
+                if ($health.ok -and (-not $version -or $health.version -eq $version)) { return $true }
             } catch { }
         }
         $false
@@ -88,6 +116,7 @@ $shopkit = {
     $had = $false        # is there a copy to go back to
     $swapped = $null     # the parts already replaced
     $icon = $null
+    $stopped = $false    # the dashboard that asked for the update has ended
     try {
         $why = $say.noOs
         if (-not [Environment]::Is64BitOperatingSystem) { throw 'This Windows is not 64-bit.' }
@@ -97,7 +126,21 @@ $shopkit = {
         if ((Test-Path -LiteralPath $base) -and -not (Test-Path -LiteralPath $data) -and (Get-ChildItem -LiteralPath $base -Force)) { throw 'Not a shopkit folder.' }
         $why = $say.inUse
         [void](New-Item -ItemType Directory -Force -Path "$data\logs")
+        # A run that stopped half way (the PC went off while it moved the parts) left some in .old: put them back first.
+        foreach ($part in $parts) {
+            if (-not (Test-Path -LiteralPath "$base\$part") -and (Test-Path -LiteralPath "$old\$part")) { Move-Part "$old\$part" "$base\$part" }
+        }
         Clear-Path $new, $old, $zip
+        $dashboard = $null
+        if ($update) {
+            $why = $say.noVersion
+            if ($update -notmatch '^\d+\.\d+\.\d+$') { throw "Not a version: $update" }
+            $why = $say.noHash
+            if ($sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'No SHA-256 to check the package against.' }
+            # Held from now: an id alone could be given to another program once the dashboard has ended.
+            if ($dashboardId) { $dashboard = Get-Process -Id $dashboardId -ErrorAction SilentlyContinue }
+            Step 'get'
+        }
 
         Write-Host $say.get
         $why = $say.noNet
@@ -110,6 +153,11 @@ $shopkit = {
             $why = $say.noFile
             Copy-Item -LiteralPath $from -Destination $zip
         }
+        if ($update) {
+            $why = $say.noHash
+            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+            if ($hash -ne $sha256) { throw "The package has SHA-256 $hash, the release says $sha256." }
+        }
 
         $why = $say.noZip
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -119,6 +167,13 @@ $shopkit = {
             if (-not (Test-Path -LiteralPath "$new\$file")) { throw "The package has no $file." }
         }
         if ("$(& "$new\node\node.exe" --version)" -notmatch '^v\d') { throw 'node.exe does not run.' }
+        if ($update) {
+            # Never to an older version, and only to the one asked for.
+            $why = $say.noVersion
+            $got = (Get-Content -LiteralPath "$new\app\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+            $have = try { (Get-Content -LiteralPath "$base\app\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { '0.0.0' }
+            if ($got -ne $update -or [version]$got -le [version]$have) { throw "The package is $got, asked for $update over $have." }
+        }
 
         $why = $say.noCode
         if (-not (Test-Claude)) {
@@ -128,6 +183,15 @@ $shopkit = {
         }
 
         Write-Host $say.open
+        if ($update) {
+            # Everything is here and checked. The dashboard sees this, finishes what it is doing (a stock fetch, a chat answer, a sign-in)
+            # and ends itself. It gives up after 30 minutes and ends this run; this waits a little longer.
+            Step 'ready'
+            $why = $say.busy
+            if ($dashboard -and -not $dashboard.WaitForExit(40 * 60 * 1000)) { throw 'The dashboard did not end.' }
+            $stopped = $true
+            Step 'swap'
+        }
         $why = $say.inUse
         $had = Test-Path -LiteralPath "$base\app\server.mjs"
         $swapped = @()
@@ -139,23 +203,32 @@ $shopkit = {
             Move-Part "$new\$part" "$base\$part"
         }
 
-        $why = $say.noIcon
-        $made = & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\icon.js" desktop | ConvertFrom-Json
-        $icon = $made.desktop
-        if (-not $icon) { throw "icon.js: $($made.error)" }
+        if ($update) {
+            # The dashboard looks after its own icons. Started as the icon starts it; the page that was open finds it again.
+            Step "new $update"
+            $why = $say.noStart
+            $end = "$($say.updated)$update"
+            Start-Dashboard
+            if (-not (Test-App 60 $update)) { throw "The new version did not answer. See $data\logs" }
+        } else {
+            $why = $say.noIcon
+            $made = & "$env:SystemRoot\System32\cscript.exe" //nologo //E:JScript "$base\windows\icon.js" desktop | ConvertFrom-Json
+            $icon = $made.desktop
+            if (-not $icon) { throw "icon.js: $($made.error)" }
 
-        # Explorer opens the icon as if it had been pressed, so the dashboard does not end with this script or the Claude app.
-        $why = $say.noStart
-        $end = $say.done
-        Start-Process explorer.exe "`"$icon`""
-        if (-not (Test-App 30)) {
-            # Explorer did not. Check that the dashboard can start, and leave opening it to the owner.
-            $end = $say.press
-            $env:SHOPKIT_HOME = $base
-            Start-Process "$base\node\node.exe" 'app\server.mjs' -WorkingDirectory $base -NoNewWindow `
-                -RedirectStandardOutput "$data\logs\check.log" -RedirectStandardError "$data\logs\check-error.log"
-            if (-not (Test-App 30)) { throw "The dashboard did not answer. See $data\logs" }
-            Stop-App
+            # Explorer opens the icon as if it had been pressed, so the dashboard does not end with this script or the Claude app.
+            $why = $say.noStart
+            $end = $say.done
+            Start-Process explorer.exe "`"$icon`""
+            if (-not (Test-App 30)) {
+                # Explorer did not. Check that the dashboard can start, and leave opening it to the owner.
+                $end = $say.press
+                $env:SHOPKIT_HOME = $base
+                Start-Process "$base\node\node.exe" 'app\server.mjs' -WorkingDirectory $base -NoNewWindow `
+                    -RedirectStandardOutput "$data\logs\check.log" -RedirectStandardError "$data\logs\check-error.log"
+                if (-not (Test-App 30)) { throw "The dashboard did not answer. See $data\logs" }
+                Stop-App
+            }
         }
 
         $swapped = $null
@@ -170,11 +243,18 @@ $shopkit = {
         } catch { try { Add-Content -LiteralPath "$data\logs\scheduled-task.log" -Value "$(Get-Date -Format s) register failed: $_" } catch { } }
         # Claude in the Claude app reads this, then hands over to the dashboard (data\install-note.md, see README)
         $version = try { (Get-Content -LiteralPath "$base\app\package.json" -Raw | ConvertFrom-Json).version } catch { '?' }
-        Write-Host ($say.forClaude -f $version, "$data\install-note.md", $daily)
+        if (-not $update) { Write-Host ($say.forClaude -f $version, "$data\install-note.md", $daily) }
         Write-Host $end
         return 0
     } catch {
         $detail = $_
+        # For the dashboard: the reason as the key of what the owner would read, or the disk or a virus scanner when Windows says so.
+        $reason = @($say.Keys | Where-Object { $say[$_] -eq $why } | Select-Object -First 1)[0]
+        for ($e = $detail.Exception; $e; $e = $e.InnerException) {
+            $code = $e.HResult -band 0xFFFF
+            if ($code -in 0x70, 0x27) { $reason = 'disk' }          # ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
+            if ($code -in 0xE1, 0xE2) { $reason = 'virus' }         # ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED
+        }
         try {
             if ($null -ne $swapped) {
                 Stop-App
@@ -184,6 +264,11 @@ $shopkit = {
             }
             Clear-Path $new, $old, $zip
         } catch { }
+        if ($update) {
+            Step "fail $(if ($reason) { $reason } else { 'other' })"
+            # The owner pressed a button in the dashboard and is looking at it: bring back the version they had.
+            if ($stopped -and (Test-Path -LiteralPath "$base\app\server.mjs")) { try { Start-Dashboard } catch { } }
+        }
         Write-Host "detail: $detail"
         Write-Host "$($say.failed)$why$(if (Test-Path -LiteralPath "$base\app\server.mjs") { $say.kept })"
         return 1

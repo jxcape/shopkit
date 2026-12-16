@@ -206,3 +206,16 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 /* 구글 시트(google.js): 채팅 답의 '구글 시트에서 열기'와 해 볼 말 단추 */
 .msg a.sheet-link { color: var(--accent-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .chat-quick .chip.google { border-color: #b9d3f3; background: var(--accent-bg); color: var(--accent-ink); }
+
+/* 새 판 알림(update.js): 본문 칸의 오른쪽 아래. 대화 칸과 여닫는 띠를 가리지 않고, 좁은 창에서 대화를 펴면 그 덮개 아래로 숨는다 */
+.update { position: fixed; z-index: 35; right: calc(var(--side) + 16px); bottom: 16px; width: min(320px, calc(100vw - var(--side) - 32px)); padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.5; }
+.update-title { font-weight: 600; color: var(--ink); }
+.update-change { margin-top: 2px; color: var(--ink-2); }
+.update-steps { margin-top: 4px; color: var(--muted); }
+.update-steps .past { color: var(--ink-2); }
+.update-steps .now { color: var(--ink); font-weight: 600; }
+.update-arrow { margin: 0 6px; }
+.update-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.update-btns a.btn { text-decoration: none; color: var(--ink-2); }
+/* 알림이 떠 있으면 잠깐 뜨는 글(토스트)은 그 위로 */
+body.update-on .toast { bottom: calc(var(--update-h, 0px) + 28px); }
