@@ -1,11 +1,11 @@
 // 카페24 재고 화면을 읽는다. 브라우저를 우리 전용 자리로 띄운다.
 // 로그인은 사람이 아무것도 붙이지 않은 보통 창에서 한다. 앱이 붙는 창은 로그인이 된 뒤 재고 화면을 읽을 때만 쓰고, 화면 없이(headless) 띄운다.
 // 그래서 사람 눈에 창이 보이는 것은 로그인할 때 한 번뿐이다.
-// 여는 화면은 로그인 화면, 재고 관리 화면, 상품 목록 화면(판매가·공급가·분류), 월별 매출 화면뿐이고, 단추는 누르지 않는다.
+// 여는 화면은 로그인 화면, 재고 관리 화면, 상품 목록 화면(판매가·공급가·분류), 월별 매출 화면, 일별 매출 화면뿐이고, 단추는 누르지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserAt, listBrowsers, runnable } from './browser.mjs';
-import { monthlyDefaults, PageError, readAllGoods, readAllPages, readMonthlyPage } from './stockpage.mjs';
+import { formValues, monthlyDefaults, PageError, readAllGoods, readAllPages, readDailyPage, readMonthlyPage, selectedRows } from './stockpage.mjs';
 import { localDate, readJson, writeFileSafe } from './env.mjs';
 import { Say } from './http.mjs';
 import { endProcesses, holders, openPlain } from './plain.mjs';
@@ -38,6 +38,8 @@ export const SITE = {
   goods: (mall, page = 1, category = null, size = null) => `https://${mall}.cafe24.com/disp/admin/shop1/product/productmanage${listQuery(page, size, category ? [['category', category], ['sub_cate', 'T']] : [])}`,
   // 월별 매출(통계 > 매출분석 > 월별 매출). query가 없으면 기본 화면(최근 석 달)
   monthly: (mall, query = '') => `https://${mall}.cafe24.com/disp/admin/shop1/report/DailyMonthly${query ? `?${query}` : ''}`,
+  // 일별 매출(통계 > 매출분석 > 일별 매출). query가 없으면 기본 화면(최근 7일)
+  daily: (mall, query = '') => `https://${mall}.cafe24.com/disp/admin/shop1/report/DailyList${query ? `?${query}` : ''}`,
   /* 관리자 화면이면 몰 아이디, 아니면 null */
   mallOf(url) {
     let u;
@@ -170,7 +172,8 @@ export class Cafe24 {
 
   /* 재고 화면을 끝까지 읽는다. { mall, rows }. 로그인이 풀려 있으면 사람이 보통 창에서 로그인하기를 기다린다.
      quiet(저절로 가져오기): 창을 하나도 띄우지 않는다. 로그인이 풀려 있으면 풀렸다고 적고 LoginLost로 끝낸다 */
-  fetchStock({ quiet = false } = {}) {
+  /* dailyHave(mall): 일별 매출을 이미 다 읽어 둔 지난 달들('YYYY-MM'의 Set). 그 달은 다시 읽지 않는다 */
+  fetchStock({ quiet = false, dailyHave = () => new Set() } = {}) {
     return this.#work(async () => {
       if (!this.mall) { if (quiet) throw new LoginLost(); await this.#plainLogin(); }
       for (;;) {
@@ -192,10 +195,10 @@ export class Cafe24 {
           // 상품 목록과 월별 매출은 하루에 한 번 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null.
           // 못 읽었으면 그날 다음 가져오기에서 다시 읽되 하루 세 번까지(화면이 바뀌어 늘 못 읽을 때 가져오기마다 길어지지 않게)
           const today = localDate(), was = this.link.extras?.on === today ? this.link.extras : { tries: 0 };
-          if (was.ok || was.tries >= EXTRA_TRIES) return { mall, rows, goods: null, monthly: null };
-          const goods = await this.#goods(mall), monthly = await this.#monthly(mall);
-          this.#save({ extras: { on: today, ok: (goods !== null || !this.site.goods) && (monthly !== null || !this.site.monthly), tries: was.tries + 1 } });
-          return { mall, rows, goods, monthly };
+          if (was.ok || was.tries >= EXTRA_TRIES) return { mall, rows, goods: null, monthly: null, daily: null };
+          const goods = await this.#goods(mall), monthly = await this.#monthly(mall), daily = await this.#daily(mall, monthly, dailyHave(mall));
+          this.#save({ extras: { on: today, ok: (goods !== null || !this.site.goods) && (monthly !== null || !this.site.monthly) && (daily !== null || !this.site.daily), tries: was.tries + 1 } });
+          return { mall, rows, goods, monthly, daily };
         } catch (e) {
           if (e instanceof MallChanged) continue;
           if (!(e instanceof PageError)) throw e;
@@ -261,6 +264,61 @@ export class Cafe24 {
     } catch (e) {
       if (e instanceof Say) throw e;
       console.error('월별 매출 읽기:', String(e?.message ?? e).split('\n')[0]);
+      return null;
+    }
+  }
+
+  /* 일별 매출: 이번 달과 지난달은 날마다 다시 읽고(그사이 늘거나 환불이 생긴다), 그 앞 열 달은 아직 다 읽지 않은 달 하나씩 읽어 채운다.
+     월별 매출에서 매출이 하나도 없던 달은 열지 않고 날마다 0으로 둔다(매출이 없는 가게는 화면을 하나도 더 열지 않는다).
+     기간은 주소의 sStartDate, sEndDate로 준다. 몇 줄씩 보기(rows)는 기본 화면에 골라져 있는 수를 그대로 쓰고, 기간을 그 수만큼씩 끊어 읽는다.
+     그래서 쓰는 사람이 보는 '몇 줄씩 보기'는 바뀌지 않는다. 기간이 계정에 기억되는지는 아직 보지 못해서, 다 읽은 뒤 기본 화면의 기간을 그대로 붙여 한 번 더 연다.
+     돌려주는 것: { months: 읽은 달들, rows: [{day, …}] }(읽은 달은 오늘까지 날마다 한 줄). 못 읽으면 null */
+  async #daily(mall, monthly, have) {
+    if (!this.site.daily) return null;
+    const ready = (h) => /일별\s*매출내역/.test(h) && /<tbody/.test(h);
+    const pad = (n) => String(n).padStart(2, '0'), now = new Date(), today = localDate(now);
+    const months = [];
+    for (let k = 0; k < 12; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1); months.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }
+    const want = [...months.slice(0, 2), ...months.slice(2).filter((m) => !have.has(m)).slice(0, 1)];
+    const sold = new Map((monthly ?? []).map((m) => [m.month, Boolean(m.orders || m.paid || m.net || m.refund)]));
+    const daysOf = (month) => {
+      const [y, m] = month.split('-').map(Number), end = new Date(y, m, 0).getDate(), out = [];
+      for (let d = 1; d <= end; d++) { const day = `${month}-${pad(d)}`; if (day > today) break; out.push(day); }
+      return out;
+    };
+    const zero = (day) => ({ day, orders: 0, items: 0, goods: 0, shipping: 0, discount: 0, coupon: 0, paid: 0, refund: 0, net: 0 });
+    try {
+      const rows = [];
+      let base = null, checks = null, size = null;
+      for (const month of want) {
+        const days = daysOf(month);
+        if (monthly && sold.get(month) === false) { rows.push(...days.map(zero)); continue; }
+        if (!base) {
+          this.#phase('daily');
+          base = await this.#pageHtml(this.site.daily(mall), ready, 'daily', null, 16);
+          if (!base) throw new PageError('일별 매출이 열리지 않음');
+          checks = monthlyDefaults(base);
+          size = Math.min(100, selectedRows(base) ?? 10);
+        }
+        for (let i = 0; i < days.length; i += size) {
+          const part = days.slice(i, i + size);
+          const q = new URLSearchParams([...checks, ['sStartDate', part[0]], ['sEndDate', part.at(-1)], ['rows', String(size)]]);
+          const html = await this.#pageHtml(this.site.daily(mall, q.toString()), ready, 'daily', null, 16);
+          if (!html) throw new PageError('일별 매출이 열리지 않음');
+          const got = new Map(readDailyPage(html).map((r) => [r.day, r]));
+          // 주소에 준 기간이 아닌 날이 나오면 기간이 먹지 않은 것이다(기본 화면의 최근 7일 등)
+          if ([...got.keys()].some((d) => !part.includes(d))) throw new PageError('일별 매출 기간이 주소대로 바뀌지 않음');
+          rows.push(...part.map((d) => got.get(d) ?? zero(d)));
+        }
+      }
+      if (base) {
+        const was = formValues(base, ['sStartDate', 'sEndDate', 'searchDateRange']);
+        await this.#pageHtml(this.site.daily(mall, new URLSearchParams([...checks, ...Object.entries(was), ['rows', String(size)]]).toString()), ready, 'daily', null, 16);
+      }
+      return { months: want, rows };
+    } catch (e) {
+      if (e instanceof Say) throw e;
+      console.error('일별 매출 읽기:', String(e?.message ?? e).split('\n')[0]);
       return null;
     }
   }

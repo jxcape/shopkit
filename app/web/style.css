@@ -367,6 +367,22 @@ td .pill { vertical-align: middle; }
 .legend i.box.p-now { background: rgba(156, 192, 236, .55); border: 1px dashed #1c5cab; }
 .legend i.box.p-part { background: rgba(156, 192, 236, .5); }
 .legend i.box.p-ext { background: #c9ccd2; }
+.legend i.box.p-none { height: 2px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 4px); }
+/* 수익 변화: 막대 → 그 기간의 일별 막대(overview.js). 올려 둔 동안 막대 아래 선이 차고, 다 차면 바뀐다 */
+.chart.bars .hit.drillable { cursor: pointer; }
+.chart.bars .hit.drillable:focus { outline: none; }
+.chart.bars .hit.drillable:focus-visible { fill: rgba(42, 120, 214, .06); stroke: var(--accent); stroke-width: 1.5; }
+.chart.bars .arm { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; pointer-events: none; transform-box: fill-box; transform-origin: left center; animation: arm-fill linear forwards; }
+@keyframes arm-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.chart.bars .d-none { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.chart.fade-in { animation: chart-in .16s ease-out; }
+@keyframes chart-in { from { opacity: .35; } to { opacity: 1; } }
+.drill-bar { position: absolute; top: 4px; z-index: 2; display: flex; align-items: center; gap: 2px; }
+.drill-bar .drill-back { padding: 3px 9px; font-size: 12.5px; }
+.drill-bar .drill-nav { padding: 3px 8px; font-size: 14px; line-height: 1; }
+.drill-bar .drill-nav:disabled { opacity: .3; cursor: default; }
+.drill-bar .drill-title { font-size: 13px; font-weight: 600; color: var(--ink); min-width: 4.5em; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .chart.fade-in { animation: none; } .chart.bars .arm { animation-duration: 1ms !important; } }
 
 /* 개요 C. 판매 흐름: 범례를 눌러 선을 켜고 끈다 */
 .legend.lines { gap: 6px; align-items: center; }

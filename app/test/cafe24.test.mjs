@@ -46,6 +46,12 @@ const GOODS = fs.readFileSync(new URL('./fixture/goods-list-fixture.html', impor
 const GOODS_ROW = /<tr class="ec-product-manage-list"[\s\S]*?<\/tr>/.exec(GOODS)[0];
 const goodsPage = (items) => GOODS.replace(/<tbody class="center" id="product-list">[\s\S]*<\/tbody>/, `<tbody class="center" id="product-list">${items.map(([code, name, price]) => GOODS_ROW.replaceAll('P000000J', code).replace('샘플상품 2', name).replace('<td class="right">10,000</td>', `<td class="right">${price}</td>`)).join('')}</tbody>`).replace(/총 <strong>\d+<\/strong>개/, `총 <strong>${items.length}</strong>개`);
 const MONTHLY = fs.readFileSync(new URL('./fixture/monthly-empty.html', import.meta.url), 'utf8');
+const DAILY = fs.readFileSync(new URL('./fixture/daily-empty.html', import.meta.url), 'utf8');
+const dailyPage = (rows) => DAILY.replace(/(<caption>일별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
+// 지난달(매출이 있는 달)과 그 날들. 시험하는 날에 따라 바뀐다
+const pad2 = (n) => String(n).padStart(2, '0');
+const PREV = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; })();
+const SALE_DAYS = { [`${PREV}-03`]: 61000, [`${PREV}-15`]: 131000 };
 const monthlyPage = (rows) => MONTHLY.replace(/(<caption>월별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
 // 대분류(24 Outerwear, 25 Tops, 23 미진열)마다 들어 있는 상품
 const IN_CATEGORY = { 23: ['P0000102'], 24: ['P0000101'], 25: ['P0000101', 'P0000102'], 26: [], 27: [], 28: [] };
@@ -61,7 +67,7 @@ const stockPage = (rows, total, size) => `<!doctype html><meta charset="utf-8"><
 /* goods: 상품 목록과 월별 매출 화면도 둔다('ok' 진짜 모양, 'other' 모르는 화면, 'short' 상품 수와 줄 수가 안 맞는 목록).
    slow(밀리초): 재고와 상품 목록 쪽을 표의 줄 앞까지 먼저 보내고 그만큼 뒤에 나머지를 보낸다(느린 PC나 느린 연결) */
 async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = null, onlyPlain = false, person: how = {}, goods = null, slow = 0, ...more } = {}) {
-  const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [], size: 2, queries: [] };
+  const m = { asked: [], logins: 0, as, valid: 1, loginMs, onlyPlain, phases: [], when: [], webdriver: [], size: 2, queries: [], dailyQueries: [], dailyIgnore: false };
   /* 표의 줄(<tbody …>) 바로 뒤에서 끊어 보낸다 */
   const send = (res, html) => {
     if (!slow) return res.end(html);
@@ -88,13 +94,24 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
       const n = Number(u.searchParams.get('page') || 1);
       return send(res, stockPage([row(101), row(102), row(103)].slice((n - 1) * m.size, n * m.size), total, m.size));
     }
+    if (what === 'daily') {
+      if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>location = '/login';</script>");
+      if (goods === 'other') return res.end('<!doctype html><p>이 화면은 바뀌었어요</p>');
+      if (!u.search) return res.end(DAILY); // 기본 화면(최근 7일, 10개씩)
+      const q = Object.fromEntries(u.searchParams);
+      m.dailyQueries.push(q);
+      // 기간을 받지 않는 화면이면 기본 기간(최근 7일)을 그대로 보인다
+      const from = m.dailyIgnore ? '2026-12-08' : q.sStartDate, to = m.dailyIgnore ? '2026-12-15' : q.sEndDate;
+      const days = Object.keys(SALE_DAYS).filter((d) => d >= from && d <= to).concat(m.dailyIgnore ? ['2026-12-09'] : []);
+      return res.end(dailyPage([...days.map((d) => [d, '1', '1', String(SALE_DAYS[d] ?? 1000), '0', '0', '0', String(SALE_DAYS[d] ?? 1000), '0', String(SALE_DAYS[d] ?? 1000)]), ['합계', '2', '2', '0', '0', '0', '0', '0', '0', '0']]));
+    }
     if (what === 'goods' || what === 'monthly') {
       if (!(req.headers.cookie ?? '').includes(`sid=${id}.${m.valid}`)) return res.end("<script>location = '/login';</script>");
       if (goods === 'other') return res.end('<!doctype html><p>이 화면은 바뀌었어요</p>');
       if (what === 'monthly') {
         if (!u.search) return res.end(MONTHLY); // 기본 화면(최근 석 달, 매출 없음)
         m.monthlyQuery = Object.fromEntries(u.searchParams);
-        return res.end(monthlyPage([['2026-11', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000'], ['합계', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000']]));
+        return res.end(monthlyPage([[PREV, '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000'], ['합계', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000']]));
       }
       const cat = u.searchParams.get('category');
       const html = goodsPage(cat ? ITEMS.filter(([code]) => IN_CATEGORY[cat].includes(code)) : ITEMS);
@@ -112,7 +129,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
     dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
-    site: { login: `${origin}/login`, stock: (id, p = 1, size = null) => `${origin}/${id}/admin/stock${size || p > 1 ? `?${size ? `limit=${size}&` : ''}page=${p}` : ''}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
+    site: { login: `${origin}/login`, stock: (id, p = 1, size = null) => `${origin}/${id}/admin/stock${size || p > 1 ? `?${size ? `limit=${size}&` : ''}page=${p}` : ''}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}`, daily: (id, q) => `${origin}/${id}/admin/daily${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),
     ...more, ...extra,
@@ -214,23 +231,50 @@ each('재고를 다 읽은 뒤 상품 목록(판매가, 대분류마다 거른 �
   // 미진열은 쓰지 않고, 두 대분류에 든 상품은 먼저 나온 대분류
   assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: null, category: 'Outerwear' }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: 'Tops' }]);
   assert.equal(got.monthly.length, 12);
-  assert.deepEqual(got.monthly.filter((x) => x.net).map((x) => [x.month, x.net]), [['2026-11', 192000]]);
+  assert.deepEqual(got.monthly.filter((x) => x.net).map((x) => [x.month, x.net]), [[PREV, 192000]]);
   assert.ok(got.monthly.every((x) => /^\d{4}-\d{2}$/.test(x.month)));
   // 기본 화면에서 체크된 주문 경로를 그대로 옮기고 12달을 묻는다
   const q = m.monthlyQuery;
   assert.deepEqual([q.sp_CAFE24, q.sp_MOBILE, q.sp_KAKAOPAY, q.st_mileage, q.sp_all_new, q.rows], ['T', 'T', 'T', 'T', undefined, '50']);
   assert.equal(`${q.sEndYear}-${q.sEndMonth}`, got.monthly.at(-1).month);
   assert.equal(`${q.sStartYear}-${q.sStartMonth}`, got.monthly[0].month);
-  assert.ok(m.phases.indexOf('read') < m.phases.indexOf('goods') && m.phases.indexOf('goods') < m.phases.indexOf('monthly'));
+  assert.ok(m.phases.indexOf('read') < m.phases.indexOf('goods') && m.phases.indexOf('goods') < m.phases.indexOf('monthly') && m.phases.indexOf('monthly') < m.phases.indexOf('daily'));
   assert.ok(m.asked.indexOf('/testmall/admin/goods') > m.asked.lastIndexOf('/testmall/admin/stock'), '재고를 다 읽고 나서');
+  // 일별 매출: 이번 달, 지난달, 아직 안 읽은 그 앞 달 하나. 매출이 없던 달(이번 달, 그 앞 달)은 열지 않고 0으로 둔다
+  const months = got.monthly.map((x) => x.month).reverse();
+  assert.deepEqual(got.daily.months, months.slice(0, 3));
+  const [y, mo] = PREV.split('-').map(Number), prevDays = new Date(y, mo, 0).getDate(), today = new Date().getDate();
+  assert.equal(got.daily.rows.length, prevDays + today + new Date(y, mo - 1, 0).getDate());
+  assert.deepEqual(got.daily.rows.filter((r) => r.net).map((r) => [r.day, r.net]), Object.entries(SALE_DAYS));
+  assert.ok(got.daily.rows.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.day)));
+  // 지난달만 열었다: 기본 화면의 '10개씩'을 그대로 붙여 10일씩 끊어 읽고, 체크된 주문 경로를 옮긴다. 다 읽은 뒤 기본 화면의 기간을 붙여 한 번 더 연다
+  const dq = m.dailyQueries;
+  assert.deepEqual(dq.slice(0, -1).map((q) => [q.sStartDate, q.sEndDate, q.rows]), Array.from({ length: Math.ceil(prevDays / 10) }, (_, i) => [`${PREV}-${pad2(i * 10 + 1)}`, `${PREV}-${pad2(Math.min(prevDays, i * 10 + 10))}`, '10']));
+  assert.ok(dq.every((q) => q.rows === '10' && q.sp_CAFE24 === 'T' && q.sp_all_new === undefined));
+  assert.ok(dq.slice(0, -1).every((q) => q.searchDateRange === undefined));
+  assert.deepEqual([dq.at(-1).sStartDate, dq.at(-1).sEndDate, dq.at(-1).searchDateRange], ['2026-12-08', '2026-12-15', '7']);
   // 같은 날 또 가져오면 재고만 읽는다
   const before = m.asked.length;
   const again = await m.c.fetchStock();
-  assert.deepEqual([again.rows.length, again.goods, again.monthly], [3, null, null]);
-  assert.ok(m.asked.slice(before).every((p) => !/goods|monthly/.test(p)), m.asked.slice(before).join());
+  assert.deepEqual([again.rows.length, again.goods, again.monthly, again.daily], [3, null, null, null]);
+  assert.ok(m.asked.slice(before).every((p) => !/goods|monthly|daily/.test(p)), m.asked.slice(before).join());
   const other = await mall(t, b, { goods: 'other' });
   const plain = await other.c.fetchStock();
-  assert.deepEqual([plain.rows.length, plain.goods, plain.monthly], [3, null, null]);
+  assert.deepEqual([plain.rows.length, plain.goods, plain.monthly, plain.daily], [3, null, null, null]);
+});
+
+each('일별 매출: 이미 다 읽은 달은 다시 열지 않고, 주소의 기간을 받지 않는 화면이면 일별 매출을 버린다', async (t, b) => {
+  const m = await mall(t, b, { goods: 'ok' });
+  m.dailyIgnore = true;
+  const got = await m.c.fetchStock({ dailyHave: () => new Set() });
+  assert.ok(got.monthly && got.goods, '월별 매출과 상품 목록은 그대로');
+  assert.equal(got.daily, null);
+  // 다 읽어 둔 달이 있으면 그 앞 달로 넘어간다(매출이 없으면 열지 않는다)
+  const n = await mall(t, b, { goods: 'ok' });
+  const months = (await n.c.fetchStock({ dailyHave: () => new Set() })).monthly.map((x) => x.month).reverse();
+  const k = await mall(t, b, { goods: 'ok' });
+  const got2 = await k.c.fetchStock({ dailyHave: () => new Set([months[2], months[3]]) });
+  assert.deepEqual(got2.daily.months, [months[0], months[1], months[4]]);
 });
 
 each('로그인이 풀렸으면 보통 창을 다시 띄운다. 연결 단추도 같다', async (t, b) => {

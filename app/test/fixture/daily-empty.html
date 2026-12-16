@@ -1,0 +1,64 @@
+<!-- 카페24 관리자 [통계 > 매출분석 > 일별 매출](report/DailyList) 화면의 일부: 검색 칸과 일별 매출내역 표. 2026-12-15 시험 쇼핑몰(매출 없음)에서 받았다 -->
+<form id="searchForm" name="searchForm" method="post">
+<input type="hidden" id="excel_public_auth" name="excel_public_auth" value="T">
+<input type="hidden" name="searchDateRange" id="searchDateRange" value="7">
+<input type="hidden" name="sIsExceptMall" id="sIsExceptMall" value="F">
+<input type="hidden" name="sStartDate" value="2026-12-08">
+<input type="hidden" name="sEndDate" value="2026-12-15">
+<input type="checkbox" id="sp_all_new" name="sp_all_new" value="T" class="fChk">
+<input type="checkbox" id="sp_all_cafe24" name="sp_all_cafe24" value="T" class="fChk">
+<input type="checkbox" id="sp_CAFE24" name="sp_CAFE24" value="T" class="fChk sellTypeAll sellTypeCafe24" checked="checked" data-target="img_CAFE24">
+<input type="checkbox" id="sp_MOBILE" name="sp_MOBILE" value="T" class="fChk sellTypeAll sellTypeCafe24" checked="checked" data-target="img_MOBILE">
+<input type="checkbox" id="sp_MOBILE_D" name="sp_MOBILE_D" value="T" class="fChk sellTypeAll sellTypeCafe24" checked="checked" data-target="img_MOBILE_D">
+<input type="checkbox" id="sp_all_market" name="sp_all_market" value="T" class="fChk">
+<input type="checkbox" id="sp_NCHECKOUT" name="sp_NCHECKOUT" value="T" class="fChk sellTypeAll sellTypeMarket" checked="checked" data-target="img_NCHECKOUT">
+<input type="checkbox" id="sp_KAKAOPAY" name="sp_KAKAOPAY" value="T" class="fChk sellTypeAll sellTypeMarket" checked="checked" data-target="img_KAKAOPAY">
+<input type="checkbox" id="st_mileage" name="st_mileage" value="T" class="fChk" checked="">
+<input type="checkbox" id="st_deposit" name="st_deposit" value="T" class="fChk" checked="">
+<input type="checkbox" id="sReportGabView" name="sReportGabView" value="T" onclick="setGabview();" class="fChk">
+<select id="rows" name="rows" class="fSelect">
+                        <option value="10" selected="selected">10개씩보기</option>
+                        <option value="20">20개씩보기</option>
+                        <option value="30">30개씩보기</option>
+                        <option value="50">50개씩보기</option>
+                        <option value="100">100개씩보기</option>
+                    </select>
+</form>
+<p>일별 매출내역 [업데이트: 2026-12-15 16:00]</p>
+<table border="1" summary="">
+                    <caption>일별 매출내역</caption>
+                    <colgroup>
+                        <col style="width:110px;">
+                        <col style="width:80px;">
+                        <col style="width:80px;">
+                        <col style="width:100px;">
+                        <col style="width:80px;">
+                        <col style="width:80px;">
+                        <col style="width:80px;">
+                        <col style="width:100px;">
+                                                                        <col style="width:100px;">
+                        <col style="width:140px;">
+                    </colgroup>
+                    <thead>
+                    <tr>
+                        <th scope="col" rowspan="2">일자</th>
+                        <th scope="col" colspan="6">결제완료 주문 <div class="cTip eSmartMode" code="SS.SQ.DA.110"></div></th>
+                                                <th scope="col" rowspan="2">결제합계 <div class="cTip eSmartMode" code="SS.SQ.DA.120"></div></th>
+                        <th scope="col" rowspan="2">환불합계 <div class="cTip eSmartMode" code="SS.SQ.DA.140"></div></th>
+                        <th scope="col" rowspan="2">순매출 <div class="cTip eSmartMode" code="SS.SQ.DA.160"></div></th>
+                    </tr>
+                    <tr>
+                        <th scope="col">주문수</th>
+                        <th scope="col">품목수</th>
+                        <th scope="col">상품구매금액</th>
+                        <th scope="col">배송비</th>
+                        <th scope="col">할인</th>
+                        <th scope="col">쿠폰</th>
+                                                                    </tr>
+                    </thead>
+                                        <tbody class="empty">
+                    <tr>
+                        <td colspan="10">검색 결과가 없습니다.</td>
+                    </tr>
+                    </tbody>
+                                    </table>

@@ -229,26 +229,42 @@ export function monthlyDefaults(html) {
     .map((n) => [attr(n, 'name'), attr(n, 'value') ?? 'T']);
 }
 
-/* [{ month: 'YYYY-MM', orders, items, goods, shipping, discount, coupon, paid, refund, net }]. 매출이 없으면 [] */
-export function readMonthlyPage(html) {
+/* 검색 칸의 숨은 칸 값들: { 이름: 값 }. 없는 이름은 뺀다 */
+export function formValues(html, names) {
+  const form = first(parse(html), (n) => n.tagName === 'form' && attr(n, 'id') === 'searchForm');
+  const out = {};
+  for (const n of form ? all(form, (x) => x.tagName === 'input' && names.includes(attr(x, 'name'))) : []) out[attr(n, 'name')] ??= attr(n, 'value') ?? '';
+  return out;
+}
+
+/* 검색 칸의 '몇 줄씩 보기'(name="rows")에 골라져 있는 수. 없으면 null */
+export function selectedRows(html) {
+  const sel = first(parse(html), (n) => n.tagName === 'select' && attr(n, 'name') === 'rows');
+  const opt = sel && (first(sel, (n) => n.tagName === 'option' && attr(n, 'selected') !== undefined) ?? first(sel, (n) => n.tagName === 'option'));
+  const v = opt ? Number(attr(opt, 'value') ?? textOf(opt)) : NaN;
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+
+/* 월별·일별 매출내역 표. caption으로 표를 찾고, 일자 칸에서 when(정규식)으로 달이나 날을 읽는다. 합계 줄과 '검색 결과가 없습니다.'는 건너뛴다 */
+function readSalesTable(html, caption, when, what) {
   const doc = parse(html);
-  const table = all(doc, (n) => n.tagName === 'table').find((t) => /월별\s*매출내역/.test(textOf(first(t, (n) => n.tagName === 'caption') ?? t)));
-  if (!table) throw new PageError('월별 매출내역 표가 없음');
+  const table = all(doc, (n) => n.tagName === 'table').find((t) => caption.test(textOf(first(t, (n) => n.tagName === 'caption') ?? t)));
+  if (!table) throw new PageError(`${what} 매출내역 표가 없음`);
   const head = grid(all(table, (n) => n.tagName === 'thead').flatMap((t) => (t.childNodes || []).filter((n) => n.tagName === 'tr')));
   const at = {};
   for (const row of head) row.forEach((th, i) => { if (!th || th.attrs?.find((a) => a.name === 'colspan' && a.value !== '1')) return; const t = squeeze(textOf(th)); for (const [k, label] of Object.entries(MONTH_HEAD)) if (t === label) at[k] ??= i; });
   const missing = Object.entries(MONTH_HEAD).filter(([k]) => at[k] === undefined).map(([, label]) => label);
-  if (missing.length) throw new PageError(`월별 매출 칸이 없음: ${missing.join(', ')}`);
+  if (missing.length) throw new PageError(`${what} 매출 칸이 없음: ${missing.join(', ')}`);
   const out = [];
   for (const tb of all(table, (n) => n.tagName === 'tbody')) {
     for (const row of grid((tb.childNodes || []).filter((n) => n.tagName === 'tr'))) {
       if (new Set(row).size === 1) continue; // '검색 결과가 없습니다.' 한 칸
-      const day = /(\d{4})\D{1,3}(\d{1,2})(?!\d)/.exec(textOf(row[at.day] ?? { childNodes: [] }));
-      if (!day) continue; // 합계 줄
-      const m = { month: `${day[1]}-${day[2].padStart(2, '0')}` };
+      const key = when(textOf(row[at.day] ?? { childNodes: [] }));
+      if (!key) continue; // 합계 줄
+      const m = { key };
       for (const k of Object.keys(MONTH_HEAD).filter((x) => x !== 'day')) {
         const v = toInt(textOf(row[at[k]]).replace(/원$/, '').replace(/^-$/, '0'));
-        if (v === null) throw new PageError(`월별 매출이 숫자가 아님 (${m.month} ${MONTH_HEAD[k]})`);
+        if (v === null) throw new PageError(`${what} 매출이 숫자가 아님 (${key} ${MONTH_HEAD[k]})`);
         m[k] = v;
       }
       out.push(m);
@@ -257,5 +273,22 @@ export function readMonthlyPage(html) {
   return out;
 }
 
+/* [{ month: 'YYYY-MM', orders, items, goods, shipping, discount, coupon, paid, refund, net }]. 매출이 없으면 [] */
+export function readMonthlyPage(html) {
+  const month = (t) => { const d = /(\d{4})\D{1,3}(\d{1,2})(?!\d)/.exec(t); return d && `${d[1]}-${d[2].padStart(2, '0')}`; };
+  return readSalesTable(html, /월별\s*매출내역/, month, '월별').map(({ key, ...m }) => ({ month: key, ...m }));
+}
+
+// ── 일별 매출 화면(통계 > 매출분석 > 일별 매출, /disp/admin/shop1/report/DailyList). 칸은 월별과 같고 표 이름은 '일별 매출내역'이다.
+// 기간은 검색 칸의 숨은 칸 sStartDate, sEndDate(2026-12-08 모양)이고 처음에는 최근 7일(searchDateRange=7)이다.
+// 2026-12-15 시험 쇼핑몰(매출 없음)에서 본 화면으로 만들었다. 숫자가 있는 줄의 일자 모양은 보지 못해서 2026-12-08, 2026.12.08, 2026년 12월 8일을 모두 읽는다
+/* [{ day: 'YYYY-MM-DD', orders, …, net }]. 매출이 없으면 [] */
+export function readDailyPage(html) {
+  const day = (t) => { const d = /(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})(?!\d)/.exec(t); return d && `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`; };
+  return readSalesTable(html, /일별\s*매출내역/, day, '일별').map(({ key, ...m }) => ({ day: key, ...m }));
+}
+
 /* 받은 파일에 적을 칸 (shop.mjs의 MONTHLY_COLUMNS 순서) */
 export const toMonthlyCells = (m, mall) => [mall, m.month, m.orders, m.items, m.goods, m.shipping, m.discount, m.coupon, m.paid, m.refund, m.net];
+/* 받은 파일에 적을 칸 (shop.mjs의 DAILY_COLUMNS 순서) */
+export const toDailyCells = (m, mall) => [mall, m.day, m.orders, m.items, m.goods, m.shipping, m.discount, m.coupon, m.paid, m.refund, m.net];

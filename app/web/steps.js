@@ -43,13 +43,13 @@ const Steps = (() => {
     if (n === 4) return { text: '구글 시트도 쓸까요?', main: stBtn('구글 연결', () => Google.connect(), 'on'), more: small('나중에 하기', sheetsLater), note: '채팅으로 시트를 찾고 고칠 수 있어요.' };
     if (n === 1) {
       if (st.claude === 'checking' || st.claude === 'unknown') return { text: 'Claude 연결을 확인하는 중이에요.' };
-      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 저절로 넘어가요.' };
+      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 자동으로 넘어가요.' };
       if (st.claude === 'missing') return { text: 'Claude 프로그램을 찾지 못했어요.', main: stBtn('다시 찾기', () => act('/api/claude/check'), 'on'), note: '안 되면 설치를 다시 해 주세요.' };
       return { text: 'Claude에 연결해 주세요.', main: stBtn('Claude 연결', ACTION[1], 'on'), note: 'Claude 앱과 따로 한 번 이어요. 브라우저에서 [승인]만 누르면 돼요.' };
     }
     if (n === 2 && c.use && c.state !== 'ready') {
       if (c.state === 'unknown') return { text: '평소 크롬의 Claude 확장을 확인하는 중이에요.' };
-      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 저절로 넘어가요.' };
+      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 자동으로 넘어가요.' };
       return { text: '평소 크롬에 Claude 확장을 추가해 주세요.', main: stBtn('크롬 확장 열기', store, 'on'), note: '[Chrome에 추가]를 누르면 로그인 화면이 이어서 떠요.' };
     }
     if (n === 2) {

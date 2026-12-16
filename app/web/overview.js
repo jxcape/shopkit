@@ -92,13 +92,38 @@ const Overview = (() => {
       p.bars.some((b) => b.partial) ? el('span', null, el('i', { class: 'box p-part' }), '자료가 일부인 달') : null].filter(Boolean)));
     drawProfit();
   }
-  function drawProfit() {
+  /* 막대 → 그 기간의 일별 막대. 기본은 막대에 마우스를 잠깐(DWELL) 올려 두면 바뀐다(drillMode 'hover'). 지나가기만 해서는 바뀌지 않고,
+     올려 둔 동안 막대 아래에 바뀌기까지 남은 때가 선으로 찬다. 누르면 바로 바뀐다. 'click'이면 눌러야만 바뀐다. 터치는 늘 누르면 바뀐다.
+     일별에서는 왼쪽 위 [월별]이나 Esc로 돌아온다. 돌아온 뒤에는 마우스가 그래프를 한 번 벗어날 때까지 올려 두어도 다시 바뀌지 않는다(calm) */
+  const DWELL = 650;
+  let drill = null, drillMode = 'hover', calm = false, arm = null;
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  function setDrill(key) {
+    drill = key;
+    if (!key) calm = true;
+    const wrap = $('#profit-chart');
+    if (wrap && wrap._hideTip) wrap._hideTip();
+    drawProfit(true);
+  }
+  function disarm() { if (arm) { clearTimeout(arm.timer); arm.line.remove(); arm = null; } }
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && drill) setDrill(null); });
+
+  function drawProfit(fade = false) {
     const wrap = $('#profit-chart'), p = calc()?.profit;
     if (!p || !wrap || !wrap.offsetParent && wrap.clientWidth === 0) return;
+    if (!wrap._drillReady) { wrap._drillReady = true; wrap.addEventListener('pointerleave', () => { calm = false; disarm(); }); }
+    disarm();
     const tip = makeTip(wrap);
     tip.hidden = true;
-    wrap.querySelectorAll(':scope > svg, :scope > .empty').forEach((n) => n.remove());
+    wrap.querySelectorAll(':scope > svg, :scope > .empty, :scope > .drill-bar').forEach((n) => n.remove());
+    $('#profit-legend').querySelector('.drill-none')?.remove();
     if (p.mode === 'wait') return;
+    const bar = drill && p.bars.find((b) => b.key === drill && b.drill);
+    const g = bar ? drawDays(wrap, tip, p, bar) : null;
+    if (!g) { drill = null; drawBars(wrap, tip, p); } else if (fade) g.classList.add('fade-in');
+    if (fade && !g) wrap.querySelector(':scope > svg')?.classList.add('fade-in');
+  }
+  function drawBars(wrap, tip, p) {
     const money = p.money, bars = p.bars, val = (b) => (money ? b.revenue : b.qty);
     const maxV = Math.max(1, ...bars.map(val));
     const { top, step } = niceScale(maxV, money && maxV >= 10000 ? 10000 : 1);
@@ -123,7 +148,8 @@ const Overview = (() => {
       g.append(svg('text', { x: cx, y: H - 24, 'text-anchor': 'middle', class: 'bar-label' }, b.label));
       const sub = b.current ? '진행 중' : b.partial ? '일부' : signPct(b.change && (money ? b.change.revenue : b.change.qty));
       if (sub) g.append(svg('text', { x: cx, y: H - 9, 'text-anchor': 'middle', class: 'bar-sub' + (b.change && !b.current && !b.partial ? ((money ? b.change.revenue : b.change.qty) >= 0 ? ' up' : ' down') : '') }, sub));
-      const hit = svg('rect', { x: m.left + band * i, y: m.top, width: band, height: ph + 26, class: 'hit' });
+      const can = b.drill;
+      const hit = svg('rect', { x: m.left + band * i, y: m.top, width: band, height: ph + 26, class: 'hit' + (can ? ' drillable' : ''), ...(can ? { tabindex: 0, role: 'button', 'aria-label': `${p.mode === 'week' ? b.label : `${b.year}년 ${b.label}`} 일별로 보기` } : {}) });
       const show = (ev) => {
         const r = g.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
         const c = b.cafe24 || b.ext;
@@ -136,13 +162,88 @@ const Overview = (() => {
         tip.replaceChildren(el('div', { class: 't' }, title), ...rows.map(([cl, v, name]) => el('div', { class: 'row' }, cl ? el('i', { style: `background:${cl}` }) : el('i', { class: 'none' }), el('b', null, v), el('span', null, name))));
         placeTip(tip, wrap, r.left - wr.left + ((cx + bw / 2) / W) * r.width, ev.clientY - wr.top);
       };
+      // 올려 둔 동안 막대 아래에 선이 차고, 다 차면 일별로 바뀐다. 다른 막대로 옮기면 처음부터
+      const hold = () => {
+        if (!can || drillMode !== 'hover' || calm || arm?.i === i) return;
+        disarm();
+        const line = svg('line', { x1: x0, x2: x0 + bw, y1: y(0) + 2.5, y2: y(0) + 2.5, class: 'arm' });
+        line.style.animationDuration = `${DWELL}ms`; // CSP 때문에 style 속성으로는 넣지 못한다
+        g.append(line);
+        arm = { i, line, timer: setTimeout(() => { arm = null; setDrill(b.key); }, DWELL) };
+      };
+      hit.addEventListener('pointermove', (ev) => { show(ev); if (ev.pointerType === 'mouse') hold(); });
+      hit.addEventListener('pointerdown', (ev) => { if (!can || ev.pointerType === 'mouse') show(ev); });
+      hit.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') { tip.hidden = true; if (arm?.i === i) disarm(); } });
+      if (can) {
+        hit.addEventListener('click', () => setDrill(b.key));
+        hit.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setDrill(b.key); } });
+      }
+      g.append(hit);
+    });
+    wrap._hideTip = () => { tip.hidden = true; };
+    wrap.prepend(g);
+    return g;
+  }
+  /* 막대 하나의 일별 막대. 같은 셈(판매가 기준 어림 또는 카페24 집계)으로 그린다. 자료가 없는 날은 바닥에 점선, 0원인 날은 바닥에 얇은 막대 */
+  function drawDays(wrap, tip, p, bar) {
+    const { source, days } = Insight.dayBars(S, calc().D, bar, todayStr());
+    if (!source || !days.length) return null;
+    const ext = source === 'cafe24', money = ext || p.priced;
+    const val = (x) => (ext ? (x.cafe24 ? x.cafe24.net : null) : x.own ? (money ? x.own.revenue : x.own.qty) : null);
+    const maxV = Math.max(1, ...days.map((x) => val(x) ?? 0));
+    const { top, step } = niceScale(maxV, money && maxV >= 10000 ? 10000 : 1);
+    const fmtY = money ? fmtMan : fmtInt;
+    const W = Math.max(260, wrap.clientWidth), H = 220;
+    const m = { top: 40, right: 8, bottom: 26, left: Math.max(28, 8 + Math.max(fmtY(0).length, fmtY(top).length) * 7) };
+    const pw = W - m.left - m.right, ph = H - m.top - m.bottom, band = pw / days.length;
+    const bw = Math.max(2, Math.min(22, band * 0.68));
+    const y = (v) => m.top + ph - (Math.max(0, v) / top) * ph;
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'chart bars days', role: 'img', 'aria-label': `${p.mode === 'week' ? bar.label : `${bar.year}년 ${bar.label}`} 일별 ${money ? '매출' : '팔린 수'} 막대그래프` });
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      g.append(svg('line', { x1: m.left, x2: W - m.right, y1: y(v), y2: y(v), class: v === 0 ? 'axis' : 'grid' }));
+      g.append(svg('text', { x: m.left - 6, y: y(v), 'text-anchor': 'end', 'dominant-baseline': 'middle' }, fmtY(v)));
+    }
+    let lastLabel = -Infinity, none = false;
+    days.forEach((x, i) => {
+      const cx = m.left + band * (i + 0.5), x0 = cx - bw / 2, v = val(x), dd = Number(x.date.slice(8, 10));
+      if (v == null) { none = true; g.append(svg('line', { x1: x0, x2: x0 + bw, y1: y(0) - 1.5, y2: y(0) - 1.5, class: 'd-none' })); }
+      else if (Math.round(v) === 0) g.append(svg('rect', { x: x0, y: y(0) - 2, width: bw, height: 2, class: 'p-rev zero' + (ext ? ' ext' : '') }));
+      else {
+        g.append(svg('rect', { x: x0, y: y(v), width: bw, height: Math.max(0, y(0) - y(v)), rx: Math.min(3, bw / 3), class: 'p-rev' + (ext ? ' ext' : '') }));
+        if (!ext && money && x.own.margin > 0) g.append(svg('rect', { x: x0, y: y(x.own.margin), width: bw, height: Math.max(0, y(0) - y(x.own.margin)), rx: Math.min(3, bw / 3), class: 'p-mar' }));
+      }
+      const mark = i === 0 || dd === 1 || dd % 5 === 0 || i === days.length - 1;
+      if (mark && cx - lastLabel >= 22) { lastLabel = cx; g.append(svg('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'bar-label' }, p.mode === 'week' || dd === 1 && i ? `${Number(x.date.slice(5, 7))}/${dd}` : String(dd))); }
+      const hit = svg('rect', { x: m.left + band * i, y: m.top - 6, width: band, height: ph + 22, class: 'hit' });
+      const show = (ev) => {
+        const r = g.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), c = x.cafe24, o = x.own;
+        const won = (v2) => `${fmtInt(Math.round(v2))}원`;
+        const rows = v == null ? [['', '자료 없음', '']]
+          : ext ? [['#b9bdc4', won(c.net), '순매출(카페24)'], ['', won(c.paid), '결제합계'], ['', won(c.refund), '환불합계'], ['', `${fmtInt(c.orders)}건`, '주문'], o && p.priced ? ['#9cc0ec', won(o.revenue), '매출(어림)'] : null]
+            : [money ? ['#9cc0ec', won(o.revenue), '매출(어림)'] : null, money ? ['#1c5cab', won(o.margin), '마진'] : null, ['', `${fmtInt(Math.round(o.qty * 10) / 10)}장`, '팔린 수'],
+              c ? ['#b9bdc4', won(c.net), '카페24 순매출'] : null, o.span > 1 ? ['', `${o.span}일치`, '판매를 나눈 값'] : null];
+        const [yy, mm, d2] = x.date.split('-').map(Number);
+        tip.replaceChildren(el('div', { class: 't' }, `${mm}월 ${d2}일 (${DOW[new Date(Date.UTC(yy, mm - 1, d2)).getUTCDay()]})`), ...rows.filter(Boolean).map(([cl, val2, name]) => el('div', { class: 'row' }, cl ? el('i', { style: `background:${cl}` }) : el('i', { class: 'none' }), el('b', null, val2), name ? el('span', null, name) : null)));
+        placeTip(tip, wrap, r.left - wr.left + ((cx + bw / 2) / W) * r.width, ev.clientY - wr.top);
+      };
       hit.addEventListener('pointermove', show);
       hit.addEventListener('pointerdown', show);
       hit.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hidden = true; });
       g.append(hit);
     });
+    // 왼쪽 위: [월별]로 돌아가기, 이 기간의 이름, 앞뒤 막대로
+    const open = p.bars.filter((b) => b.drill), at = open.indexOf(bar);
+    const nav = (b, text, label) => el('button', { type: 'button', class: 'btn ghost drill-nav', 'aria-label': label, disabled: !b, onclick: () => b && setDrill(b.key) }, text);
+    const name = (b) => (b ? (p.mode === 'week' ? b.label : `${b.year === bar.year ? '' : `${b.year}년 `}${b.label}`) : '');
+    wrap.prepend(el('div', { class: 'drill-bar', style: `left:${Math.max(0, m.left - 10)}px` },
+      el('button', { type: 'button', class: 'btn drill-back', onclick: () => setDrill(null) }, p.mode === 'week' ? '‹ 7일씩' : '‹ 월별'),
+      nav(open[at - 1], '‹', name(open[at - 1])),
+      el('b', { class: 'drill-title' }, p.mode === 'week' ? bar.label : `${bar.year}년 ${bar.label}`),
+      nav(open[at + 1], '›', name(open[at + 1]))));
+    if (none) $('#profit-legend').append(el('span', { class: 'drill-none' }, el('i', { class: 'box p-none' }), '자료 없음'));
     wrap._hideTip = () => { tip.hidden = true; };
     wrap.prepend(g);
+    return g;
   }
 
   // ---------- D. 품목별 추이 ----------
@@ -231,5 +332,7 @@ const Overview = (() => {
   }
 
   function render() { if (!calc()) return; renderAlerts(); renderProfit(); renderTrends(); }
-  return { render, drawProfit, gotoItem };
+  /* 막대 → 일별로 바뀌는 방식: 'hover'(기본, 올려 두면) 또는 'click'(눌러야). 미리 보기에서 견주려고 바꾼다 */
+  const drillHow = (mode) => { if (mode === 'hover' || mode === 'click') { drillMode = mode; disarm(); } return drillMode; };
+  return { render, drawProfit: () => drawProfit(), gotoItem, drillHow, drilled: () => drill };
 })();

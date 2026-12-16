@@ -8,12 +8,14 @@ import { example } from './example.mjs';
 import { planGoods, productsOf, readGoods } from './goods.mjs';
 import { Say } from './http.mjs';
 import { clock, ro } from './korean.mjs';
-import { readMonthlyFile, readSnapshots, sameAsLast, saveGoods, saveMonthly, saveStock, shopInfo, signature } from './shop.mjs';
+import { readDailyFile, readMonthlyFile, readSnapshots, sameAsLast, saveDaily, saveGoods, saveMonthly, saveStock, shopInfo, signature } from './shop.mjs';
 import { clean, toInt } from './stockfile.mjs';
-import { toGoodsCells, toMonthlyCells, toStockCells } from './stockpage.mjs';
+import { toDailyCells, toGoodsCells, toMonthlyCells, toStockCells } from './stockpage.mjs';
 
 const DAY = 86400000;
 const { Ledger } = globalThis;
+/* 'YYYY-MM'의 n달 전 */
+const monthBefore = (month, n) => { const [y, m] = month.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 - n, 1)); return d.toISOString().slice(0, 7); };
 
 export class Office {
   /* checkFile: 저절로 가져온 숫자가 가장 최근 파일과 같아서 새 파일을 만들지 않았을 때, 언제 확인했는지 적는 곳(data 안).
@@ -45,7 +47,7 @@ export class Office {
     const { mall, snapshots, others, uncounted } = this.#files();
     const book = readBook(this.shop, mall), counts = readCounts(this.shop, mall);
     const goods = mall ? readGoods(this.shop, mall) : new Map();
-    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods, monthly: mall ? readMonthlyFile(this.shop, mall) : null });
+    const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods, monthly: mall ? readMonthlyFile(this.shop, mall) : null, daily: mall ? readDailyFile(this.shop, mall) : null });
     const note = { uncounted, skipped: book.skipped + counts.skipped + (mall ? readGoodsBook(this.shop, mall).skipped : 0) };
     const out = { st: st && { ...st, ...note }, mall, snapshots, others, note, goods };
     this.#made = { key, out };
@@ -79,11 +81,12 @@ export class Office {
      상품 목록(판매가·공급가·분류)은 재고와 따로 둔다. 읽혔고 가장 최근 상품 목록과 다를 때만 새 파일을 만든다.
      그래서 판매가만 바뀐 날에는 상품 목록 파일만 늘고, 재고 파일은 숫자가 같으면 늘지 않는다 */
   async fetch({ quiet = false, keep = () => true } = {}) {
-    const { mall, rows, goods, monthly } = await this.cafe24.fetchStock({ quiet });
+    const { mall, rows, goods, monthly, daily } = await this.cafe24.fetchStock({ quiet, dailyHave: (m) => this.#dailyDone(m) });
     if (!rows.length) throw new Say('카페24에 등록된 품목이 없어요.');
     if (!rows.some((r) => r.use === '사용함')) throw new Say('재고관리를 쓰는 품목이 하나도 없어서 저장하지 않았어요. 카페24에서 상품의 재고관리를 "사용함"으로 바꿔 주세요.');
     this.#saveGoods(mall, goods);
     this.#saveMonthly(mall, monthly);
+    this.#saveDaily(mall, daily);
     const cells = rows.map((r) => toStockCells(r, mall));
     const same = !keep() && sameAsLast(this.shop, cells);
     if (same && this.checkFile) {
@@ -102,6 +105,24 @@ export class Office {
     if (!monthly?.length) return;
     const cells = monthly.map((m) => toMonthlyCells(m, mall));
     try { if (!sameAsLast(this.shop, cells, '월매출')) saveMonthly(this.shop, cells, new Date(this.now())); } catch (e) { console.error('월별 매출 저장:', e?.message ?? e); }
+  }
+  /* 일별 매출은 읽은 달만 온다. 앞서 읽어 둔 다른 달(최근 13달 안)과 합쳐 한 벌로 둔다. 가장 최근 것과 같으면 두지 않는다 */
+  #saveDaily(mall, daily) {
+    if (!daily?.rows?.length) return;
+    const months = new Set(daily.months), from = monthBefore(daily.months.reduce((a, b) => (a > b ? a : b)), 12);
+    const keep = (readDailyFile(this.shop, mall)?.rows ?? []).filter((r) => !months.has(r.day.slice(0, 7)) && r.day.slice(0, 7) >= from);
+    const all = [...keep, ...daily.rows].sort((a, b) => (a.day < b.day ? -1 : 1));
+    const cells = all.map((r) => toDailyCells(r, mall));
+    try { if (!sameAsLast(this.shop, cells, '일매출')) saveDaily(this.shop, cells, new Date(this.now())); } catch (e) { console.error('일별 매출 저장:', e?.message ?? e); }
+  }
+  /* 일별 매출을 끝날까지 다 읽어 둔 달들 */
+  #dailyDone(mall) {
+    const done = new Set();
+    for (const r of readDailyFile(this.shop, mall)?.rows ?? []) {
+      const [y, m, d] = r.day.split('-').map(Number);
+      if (d === new Date(y, m, 0).getDate()) done.add(r.day.slice(0, 7));
+    }
+    return done;
   }
   /* 못 읽었으면(null) 지난번 것을 그대로 쓴다. 저장하지 못해도 재고 가져오기는 그대로 끝낸다 */
   #saveGoods(mall, goods) {

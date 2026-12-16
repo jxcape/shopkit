@@ -49,6 +49,7 @@ export function example(today) {
   const st = build({ snapshots, book, counts: [], info: { name: '매장', reorderDays: 21 }, goods: info });
   st.settings.categories = [...new Set(GOODS.map((g) => g.category))];
   st.monthly = { date: today, rows: monthly(st, today) };
+  st.daily = { date: today, rows: daily(st.monthly.rows, today) };
   st.settings.notice = '지금 보이는 상품과 숫자는 모두 예시예요. 위의 [재고 가져오기]를 누르면 우리 가게 숫자로 바뀌어요.';
   return { ...st, example: true, cards: [] };
 }
@@ -72,4 +73,29 @@ function monthly(st, today) {
     const refund = Math.round(net * 0.03 / 1000) * 1000, goods = Math.round(net * 1.07 / 1000) * 1000;
     return { month, orders: Math.round(net / 85000), items: Math.round(net / 60000), goods, shipping: Math.round(net / 85000) * 3000, discount: Math.round(goods * 0.05 / 1000) * 1000, coupon: Math.round(goods * 0.02 / 1000) * 1000, paid: net + refund, refund, net };
   });
+}
+/* 카페24 일별 매출(예시): 달마다 순매출을 그달 오늘까지의 날에 나눈다. 주말에 조금 더 팔리고 날마다 들쭉날쭉하다. 합은 그달 순매출과 같다 */
+function daily(months, today) {
+  let seed = 20261216;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const out = [];
+  for (const m of months) {
+    const [y, mo] = m.month.split('-').map(Number), end = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const days = [];
+    for (let d = 1; d <= end; d++) {
+      const day = `${m.month}-${String(d).padStart(2, '0')}`;
+      if (day > today) break;
+      const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+      days.push({ day, w: (dow === 0 || dow === 6 ? 1.4 : 1) * (rnd() < 0.12 ? 0 : 0.4 + rnd()) });
+    }
+    const sum = days.reduce((a, x) => a + x.w, 0) || 1;
+    let left = m.net;
+    days.forEach((x, i) => {
+      const net = i === days.length - 1 ? left : Math.round((m.net * x.w) / sum / 1000) * 1000;
+      left -= net;
+      const orders = net > 0 ? Math.max(1, Math.round(net / 85000)) : 0;
+      out.push({ day: x.day, orders, items: orders, goods: net, shipping: 0, discount: 0, coupon: 0, paid: net, refund: 0, net });
+    });
+  }
+  return out;
 }

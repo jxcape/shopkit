@@ -22,7 +22,7 @@ async function turnAuto(on) {
     const st = await api('POST', '/api/auto', { on });
     setStatus(st);
     const daily = st.daily === 'on';
-    toast(on ? `켜 둔 동안 3시간마다 가져와요.${daily ? ` ${DAILY_TEXT}` : ''}` : `저절로 가져오기를 껐어요.${daily ? ' 하루 한 번 가져오기도 쉬어요.' : ''} [재고 가져오기]를 누를 때만 가져와요.`, false, undefined, 6000);
+    toast(on ? `켜 둔 동안 3시간마다 가져와요.${daily ? ` ${DAILY_TEXT}` : ''}` : `자동 가져오기를 껐어요.${daily ? ' 하루 한 번 가져오기도 쉬어요.' : ''} [재고 가져오기]를 누를 때만 가져와요.`, false, undefined, 6000);
   } catch (e) { toast(e.message, true); }
 }
 /* 마지막으로 확인한 때와 저절로 가져오기 스위치. 처음 준비를 끝내기 전에는 확인한 때만 */
@@ -36,12 +36,12 @@ function autoPart(st) {
   else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '카페24를 읽지 못했어요. 이어서 실패하면 다음까지 더 오래 기다려요' }, `못 가져옴 · ${hm(new Date(a.next))}에 다시`);
   // 하루 한 번 작업을 이 PC에 등록하지 못했거나 누가 지웠다(윈도우에서만 안다)
   else if (a.on && st.daily === 'off') note = el('span', { class: 'st auto-note', title: '이 PC에 하루 한 번 가져오는 작업을 두지 못했어요. 설치를 다시 하면 다시 해 봐요' }, '켜 둔 동안만 가져와요');
-  const how = '대시보드를 열 때(1시간이 지났으면)와 켜 둔 동안 3시간마다 카페24 재고를 저절로 가져와요.' + (st.daily === 'off' ? '' : ` ${DAILY_TEXT}`) + ' 창은 뜨지 않아요';
+  const how = '대시보드를 열 때(1시간이 지났으면)와 켜 둔 동안 3시간마다 카페24 재고를 자동으로 가져와요.' + (st.daily === 'off' ? '' : ` ${DAILY_TEXT}`) + ' 창은 뜨지 않아요';
   const sw = el('button', {
     type: 'button', class: 'auto-sw', role: 'switch', 'aria-checked': a.on ? 'true' : 'false',
-    title: a.on ? how : `누르면 다시 저절로 가져와요. ${how}`,
+    title: a.on ? how : `누르면 다시 자동으로 가져와요. ${how}`,
     onclick: () => turnAuto(!a.on),
-  }, el('i', { 'aria-hidden': 'true' }), '저절로');
+  }, el('i', { 'aria-hidden': 'true' }), '자동');
   return [el('span', { class: 'auto' }, when, note, sw)];
 }
 function setStatus(st) {
@@ -84,6 +84,7 @@ function setStatus(st) {
       : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
       : p === 'goods' ? '카페24 상품 목록에서 판매가를 읽는 중이에요.'
       : p === 'monthly' ? '카페24 월별 매출을 읽는 중이에요.'
+      : p === 'daily' ? '카페24 일별 매출을 읽는 중이에요.'
       : !st.job.browser ? '카페24를 여는 중이에요.'
       : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
       : `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.`;

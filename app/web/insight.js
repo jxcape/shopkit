@@ -52,12 +52,13 @@
   const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString('ko-KR');
   const pct = (a, b) => Math.round(((a - b) / b) * 100);
 
-  /* 날마다 판매(옵션마다). day 0은 처음 가져온 날(시작점)이고 판매가 없다. covered: 판매를 아는 날 수(1..n-1) */
+  /* 날마다 판매(옵션마다). day 0은 처음 가져온 날(시작점)이고 판매가 없다. covered: 판매를 아는 날 수(1..n-1).
+     span[d]: 그날의 판매가 며칠치를 고르게 나눈 것인가(재고를 그 간격으로 가져왔다). 1이면 그날 판매 그대로 */
   function days(S) {
     const start = parseDate(S.start || S.settings.season_start), end = parseDate(S.settings.as_of);
     const n = Math.max(1, Math.round((end - start) / DAY) + 1);
     const idx = new Map(S.options.map((o, i) => [keyOf(o), i]));
-    const daily = S.options.map(() => new Float64Array(n));
+    const daily = S.options.map(() => new Float64Array(n)), span = new Uint16Array(n);
     const at = (d) => Math.round((parseDate(d) - start) / DAY);
     for (const r of S.records) {
       if (r.src !== 'cafe24' || (r.type !== '판매' && r.type !== '환불')) continue;
@@ -66,10 +67,10 @@
       const q = (r.type === '판매' ? 1 : -1) * Number(r.qty);
       const to = Math.min(n - 1, at(r.date)), from = r.from ? Math.max(0, at(r.from)) : to;
       if (to < 1) continue;
-      if (to <= from) { daily[i][to] += q; continue; }
-      for (let d = from + 1; d <= to; d++) daily[i][d] += q / (to - from);
+      if (to <= from) { daily[i][to] += q; span[to] = Math.max(span[to], 1); continue; }
+      for (let d = from + 1; d <= to; d++) { daily[i][d] += q / (to - from); span[d] = Math.max(span[d], to - from); }
     }
-    return { start, end, n, covered: n - 1, daily };
+    return { start, end, n, covered: n - 1, daily, span };
   }
 
   /* 마지막 날까지 7일씩 거슬러 센 판매. 판매를 다 아는 구간만, 새것부터 */
@@ -144,8 +145,24 @@
      우리가 다 센 달(그달 1일부터 자료가 있고 팔린 상품의 판매가를 모두 앎)은 마진까지 있는 우리 셈을 보이고, 카페24 순매출은 말풍선에만 붙인다.
      증감은 같은 셈끼리만 견준다.
      돌려주는 것: { mode: 'month'|'week'|'wait', bars: [{key, label, source, qty, revenue, margin, partial, current, change, ext}], priced, noPrice, noCost, money, hasExt } */
+  const priceOpts = (S) => S.options.map((o, i) => ({ o, i, price: o.price == null ? null : Number(o.price), cost: o.cost == null ? null : Number(o.cost) }));
+  /* 그날(d, 0이 시작점) 판매의 팔린 수, 판매가 기준 매출과 마진. unpriced: 판매가를 몰라 매출에 넣지 못한 수 */
+  function dayValue(opts, D, d) {
+    let qty = 0, revenue = 0, margin = 0, unpriced = 0;
+    for (const x of opts) {
+      const q = D.daily[x.i][d];
+      if (!q) continue;
+      qty += q;
+      if (x.price != null) revenue += q * x.price; else unpriced += q;
+      if (x.price != null && x.cost != null) margin += q * (x.price - x.cost);
+    }
+    return { qty, revenue, margin, unpriced };
+  }
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const monthEnd = (key) => { const [y, m] = key.split('-').map(Number); return `${key}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+
   function profit(S, D = days(S)) {
-    const opts = S.options.map((o, i) => ({ o, i, price: o.price == null ? null : Number(o.price), cost: o.cost == null ? null : Number(o.cost) }));
+    const opts = priceOpts(S);
     const soldEver = (i) => { for (let d = 1; d < D.n; d++) if (D.daily[i][d]) return true; return false; };
     const products = (pred) => new Set(opts.filter((x) => !x.o.gone && soldEver(x.i) && pred(x)).map((x) => x.o.product || x.o.item)).size;
     const priced = opts.some((x) => x.price != null);
@@ -155,16 +172,16 @@
     const firstSale = extAll.findIndex((r) => r.net || r.paid || r.orders);
     const ext = firstSale < 0 ? [] : extAll.slice(firstSale);
     const hasExt = ext.length > 0;
-    const dayVal = (d) => {
-      let qty = 0, revenue = 0, margin = 0, unpriced = 0;
-      for (const x of opts) {
-        const q = D.daily[x.i][d];
-        if (!q) continue;
-        qty += q;
-        if (x.price != null) revenue += q * x.price; else unpriced += q;
-        if (x.price != null && x.cost != null) margin += q * (x.price - x.cost);
-      }
-      return { qty, revenue, margin, unpriced };
+    const dayVal = (d) => dayValue(opts, D, d);
+    // 막대마다 그 기간의 날(first~last)과, 날마다 값이 하나라도 있는지(drill). 있으면 막대에 올리거나 눌러 일별로 본다
+    const extDays = new Set(((S.daily && S.daily.rows) || []).map((r) => r.day));
+    const ownFirst = iso(D.start + DAY), ownLast = iso(D.start + (D.n - 1) * DAY);
+    const span = (b, first, last) => {
+      b.first = first; b.last = last;
+      let ext = false;
+      for (const d of extDays) if (d >= first && d <= last) { ext = true; break; }
+      b.drill = (D.covered > 0 && first <= ownLast && last >= ownFirst) || ext;
+      return b;
     };
     const add = (bar, d) => { const v = dayVal(d); bar.qty += v.qty; bar.revenue += v.revenue; bar.margin += v.margin; };
     const base = { priced, noPrice, noCost, covered: D.covered, money: priced || hasExt, hasExt };
@@ -180,7 +197,7 @@
         const hi = D.n - 1 - 7 * k, lo = hi - 6, bar = { key: 'w' + k, source: 'own', qty: 0, revenue: 0, margin: 0, partial: false, current: false, from: date(lo), to: date(hi) };
         for (let d = lo; d <= hi; d++) add(bar, d);
         bar.label = `${bar.from.getUTCMonth() + 1}/${bar.from.getUTCDate()}~${bar.to.getUTCMonth() + 1}/${bar.to.getUTCDate()}`;
-        bars.push(bar);
+        bars.push(span(bar, iso(bar.from), iso(bar.to)));
       }
       bars.forEach((b, i) => { b.change = i ? changeOf(b, bars[i - 1]) : null; });
       return { mode: 'week', bars, ...base };
@@ -224,9 +241,26 @@
       for (let day = 1; day <= Math.min(m.lastDay, endOf(p.year, Number(p.key.slice(5)))); day++) { const v = p.daily[day]; if (v) { same.qty += v.qty; same.revenue += v.revenue; same.margin += v.margin; } }
       m.change = { ...changeOf(m, same), sameDays: m.lastDay };
     });
-    for (const m of bars) { delete m.daily; delete m.unpriced; }
+    for (const m of bars) { delete m.daily; delete m.unpriced; span(m, `${m.key}-01`, monthEnd(m.key)); }
     return { mode: 'month', bars, ...base };
   }
+  /* 막대 하나(달이나 7일)의 날마다 값. 수익 변화에서 막대에 올리거나 누르면 그 기간의 일별 막대로 바뀐다.
+     source: 그 막대와 같은 셈('own' 판매가 기준 어림, 'cafe24' 카페24 일별 매출). 그 셈에 그 기간의 날이 하나도 없으면 다른 셈. 둘 다 없으면 null.
+     이번 달은 오늘(today, 'YYYY-MM-DD')까지만 센다. 일별 막대의 합이 달 막대와 같게, 날마다 값은 한 셈의 것만 쓴다.
+     돌려주는 것: { source, days: [{ date, own: {qty, revenue, margin, span} | null, cafe24: {net, paid, …} | null }] }. null은 그날 자료가 없음(0원과 다르다) */
+  function dayBars(S, D, bar, today) {
+    const opts = priceOpts(S), ext = new Map(((S.daily && S.daily.rows) || []).map((r) => [r.day, r]));
+    const last = today && bar.last > today ? today : bar.last, out = [];
+    for (let t = parseDate(bar.first); iso(t) <= last; t += DAY) {
+      const date = iso(t), d = Math.round((t - D.start) / DAY);
+      const own = d >= 1 && d < D.n ? { ...dayValue(opts, D, d), span: D.span[d] || 1 } : null;
+      out.push({ date, own, cafe24: ext.get(date) || null });
+    }
+    const has = (k) => out.some((x) => x[k]);
+    const source = bar.source === 'cafe24' ? (has('cafe24') ? 'cafe24' : has('own') ? 'own' : null) : (has('own') ? 'own' : has('cafe24') ? 'cafe24' : null);
+    return { source, days: out };
+  }
+
   const changeOf = (a, b) => ({ qty: b.qty ? (a.qty - b.qty) / b.qty : null, revenue: b.revenue ? (a.revenue - b.revenue) / b.revenue : null, margin: b.margin ? (a.margin - b.margin) / b.margin : null });
 
   /* 알림: [{kind, level, text, action}] 급한 순(level이 클수록 위). today: 'YYYY-MM-DD'(이 PC의 오늘).
@@ -331,5 +365,5 @@
     return d;
   }
 
-  root.Insight = { RULES, BADGES, DECISIONS, days, weeks, items, profit, alerts, badgeOf, curve };
+  root.Insight = { RULES, BADGES, DECISIONS, days, weeks, items, profit, dayBars, alerts, badgeOf, curve };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

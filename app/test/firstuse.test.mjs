@@ -161,7 +161,7 @@ const READY = { onboarded: true, claude: 'in', cafe24: 'in', last: { ...LAST, at
 
 test('위쪽 상태: 마지막으로 확인한 때와 저절로 가져오기 스위치. 저절로 가져오는 동안에는 안내를 띄우지 않고 [재고 가져오기]도 눌린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors, dir } = await open(t);
-  const sw = page.getByRole('switch', { name: '저절로' });
+  const sw = page.getByRole('switch', { name: '자동' });
   await set(READY);
   assert.match(await text('#status'), /오늘 오후 3:12 확인/);
   assert.equal(await sw.getAttribute('aria-checked'), 'true');
@@ -220,7 +220,7 @@ test('켜 둔 동안 저절로 가져오다 로그인이 풀린 것을 알면 �
 
 test('하루 한 번: 스위치 설명에 PC가 켜져 있으면 열지 않아도 가져온다고 적고, 작업을 두지 못한 PC는 "켜 둔 동안만 가져와요"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors } = await open(t);
-  const sw = page.getByRole('switch', { name: '저절로' });
+  const sw = page.getByRole('switch', { name: '자동' });
   await set({ ...READY, daily: 'on' });
   assert.match(await sw.getAttribute('title'), /PC가 켜져 있으면 대시보드를 열지 않아도 하루 한 번 가져와요/);
   assert.doesNotMatch(await text('#status'), /켜 둔 동안만/);
