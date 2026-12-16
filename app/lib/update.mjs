@@ -126,8 +126,6 @@ const FAIL = {
   busy: '하던 일이 끝나지 않아서 바꾸지 않았어요.',
   other: '새 판으로 바꾸지 못했어요.',
 };
-/* 기다리는 일마다 */
-export const WAITING = { cafe24: '재고를 다 가져오면', chat: '채팅 답이 끝나면', claude: 'Claude 로그인이 끝나면' };
 
 /* 새 기록 자리(data/logs/update-*.log, 열 개까지) */
 function newLog(data) {

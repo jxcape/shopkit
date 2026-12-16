@@ -114,10 +114,11 @@ function Get-Status {
     Get-Content $answer -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 # What the installer printed in its last update run.
-function Show-UpdateLog {
-    Get-ChildItem "$base\data\logs" -Filter 'update-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1 |
-        Get-Content -Encoding UTF8 | Select-Object -Last 12 | ForEach-Object { Write-Output "        | $_" }
+function Get-UpdateLog {
+    $file = Get-ChildItem "$base\data\logs" -Filter 'update-*.log' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+    if ($file) { @(Get-Content -LiteralPath $file.FullName -Encoding UTF8) }
 }
+function Show-UpdateLog { Get-UpdateLog | Select-Object -Last 12 | ForEach-Object { Write-Output "        | $_" } }
 function Wait-Update([scriptblock]$done, [int]$seconds = 120) {
     for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 700) {
         try { $update = (Get-Status).update; if ($update -and (& $done $update)) { return $update } } catch { }
@@ -357,8 +358,12 @@ $since = Get-Date
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $said = Send-Request '/api/update/start'
 $updated = Wait-For { try { (Invoke-RestMethod "http://127.0.0.1:$($before.port)/api/health" -TimeoutSec 3).version -eq $next } catch { $false } } 180
+Write-Output ('        {0} -> {1} answers in {2:N0} s' -f $now, $next, $clock.Elapsed.TotalSeconds)
+# After the new version answers, the installer clears what it moved away and registers the once-a-day task again.
+$finished = Wait-For { "$(Get-UpdateLog)".Contains('새 판으로 바꿨습니다') } 90
+Write-Output ('        the installer ended in {0:N0} s' -f $clock.Elapsed.TotalSeconds)
+Check 'the installer ends' $finished ''
 $after = Get-Health
-Write-Output ('        {0} -> {1} in {2:N0} s' -f $now, $next, $clock.Elapsed.TotalSeconds)
 Show-UpdateLog
 Check 'the new version answers' ($updated -and (Get-Version) -eq $next -and (Get-Marker) -eq 'three') "$(Get-Version) $(Get-Marker) $($said | ConvertTo-Json -Compress)"
 Check 'on the same address with the same key, so the open page comes back' ($after.port -eq $before.port -and $after.token -eq $before.token -and $after.pid -ne $before.pid) "$($before.port)/$($after.port)"
