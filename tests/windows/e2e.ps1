@@ -378,6 +378,8 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 $said = Send-Request '/api/update/start'
 $updated = Wait-For { try { (Invoke-RestMethod "http://127.0.0.1:$($before.port)/api/health" -TimeoutSec 3).version -eq $next } catch { $false } } 180
 Write-Output ('        {0} -> {1} answers in {2:N0} s' -f $now, $next, $clock.Elapsed.TotalSeconds)
+# Read the one-time 'updated' word now: an open page clears it 8 s after showing it, and the installer may take longer than that to finish.
+$told = if ($updated) { try { (Get-Status).update } catch { $null } } else { $null }
 # After the new version answers, the installer clears what it moved away and registers the once-a-day task again.
 $finished = Wait-For { "$(Get-UpdateLog)".Contains('새 판으로 바꿨습니다') } 90
 Write-Output ('        the installer ended in {0:N0} s' -f $clock.Elapsed.TotalSeconds)
@@ -387,8 +389,7 @@ Show-UpdateLog
 Check 'the new version answers' ($updated -and (Get-Version) -eq $next -and (Get-Marker) -eq 'three') "$(Get-Version) $(Get-Marker) $($said | ConvertTo-Json -Compress)"
 Check 'on the same address with the same key, so the open page comes back' ($after.port -eq $before.port -and $after.token -eq $before.token -and $after.pid -ne $before.pid) "$($before.port)/$($after.port)"
 Check 'one dashboard, on the Node in the program folder' ((Get-Node).Count -eq 1 -and (Get-Node).Id -contains $after.pid) "node $((Get-Node).Id), pid $($after.pid)"
-$update = (Get-Status).update
-Check 'it says once which version it is now' ($update.done -eq $next -and -not $update.offer) ($update | ConvertTo-Json -Compress)
+Check 'it says once which version it is now' ($told.done -eq $next -and -not $told.offer) ($told | ConvertTo-Json -Compress)
 Check 'data is untouched' ((Test-Path "$base\data\keep.txt") -and (Test-Path "$base\data\icon.json")) "$(Get-ChildItem "$base\data" -Name)"
 Check 'the shop folder is untouched' (Test-Shop) $shop
 Check 'still the one once-a-day task' ((Get-Daily).ok -and (Get-Daily).name -eq $dailyName) "$(Get-Daily | ConvertTo-Json -Compress)"
