@@ -1,6 +1,6 @@
 // 미리 보기에서만 서버에 붙는 것(server.mjs가 SHOPKIT_PREVIEW=1일 때만 읽는다. 쓰는 사람의 묶음에는 이 폴더가 없다).
 // - 카페24는 가짜다. 연결, 로그인 창, 가져오기의 단계를 시간만 흘려 흉내 내고, 진짜 카페24나 브라우저를 부르지 않는다.
-// - 화면에 미리 보기 줄(bar.js, bar.css)과 모양 후보(looks/이름.css)를 붙이고, 고르는 자료(data.mjs)를 바꾸는 길을 둔다.
+// - 화면에 미리 보기 줄(bar.js, bar.css)과 모양 후보(looks/이름.css), 틀 후보가 조각을 옮기는 것(frame.js)을 붙이고, 고르는 자료(data.mjs)를 바꾸는 길을 둔다.
 // - 주소에 열쇠가 없어도 첫 화면을 열게 한다. 자료가 모두 지어낸 것이고 이 PC 안에서만 열리기 때문이다(Host, Origin 확인은 그대로).
 // 매장 폴더 옆에 미리 보기 표시(.shopkit-preview)가 없으면 아무것도 붙이지 않는다. 진짜 매장 폴더로 켜졌을 때 자료를 지우지 않게.
 import fs from 'node:fs';
@@ -82,9 +82,9 @@ export function hook({ shop, data }) {
     web: {
       open: true,
       health: { preview: BOOT },
-      file: (name) => (name === 'preview-bar.js' ? path.join(HERE, 'bar.js') : name === 'preview-bar.css' ? path.join(HERE, 'bar.css')
+      file: (name) => (name === 'preview-bar.js' ? path.join(HERE, 'bar.js') : name === 'preview-frame.js' ? path.join(HERE, 'frame.js') : name === 'preview-bar.css' ? path.join(HERE, 'bar.css')
         : /^look-[a-z0-9-]+\.css$/.test(name) && looks().includes(name.slice(5, -4)) ? path.join(LOOKS, name.slice(5)) : null),
-      page: (html) => html.replace('</head>', '<link rel="stylesheet" href="preview-bar.css">\n</head>').replace('</body>', '<script src="preview-bar.js"></script>\n</body>'),
+      page: (html) => html.replace('</head>', '<link rel="stylesheet" href="preview-bar.css">\n</head>').replace('</body>', '<script src="preview-frame.js"></script>\n<script src="preview-bar.js"></script>\n</body>'),
     },
     routes: ({ tellData, office }) => ({
       // 새 판: 미리 보기에서는 받지도 바꾸지도 않는다(모양만)

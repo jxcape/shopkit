@@ -1,12 +1,13 @@
 /* 미리 보기 줄. 미리 보기에서만 첫 화면에 붙는다(app/preview/hook.mjs). 쓰는 사람의 대시보드에는 이 파일이 없다.
    고르는 것: 자료(서버의 임시 매장 폴더를 바꾼다), 화면 상태(서버가 알려 준 상태에 덧씌워 보인다. 서버의 상태는 그대로다),
-   막대 → 일별이 바뀌는 방식, 모양 후보(looks 폴더의 css를 덧붙인다), 번호(화면 덩어리마다 작은 번호). 고른 것은 이 브라우저에 기억한다 */
+   막대 → 일별이 바뀌는 방식, 틀 후보(looks 폴더의 css를 덧붙이고 frame.js가 조각을 옮긴다), 모양 후보(looks 폴더의 css를 덧붙인다),
+   번호(화면 덩어리마다 작은 번호). 고른 것은 이 브라우저에 기억한다 */
 'use strict';
 (() => {
   const KEY = 'shopkit.preview.v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 처음 */ }
-  pref = { state: 'now', numbers: false, look: '', dock: '', scroll: '', flow: '', drill: 'hover', ...pref };
+  pref = { state: 'now', numbers: false, frame: '', look: '', dock: '', scroll: '', flow: '', drill: 'hover', ...pref };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* 못 남기면 그만 */ } };
 
   // ---------- 화면 상태 ----------
@@ -112,6 +113,9 @@
     try { await api('POST', '/api/preview/data', { scene: v }); toast('자료를 바꿨어요'); } catch (e) { toast(e.message, true); }
   });
   /* 모양 후보: 메인 화면의 모양과 대화 칸을 여닫는 모양. 고르면 <html>에 표시를 붙이고 looks 폴더의 css를 덧붙인 채 새로 그린다 */
+  /* 틀 후보: 위쪽 줄, 탭, 본문 머리, 맨 아래 한 줄의 자리. 본문 안 덩어리의 모양(아래 '모양')과 따로 고른다 */
+  const FRAMES = [['', '지금 틀'], ['top', '1. 위 한 줄'], ['side', '2. 왼쪽 메뉴']];
+  const framePick = pick('틀', FRAMES, pref.frame, (v) => { pref.frame = v; save(); location.reload(); });
   const LOOKS = [['', '지금 모양'], ['ga', '가. 띠와 줄'], ['na', '나. 할 일 한 줄과 큰 숫자']];
   const DOCKS = [['', '지금'], ['head', '접기 1. 위쪽 [대화] 단추'], ['bubble', '접기 2. 오른쪽 아래 둥근 단추']];
   const FLOWS = [['', '없음'], ['1', '1. 그래프 아래 설명'], ['2', '2. 대화가 먼저 꺼내는 말'], ['12', '1과 2']];
@@ -126,7 +130,7 @@
     dataPick,
     pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
-    lookPick, dockPick, scrollPick, flowPick,
+    framePick, lookPick, dockPick, scrollPick, flowPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')));
   document.body.prepend(bar);
   const barHeight = () => document.body.style.setProperty('--pv-h', `${bar.offsetHeight}px`);
@@ -141,7 +145,7 @@
   api('GET', '/api/preview/info').then((info) => {
     dataPick.querySelector('select').replaceChildren(...info.scenes.map((s) => el('option', { value: s.id, selected: s.id === info.scene }, s.name)));
     // css가 없는 후보는 고르는 자리에 올리지 않는다
-    for (const [sel, list, key, pre] of [[lookPick, LOOKS, 'look', 'main-'], [dockPick, DOCKS, 'dock', 'dock-'], [scrollPick, SCROLLS, 'scroll', 'scroll-']]) {
+    for (const [sel, list, key, pre] of [[framePick, FRAMES, 'frame', 'frame-'], [lookPick, LOOKS, 'look', 'main-'], [dockPick, DOCKS, 'dock', 'dock-'], [scrollPick, SCROLLS, 'scroll', 'scroll-']]) {
       sel.querySelector('select').replaceChildren(...list.filter(([v]) => !v || info.looks.includes(pre + v)).map(([v, text]) => el('option', { value: v, selected: v === pref[key] }, text)));
       if (pref[key] && !info.looks.includes(pre + pref[key])) { pref[key] = ''; save(); location.reload(); }
     }
@@ -150,6 +154,7 @@
   // ---------- 모양 후보 ----------
   function look() {
     const root = document.documentElement;
+    if (pref.frame) { root.dataset.frame = pref.frame; document.head.append(el('link', { rel: 'stylesheet', href: `look-frame-${pref.frame}.css` })); Frame.use(pref.frame); }
     if (pref.look) { root.dataset.look = pref.look; document.head.append(el('link', { rel: 'stylesheet', href: `look-main-${pref.look}.css` })); }
     if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); Dock.refresh(); }
     if (pref.scroll) { root.dataset.scroll = pref.scroll; document.head.append(el('link', { rel: 'stylesheet', href: `look-scroll-${pref.scroll}.css` })); }
@@ -165,7 +170,7 @@
   // ---------- 번호: 화면 덩어리마다. 번호는 늘 같은 덩어리를 가리킨다(보이는 것만 붙는다) ----------
   const BLOCKS = ['#status', '.tabs', '#job', '#steps', '#icon-hint', '#notice', '#alerts-card', '#tiles', '#profit-head', '#profit-chart', '#profit-legend', '#profit-foot',
     '#flow-card', '#trend-card', '#item-card', '#stock-toolbar', '#stock-body', '#burn-card', '#add-card', '#rec-list',
-    '#chat-log', '#chat-quick', '#chat-form', '#first-use .first-use-box', '#sheet', '#update'];
+    '#chat-log', '#chat-quick', '#chat-form', '#first-use .first-use-box', '#sheet', '#update', '#page-head', '#page-foot'];
   const layer = el('div', { class: 'pv-nums', 'aria-hidden': 'true' });
   document.body.append(layer);
   let queued = false;
