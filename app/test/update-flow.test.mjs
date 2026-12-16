@@ -143,7 +143,7 @@ test('새 판 알림은 오른쪽 아래에 뜨고 대화 칸을 가리지 않�
   const s = await install(t, rel);
   const { page, errors } = await openPage(t, s);
   // 화면이 열리면 새 판을 본다. 처음 준비 팝업이 떠 있는 동안에는 알림을 띄우지 않는다
-  await page.waitForFunction(() => STATUS_NOW.update?.offer === true);
+  await page.waitForFunction(() => STATUS_NOW?.update?.offer === true);
   assert.ok(await page.locator('#first-use').isVisible());
   assert.ok(await page.locator('#update').isHidden());
   assert.deepEqual(rel.hits.filter((u) => u === '/latest').length, 1);
@@ -204,14 +204,15 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   await page.locator('#chat-text').fill('안녕');
   await page.locator('#chat-send').click();
   await page.locator('.msg.claude', { hasText: '안녕하세요' }).waitFor();
-  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다
-  fs.writeFileSync(path.join(s.dir, 'delay'), '4000');
+  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다. 받는 데 4초 넘게 걸린 윈도우 Actions가 있어 답을 8초 늦춘다
+  // (답이 먼저 끝나면 기다림 없이 바로 바꾸고 다시 켜져, 기다리는 모습을 보지 못한다)
+  fs.writeFileSync(path.join(s.dir, 'delay'), '8000');
   await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
   await page.locator('#chat-send').click();
-  await page.waitForFunction(() => STATUS_NOW.busy === true);
+  await page.waitForFunction(() => STATUS_NOW?.busy === true);
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
-  await page.waitForFunction(() => STATUS_NOW.update?.phase === 'wait');
+  await page.waitForFunction(() => STATUS_NOW?.update?.phase === 'wait');
   assert.equal(await card.locator('.update-title').textContent(), `${RO} 바꾸는 중`);
   assert.equal(await card.locator('.update-steps').textContent(), '받는 중›바꾸는 중 (채팅 답이 끝나면)›다시 켜는 중');
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
@@ -262,7 +263,7 @@ test('실패하면 지금 판이 그대로 돌고 한 줄로 알린다: 받은 �
   for (const [mode, says] of [['badhash', '받은 파일이 올린 것과 달라서 바꾸지 않았어요. 쓰던 판은 그대로예요.'], ['cut', '새 판을 받지 못했어요. 인터넷 연결을 확인해 주세요. 쓰던 판은 그대로예요.']]) {
     rel.mode = mode;
     await card.getByRole('button', { name: /지금 업데이트|다시 하기/ }).click();
-    await page.waitForFunction((text) => STATUS_NOW.update?.failed === text, says);
+    await page.waitForFunction((text) => STATUS_NOW?.update?.failed === text, says);
     assert.equal(await card.locator('.update-title').textContent(), says, mode);
     assert.deepEqual(await card.locator('button, a').allTextContents(), ['다시 하기', '설치 페이지', '닫기']);
     assert.equal(await card.locator('a').getAttribute('href'), 'https://jxcape.github.io/shopkit/');

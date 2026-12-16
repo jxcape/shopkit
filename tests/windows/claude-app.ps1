@@ -203,7 +203,8 @@ if ($task.ok) {
     $original = [IO.File]::ReadAllText($lib)
     $real = 'https://${mall}.cafe24.com/'
     $patched = $original.Replace($real, 'http://127.0.0.1:' + $fake.Port + '/${mall}/')
-    $aimed = $fake.Port -and ([regex]::Matches($original, [regex]::Escape($real))).Count -eq 3 -and -not $patched.Contains('cafe24.com/disp')
+    # stock, product list, monthly and daily sales
+    $aimed = $fake.Port -and ([regex]::Matches($original, [regex]::Escape($real))).Count -eq 4 -and -not $patched.Contains('cafe24.com/disp')
     Check 'the app is pointed at the fake shop, never at Cafe24' $aimed "port $($fake.Port)"
     $kept = @{}
     foreach ($name in 'onboard.json', 'cafe24.json', 'auto.json', 'checked.json') {
@@ -223,13 +224,13 @@ if ($task.ok) {
             $run = Invoke-Daily
             $now = Get-FakeCounts $fake.Port
             $new = @(Get-Received | Where-Object { $had -notcontains $_ })
-            Write-Output ("        {0}: the shop was asked for {1} stock pages, {2} product list pages, {3} monthly sales pages, {4} other; new files: {5}" -f $round,
-                ($now.stock - $asked.stock), ($now.goods - $asked.goods), ($now.monthly - $asked.monthly), ($now.other - $asked.other), ($new -join ', '))
+            Write-Output ("        {0}: the shop was asked for {1} stock pages, {2} product list pages, {3} monthly sales pages, {4} daily sales pages, {5} other; new files: {6}" -f $round,
+                ($now.stock - $asked.stock), ($now.goods - $asked.goods), ($now.monthly - $asked.monthly), ($now.daily - $asked.daily), ($now.other - $asked.other), ($new -join ', '))
             Check "$($round): it reads and ends by itself" ($run.Ended -and $run.Log.Contains('예약 작업: started') -and $run.Log.Contains('예약 작업: 끝 (이어진 실패 0)')) "$($run.Log)"
             Check "$($round): the stock is in the shop folder" (@($new | Where-Object { $_ -like '*_재고*' }).Count -eq 1) "$new"
             Check "$($round): 100 items, 20 a page: 5 stock pages" (($now.stock - $asked.stock) -eq 5) "$($now.stock - $asked.stock)"
             if ($round -eq 'first of the day') { Check "$($round): it reads the product list and monthly sales too" (($now.goods - $asked.goods) -gt 0 -and ($now.monthly - $asked.monthly) -gt 0) '' }
-            else { Check "$($round): not the product list and monthly sales again" (($now.goods - $asked.goods) -eq 0 -and ($now.monthly - $asked.monthly) -eq 0) '' }
+            else { Check "$($round): not the product list and monthly and daily sales again" (($now.goods - $asked.goods) -eq 0 -and ($now.monthly - $asked.monthly) -eq 0 -and ($now.daily - $asked.daily) -eq 0) '' }
             Check "$($round): no window shows while it runs" ($run.Seen.Procs.Count -and -not $run.Seen.Ours) "$($run.Seen.Procs.Count) processes, $(@($run.Seen.Ours | ForEach-Object { "$($_.Name) $($_.Class) '$($_.Title)'" }) -join ', ')"
             # The next round is due at once: as if an hour had passed with other numbers in the shop
             $new | Where-Object { $_ -like '*_재고*' } | ForEach-Object { Remove-Item -LiteralPath "$shop\받은파일\$_" }
