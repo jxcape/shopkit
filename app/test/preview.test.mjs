@@ -100,7 +100,9 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
   const info = JSON.parse((await c.get('/api/preview/info')).text);
   assert.equal(info.scene, 'weeks');
   assert.deepEqual(info.scenes.map((s) => s.id), ['first', 'weeks', 'alerts', 'year', 'none']);
-  const st = JSON.parse((await c.get('/api/status')).text);
+  // Claude 확인(가짜 Claude Code를 한 번 켠다)이 끝날 때까지 기다린다. 바쁜 윈도우 Actions에서는 1초를 넘는다
+  let st = null;
+  for (let i = 0; i < 150 && st?.claude !== 'in'; i++) { if (st) await sleep(100); st = JSON.parse((await c.get('/api/status')).text); }
   assert.deepEqual([st.onboarded, st.claude, st.cafe24], [true, 'in', 'in']);
   const state = JSON.parse((await c.get('/api/state')).text);
   assert.equal(state.example, false);
