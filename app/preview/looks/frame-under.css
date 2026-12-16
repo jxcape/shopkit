@@ -1,0 +1,10 @@
+/* 이름: 1-2. 탭은 제목 아래 */
+/* 맨 위 한 줄에는 이름과 연결 상태만. 탭은 본문 머리 아래로 내려와 본문과 함께 굴러가고(고른 탭은 옅은 바탕),
+   자동 스위치와 [재고 가져오기]는 그 탭 줄의 오른쪽 끝 */
+@import url('look-frame-common.css');
+.page-head { padding-bottom: 10px; }
+.page-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 2px 14px; }
+.tabs { gap: 2px; margin-left: -10px; padding: 0; }
+.tabs a { flex: none; padding: 5px 10px; border-bottom: 0; border-radius: 6px; }
+.tabs a:hover { background: var(--surface-2); }
+.tabs a[aria-selected="true"] { background: var(--surface-2); color: var(--ink); }

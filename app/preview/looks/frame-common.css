@@ -1,12 +1,10 @@
 /* 이름: (틀 후보들이 같이 쓰는 것) */
-/* 맨 위는 한 줄: 이름, 탭, 연결 상태. 본문 맨 위에 머리(언제 재고인지 · 자동 · [재고 가져오기]), 본문 맨 아래에 한 줄(판 번호, 끄기).
+/* 맨 위는 한 줄: 이름과 연결 상태. 본문 맨 위에 머리(언제 재고인지, 확인한 때), 본문 맨 아래에 한 줄(판 번호, 끄기).
    조각을 자리로 옮기는 것은 frame.js. 맨 위 줄의 높이는 대화 칸 머리와 맞춰 가로선이 이어지게 한다 */
 .top { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .top-row { flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 0 28px; min-height: 52px; padding: 0 max(20px, calc((100% - 1140px) / 2)); }
 .top-name { display: flex; align-items: center; flex: none; }
 .top-name h1 { font-size: 16px; }
-.tabs { flex: none; gap: 2px; padding: 0; }
-.tabs a { flex: none; display: flex; align-items: center; padding: 0 12px; margin-bottom: -1px; }
 .status { align-self: center; margin-left: auto; flex-wrap: nowrap; }
 /* 모두 이어져 있으면 '연결됨' 하나만 */
 .status.all-ok > .st.ok:not(.st-sum) { display: none; }
@@ -24,11 +22,7 @@ main { padding-bottom: 24px; }
 .page-foot-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .page-foot .btn.ghost { padding: 4px 8px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
 
-/* 좁은 창: 이름과 연결 상태가 첫 줄, 탭이 둘째 줄 */
 @media (max-width: 759px) {
-  .top-row { flex-wrap: wrap; gap: 0 12px; min-height: 0; padding: 0 16px; }
-  .top-name, .status { min-height: 46px; }
-  .tabs { order: 3; flex: 1 1 100%; }
-  .tabs a { flex: 1; justify-content: center; min-height: 42px; }
+  .top-row { gap: 0 12px; padding: 0 16px; }
   .page-head .sub { font-size: 18px; }
 }

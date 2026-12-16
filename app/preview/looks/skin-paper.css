@@ -1,0 +1,147 @@
+/* 이름: 흰 바탕과 작은 제목 */
+/* 결 후보: 색, 선, 글자 무게, 단추만 바꾼다(자리는 '틀', 덩어리의 차례와 크기는 '모양'이 맡는다). 틀 1·1-2와 모양 '나'에 얹어 본다.
+   - 바탕은 모두 흰색, 글자는 따뜻한 짙은 회색, 선은 아주 옅게. 그림자와 회색 바탕 판이 없다
+   - 덩어리 제목은 작고 옅게(그 덩어리의 숫자와 그림이 먼저 보이게), 페이지 제목 하나만 크게
+   - 파랑은 한 화면에 한 군데: 본문에서 가장 자주 누르는 단추. 고른 탭, 고른 칩, 스위치는 옅은 회색 바탕이나 같은 파랑
+   - 탭, 칩, 딱지는 테두리 없이 옅은 바탕. 대화의 내 말도 파랑이 아닌 옅은 회색
+   - 대화 칸을 여닫는 띠는 자리를 그대로 두고 색만 뺀다(여닫는 방식은 따로 정한다) */
+:root {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f3f2f0;
+  --ink: #2f2e2b; --ink-2: #6f6e69; --muted: #9b9a97;
+  --line: rgba(55, 53, 47, 0.09); --line-2: rgba(55, 53, 47, 0.16); --grid: rgba(55, 53, 47, 0.08); --axis: rgba(55, 53, 47, 0.22);
+  --accent: #2383e2; --accent-ink: #1a6fc4; --accent-bg: rgba(35, 131, 226, 0.09);
+  --r: 10px; --rail: 44px;
+  --shadow: 0 0 0 1px rgba(15, 15, 15, 0.04), 0 4px 16px rgba(15, 15, 15, 0.08);
+}
+body { color: var(--ink); }
+
+/* 맨 위 줄: 선 없이, 이름은 본문 글자 크기로 */
+.top { border-bottom-color: transparent; }
+.top-row { min-height: 44px; }
+.top-name h1 { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.top .tabs { align-items: center; }
+.top .tabs a { height: 28px; margin: 0; padding: 0 10px; border-bottom: 0; border-radius: 6px; font-weight: 500; color: var(--ink-2); }
+.top .tabs a:hover { background: var(--surface-2); }
+.top .tabs a[aria-selected="true"] { background: var(--surface-2); color: var(--ink); }
+.tabs a { font-weight: 500; }
+.status { font-size: 13px; }
+.st { color: var(--ink-2); }
+.st-sum, .st.last { color: var(--muted); }
+.auto-sw[aria-checked="true"] > i { background: var(--accent); }
+.st-sum > i { width: 6px; height: 6px; }
+
+/* 본문 머리: 페이지에서 가장 큰 글자 */
+.page-head { padding-top: 20px; }
+.page-head .sub { font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+.page-when { margin-top: 8px; font-size: 13.5px; }
+
+/* 단추: 테두리 단추는 옅은 선, 주된 단추 하나만 파랑 */
+.btn { border-radius: 6px; border-color: var(--line-2); font-weight: 500; color: var(--ink); }
+.btn:hover { background: var(--surface-2); }
+.btn.ghost { color: var(--ink-2); }
+.page-head-acts .btn.fetch { min-height: 32px; padding: 0 12px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.page-head-acts .btn.fetch:hover:enabled { background: var(--accent-ink); border-color: var(--accent-ink); }
+.auto-sw { border-color: transparent; padding-left: 0; font-size: 13.5px; color: var(--ink-2); }
+.auto-sw:hover { color: var(--ink); }
+
+/* 덩어리: 제목은 작고 옅게, 덩어리 사이는 옅은 선과 넉넉한 틈 */
+.view > .card { border-top-color: var(--line); padding-top: 22px; padding-bottom: 26px; }
+.view > .card .card-top { margin-bottom: 10px; }
+.view > .card .card-top h2 { font-size: 13.5px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.card-note, .hint { color: var(--muted); }
+.tag { border-radius: 4px; font-weight: 500; background: var(--surface-2); }
+
+/* 알림: 누르는 줄은 올리면 옅은 바탕 */
+.alert-row.act { border-radius: 6px; }
+.alert-text { color: var(--ink); }
+.todo { font-size: 14px; }
+.todo:hover, .todo[aria-expanded="true"] { text-decoration: none; color: var(--ink); }
+.todo[aria-expanded="true"] { box-shadow: inset 0 -1.5px 0 var(--ink); }
+
+/* 숫자 */
+.pwhen { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.pbig b { font-size: 40px; font-weight: 700; }
+.pprev, .pmore { color: var(--ink-2); }
+.tiles.mini .tile .label { font-size: 12.5px; font-weight: 500; }
+.tiles.mini .tile .value { font-size: 20px; }
+
+/* 고르는 것들: 테두리 없이, 고른 것만 옅은 바탕 */
+.chip { border-color: transparent; background: transparent; border-radius: 6px; padding: 4px 9px; color: var(--ink-2); }
+.chip:hover { background: var(--surface-2); }
+.chip[aria-pressed="true"] { background: var(--surface-2); border-color: transparent; color: var(--ink); font-weight: 600; }
+.seg { gap: 2px; padding: 0; background: transparent; }
+.seg button { border-radius: 6px; font-weight: 500; }
+.seg button:hover { background: var(--surface-2); }
+.seg button[aria-pressed="true"] { background: var(--surface-2); box-shadow: none; }
+select.sel { border-color: var(--line-2); border-radius: 6px; font-weight: 500; color: var(--ink-2); }
+.controls { gap: 8px 16px; }
+.lchip { border-color: transparent; background: transparent; padding: 3px 8px 3px 6px; border-radius: 6px; color: var(--ink-2); }
+.lchip:hover { background: var(--surface-2); }
+.lchip i { width: 10px; height: 10px; }
+.lchip.is-off { background: transparent; border-color: transparent; text-decoration: line-through; }
+
+/* 그래프: 파랑 한 가지와 회색. 가로선은 점선 */
+.chart .grid { stroke-dasharray: 2 4; }
+.chart.bars .p-rev { fill: #a9cdf3; }
+.chart.bars .p-mar, .legend i.box.p-mar { fill: #2383e2; background: #2383e2; }
+.chart.bars .p-rev.ext, .legend i.box.p-ext { fill: #dbdad6; background: #dbdad6; }
+.legend i.box.p-rev { background: #a9cdf3; }
+.chart.bars .now { stroke: #2383e2; }
+.chart.bars .bar-val, .chart.bars .bar-label { font-weight: 500; }
+.legend { justify-content: center; color: var(--muted); }
+.legend.lines { justify-content: flex-start; }
+
+/* 품목별 추이: 딱지는 옅은 바탕에 테두리 없이, 줄 사이 선은 옅게 */
+.tbadge { border: 0; border-radius: 999px; padding: 2px 8px; font-weight: 500; }
+.tbadge.steady { background: var(--surface-2); }
+.tbadge.gathering { background: var(--surface-2); color: var(--muted); }
+.t-name b { font-weight: 600; }
+.t-dec { font-weight: 500; }
+.linkish { color: var(--ink-2); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.linkish:hover { color: var(--ink); }
+.c-sold, .t-spark .sp-dot { background: #2383e2; fill: #2383e2; }
+.t-spark .sp-line { stroke: #2383e2; }
+
+/* 아래 한 줄 */
+.page-foot { border-top-color: var(--line); }
+
+/* 대화 칸: 머리는 위쪽 줄과 같은 높이로 선 없이, 내 말은 옅은 회색, 입력은 둥근 상자 하나 */
+.chat { border-left-color: var(--line); }
+.chat-head { min-height: 44px; padding: 0 16px; border-bottom: 0; }
+.chat-head h2 { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.msg { font-size: 14.5px; }
+.msg.me { background: var(--surface-2); border-radius: 16px; padding: 7px 14px; }
+.day-line { font-weight: 500; }
+.day-line::before, .day-line::after { background: var(--line); }
+.doing i { background: var(--muted); }
+.chat-foot { border-top: 0; padding: 4px 16px 14px; }
+.chat-quick .chip, .chat-quick .chip.google { border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--ink-2); }
+.chat-quick .chip:hover { background: var(--surface-2); color: var(--ink); }
+.chat-form { align-items: flex-end; gap: 6px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04); }
+.chat-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+.chat-form textarea { padding: 5px 0; border: 0; border-radius: 0; background: transparent; }
+.chat-form textarea:focus { outline: none; }
+/* 보내기: 글자 대신 둥근 단추(읽어 주는 이름은 그대로 '보내기', '멈춤') */
+#chat-send { flex: none; width: 30px; min-height: 30px; height: 30px; padding: 0; border-radius: 50%; font-size: 0; justify-content: center; }
+#chat-send::after { content: "↑"; font-size: 16px; font-weight: 700; line-height: 1; }
+#chat-send:not(.primary) { background: var(--ink); border-color: var(--ink); color: #fff; }
+#chat-send:not(.primary)::after { content: "■"; font-size: 10px; }
+.chat-first { border-color: var(--line); background: transparent; }
+
+/* 여닫는 띠: 자리는 그대로, 색을 뺀다. 단추는 작은 테두리 없는 네모, 접혔을 때의 세로 글자는 두지 않는다 */
+.chat-rail, .chat-rail.closed { background: var(--surface); border-left-color: var(--line); padding-top: 6px; }
+.chat-rail.closed:hover { background: var(--surface-2); }
+.chat-toggle { width: 32px; height: 32px; gap: 0; border-radius: 6px; background: transparent; color: var(--ink-2); box-shadow: none; }
+.chat-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.chat-toggle:focus-visible { outline: 2px solid var(--accent); }
+.chat-toggle .ic-talk { display: none; width: 20px; height: 20px; }
+.chat-toggle .ic-arrow { width: 18px; height: 18px; stroke-width: 2; }
+.chat-rail.closed .chat-toggle .ic-talk { display: block; }
+.chat-rail.closed .chat-toggle .ic-arrow { display: none; }
+.chat-rail .chat-rail-label, .chat-rail.closed .chat-rail-label { display: none; }
+.chat-rail.has-new .chat-toggle { color: var(--accent); }
+@media (max-width: 1079px) { :root { --rail: 44px; } .chat-toggle { width: 32px; height: 32px; } }
+
+/* 잠깐 뜨는 글, 새 판 알림, 처음 준비 팝업 */
+.update { border-color: var(--line); }
+.first-use-box { border-radius: 12px; }
