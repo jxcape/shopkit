@@ -158,13 +158,13 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     assert.equal(await p.locator('link[href="look-main-na.css"]').count(), 1);
     assert.equal(await p.locator('#alerts .alert-act').count(), 0, '줄마다 단추 대신 줄 자체를 누른다');
     assert.equal(await p.locator('#trend-note').isVisible(), false, '풀이 글을 줄인다');
-    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="대화 칸"]', 'bubble')]);
-    await p.locator('.chat-head .dock-close').waitFor();
-    await p.locator('.chat-head .dock-close').click();
-    await p.locator('.dock-bubble').waitFor();
+    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="대화 칸"]', 'side')]);
+    await p.locator('.chat-head .side-btn[aria-label="대화 접기"]').waitFor();
+    await p.locator('.chat-head .side-btn[aria-label="대화 접기"]').click();
+    await p.locator('.side-fab').waitFor();
     assert.equal(await p.locator('#chat-rail').isVisible(), false, '오른쪽 끝 띠를 쓰지 않는다');
-    await p.locator('.dock-bubble').click();
-    assert.equal(await p.locator('.dock-bubble').isVisible(), false);
+    await p.locator('.side-fab').click();
+    assert.equal(await p.locator('.side-fab').isVisible(), false);
     // 구글 단계의 상태: 누른 뒤에는 처음 준비 팝업에 두 줄과 걸음이 보인다
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g2')]);
     await p.locator('#first-use .g-rows').waitFor();

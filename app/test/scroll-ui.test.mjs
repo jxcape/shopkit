@@ -1,4 +1,4 @@
-// 세로 스크롤 막대는 하나만: 미리 보기의 '스크롤 막대: 본문 하나'(대화 칸은 지금 그대로)와 대화 칸 후보(접기 1, 접기 2)에서
+// 세로 스크롤 막대는 하나만: 미리 보기의 '스크롤 막대: 본문 하나'(대화 칸은 지금 그대로)와 대화 칸 후보(칸 머리에서 접고 구석 단추로 편다)에서
 // 본문과 대화가 다 길어도 화면에 세로 막대가 둘 나오지 않는다.
 // 가만히 둔 때, 대화 칸에 마우스를 올린 때, 대화를 굴리는 때, 좁은 창(대화 덮개를 연 때). 지금 모양은 견주려고 같이 센다.
 // 막대가 그려지는 브라우저로 본다(Playwright가 기본으로 숨기는 막대를 켠다). 맥은 막대를 겹쳐 그려 폭이 0이라 이 검사가 하는 일이 없고, 윈도우에서 진짜로 센다.
@@ -50,8 +50,8 @@ test('세로 스크롤 막대는 하나만: 대화 칸 후보에서 본문과 �
   t.after(async () => { await b.close(); p.kill('SIGKILL'); await done; fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const seen = {};
-  // now: 지금(막대 둘), one: 대화 칸은 지금 그대로 두고 스크롤 막대만 본문 하나, dock1·2: 대화 칸 후보(스크롤 막대를 고르지 않아도 본문 하나)
-  for (const [name, look, dock, scroll] of [['now', '', '', ''], ['one', '', '', 'one'], ['dock1', 'ga', 'head', ''], ['dock2', 'na', 'bubble', '']]) {
+  // now: 지금(막대 둘), one: 대화 칸은 지금 그대로 두고 스크롤 막대만 본문 하나, side: 대화 칸 후보(스크롤 막대를 고르지 않아도 본문 하나)
+  for (const [name, look, dock, scroll] of [['now', '', '', ''], ['one', '', '', 'one'], ['side', 'na', 'side', '']]) {
     for (const [size, viewport] of [['wide', { width: 1366, height: 800 }], ['narrow', { width: 400, height: 800 }]]) {
       const ctx = await b.newContext({ viewport, hasTouch: size === 'narrow' });
       const page = await ctx.newPage();
@@ -101,8 +101,8 @@ test('세로 스크롤 막대는 하나만: 대화 칸 후보에서 본문과 �
       await ctx.close();
     }
   }
-  // 새 판 알림(오른쪽 아래)이 대화 칸을 여닫는 단추(지금의 띠, 접기 2의 둥근 단추)와 겹치지 않는다. 접은 때와 편 때, 넓은 창과 좁은 창
-  for (const dock of ['', 'head', 'bubble']) for (const viewport of [{ width: 1366, height: 800 }, { width: 400, height: 800 }]) for (const open of [true, false]) {
+  // 새 판 알림(오른쪽 아래)이 대화 칸을 여닫는 단추(지금의 띠, 대화 칸 후보의 둥근 단추)와 겹치지 않는다. 접은 때와 편 때, 넓은 창과 좁은 창
+  for (const dock of ['', 'side']) for (const viewport of [{ width: 1366, height: 800 }, { width: 400, height: 800 }]) for (const open of [true, false]) {
     const ctx = await b.newContext({ viewport });
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${info.port}/`);
@@ -113,7 +113,7 @@ test('세로 스크롤 막대는 하나만: 대화 칸 후보에서 본문과 �
     await sleep(400);
     const hit = await page.evaluate(() => {
       const u = document.querySelector('#update').getBoundingClientRect(), shown = (n) => n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[hidden]');
-      return ['#chat-rail', '#chat-toggle', '.dock-bubble', '.dock-head'].filter((q) => {
+      return ['#chat-rail', '#chat-toggle', '.side-fab'].filter((q) => {
         const n = document.querySelector(q);
         if (!shown(n)) return false;
         const r = n.getBoundingClientRect();

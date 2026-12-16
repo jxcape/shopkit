@@ -7,6 +7,11 @@ const Chat = (() => {
   let claude = 'checking';
   let lastText = '';
   let older = null, more = false, loading = false; // 위로 올리면 붙일 지난 대화: 맨 위에 보인 세션, 그 앞이 더 있나
+  /* 후보(<html data-dock="side">, 미리 보기에서만): 대화를 한 줄로 잇지 않고 하나씩 나눠 보인다. 고르는 목록과 새 대화 단추는 미리 보기 쪽이 붙인다.
+     cur: 지금 보이는 대화. null이면 다음 말을 어느 세션에 이을지 서버가 정한다(오늘 대화가 없을 때의 빈 화면), 'new'는 새 대화, 그 밖은 세션 번호.
+     picked: 처음 보일 대화를 정했다. any: 이 PC에 지난 대화가 하나라도 있다 */
+  const split = () => document.documentElement.dataset.dock === 'side';
+  let cur = null, picked = false, any = false;
 
   const log = $('#chat-log'), input = $('#chat-text'), sendBtn = $('#chat-send');
   const tell = (name) => document.dispatchEvent(new CustomEvent(name));
@@ -104,7 +109,9 @@ const Chat = (() => {
 
   // ---------- 지난 대화: 가장 새 세션부터, 위로 올리면 그 앞 세션을 붙인다 ----------
   async function loadLatest() {
+    if (split()) return loadOne();
     const f = await api('GET', '/api/chats/feed');
+    if (split()) return; // 읽어 오는 사이에 나눠 보는 방식으로 바뀌었다(미리 보기가 후보를 늦게 붙인다). 그쪽이 다시 그린다
     older = f.id; more = f.more;
     if (running) {
       // 읽어 오는 사이에 말을 보냈다. 보낸 말과 받는 답은 그대로 두고 지난 대화만 그 앞에 붙인다.
@@ -121,7 +128,46 @@ const Chat = (() => {
     putPin();
     toBottom();
     await fill();
-    if (!more) await top();
+    if (!more && !split()) await top();
+  }
+  /* 나눠 보는 방식: 고른 대화 하나만 보인다. 처음에는 마지막으로 말한 대화가 오늘 것이면 그것, 아니면 빈 새 대화.
+     지난 대화가 하나도 없는 PC에서만 빈 화면에 첫 말(top)을 보인다 */
+  async function loadOne() {
+    older = null; more = false;
+    if (!picked) {
+      const first = (await api('GET', '/api/chats/list'))[0];
+      any = Boolean(first);
+      // 읽어 오는 사이에 새 대화를 누르거나 다른 대화를 골랐으면 그대로 둔다
+      if (!picked) { picked = true; cur = first && dayOf(first.last ?? first.at) === dayOf(Date.now()) ? first.id : null; tell('chat:session'); }
+    }
+    const want = cur;
+    const f = want && want !== 'new' ? await api('GET', `/api/chats/feed?id=${encodeURIComponent(want)}`) : { messages: [] };
+    if (want !== cur && !running) return; // 그사이 다른 대화로 옮겨 갔다
+    if (running) {
+      const i = f.messages.findLastIndex((m) => m.who === 'me' && m.text === lastText);
+      putOlder(i >= 0 && i >= f.messages.length - 2 ? f.messages.slice(0, i) : f.messages);
+      return;
+    }
+    if (!f.messages.length) { empty(); if (!any) await top(); putPin(); return; }
+    log.replaceChildren(...block(f.messages));
+    putPin();
+    toBottom();
+  }
+  /* 목록에서 고른 대화를 연다. 답을 받는 중에는 옮기지 않는다 */
+  async function open(id) {
+    if (running || !split() || id === cur) return;
+    cur = id; picked = true;
+    tell('chat:session');
+    try { await loadOne(); } catch (e) { empty(); }
+  }
+  /* 새 대화: 화면을 비우고, 다음 말은 앞 대화를 붙이지 않은 새 세션으로 간다 */
+  function fresh() {
+    if (running || !split()) return;
+    cur = 'new'; picked = true;
+    empty();
+    putPin();
+    tell('chat:session');
+    input.focus({ preventScroll: true });
   }
   /* 화면이 대화 칸 맨 아래에 붙여 두는 글(흐름 후보 2, 미리 보기에서만). 대화를 다시 읽어도 맨 아래에 다시 붙는다. 모델을 부르지 않는다 */
   let pinned = null;
@@ -141,7 +187,7 @@ const Chat = (() => {
     log.prepend(el('div', { class: 'welcome' }, said, first));
   }
   async function loadOlder() {
-    if (loading || !more || !older) return;
+    if (loading || !more || !older || split()) return;
     loading = true;
     try {
       const f = await api('GET', `/api/chats/feed?before=${encodeURIComponent(older)}`);
@@ -192,8 +238,13 @@ const Chat = (() => {
         line('답을 기다리는 중');
         asks.set(e.id, before(askBox(e)));
         toBottom(); // 물어보는 것은 꼭 보이게
-      } else if (e.t === 'asked') { closeAsk(asks.get(e.id), e.yes); line('생각하는 중'); if (text) { draw(); bubble = null; text = ''; } } else if (e.t === 'error') before(errorBox(e));
-      else if (e.t === 'stopped') before(el('p', { class: 'chat-note' }, '멈췄어요.'));
+      } else if (e.t === 'asked') { closeAsk(asks.get(e.id), e.yes); line('생각하는 중'); if (text) { draw(); bubble = null; text = ''; } } else if (e.t === 'error') {
+        // 고른 대화가 없어졌다: 다시 보내면 서버가 이을 곳을 정한다
+        if (e.kind === 'nosession' && split()) { cur = null; tell('chat:session'); }
+        before(errorBox(e));
+      } else if (e.t === 'stopped') before(el('p', { class: 'chat-note' }, '멈췄어요.'));
+      // 나눠 보는 방식: 이 말이 들어간 세션이 지금 대화가 된다(새 대화가 번호를 얻거나, 커진 대화가 새 세션으로 넘어간 때)
+      else if (e.t === 'session' && split()) { cur = e.id; any = true; tell('chat:session'); }
     }
     (async () => {
       let next = 0, ended = false;
@@ -255,7 +306,7 @@ const Chat = (() => {
     toBottom();
     setRunning(true);
     try {
-      const { turn } = await api('POST', '/api/chat', { text });
+      const { turn } = await api('POST', '/api/chat', split() && cur ? { text, session: cur } : { text });
       follow(turn);
       if (input.value.trim() === text) { input.value = ''; grow(); }
     } catch (e) { mine.remove(); if (line) line.remove(); setRunning(false); input.value = text; grow(); toast(e.message, true); if (!log.children.length) empty(); }
@@ -311,5 +362,5 @@ const Chat = (() => {
   resume();
   /* 미리 보기가 후보를 붙인 뒤 부른다 */
   const refresh = () => jumpDraw();
-  return { onStatus, resume, send, prefill, pin, refresh };
+  return { onStatus, resume, send, prefill, pin, refresh, open, fresh, current: () => cur, busy: () => running, list: () => api('GET', '/api/chats/list') };
 })();

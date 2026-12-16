@@ -1,0 +1,53 @@
+/* 이름: 칸 머리에서 접고, 구석 단추로 편다 */
+/* 오른쪽 끝의 띠를 쓰지 않는다. 열려 있으면 대화 칸 머리 오른쪽의 »로 접고, 접혀 있으면 오른쪽 아래 구석의 둥근 단추 하나만 남는다.
+   칸 머리 왼쪽은 지금 대화의 이름(누르면 지난 대화 목록), 그 옆은 새 대화. 조각을 붙이는 것은 dock-side.js.
+   스크롤 막대는 본문 하나만(scroll-one.css를 같이 쓴다) */
+@import url('look-scroll-one.css');
+:root { --rail: 0px; --chat: 400px; }
+.chat-rail { display: none !important; }
+@media (min-width: 1080px) {
+  body { --side: var(--chat); }
+  body.chat-folded { --side: 0px; }
+}
+@media (max-width: 1079px) { :root { --rail: 0px; } }
+
+/* 칸 머리: 대화 이름 ▾ · (빈 곳) · 새 대화 · 접기 */
+.chat-head { position: relative; gap: 2px; min-height: 44px; padding: 0 8px 0 10px; }
+.chat-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.side-gap { flex: 1; }
+.side-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: calc(100% - 76px); height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.side-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-name .ic { width: 14px; height: 14px; color: var(--muted); }
+.side-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-2); cursor: pointer; }
+.side-btn .ic { width: 18px; height: 18px; }
+.side-name:hover, .side-name[aria-expanded="true"], .side-btn:hover:enabled { background: var(--surface-2); color: var(--ink); }
+.side-btn:disabled { opacity: .35; cursor: default; }
+.side-name:focus-visible, .side-btn:focus-visible, .side-item:focus-visible, .side-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 지난 대화 목록: 칸 머리 바로 아래에 뜬다 */
+.side-list { position: absolute; z-index: 5; top: 40px; left: 8px; right: 8px; max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.side-list[hidden] { display: none; }
+.side-item { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.side-item:hover:enabled, .side-item[aria-selected="true"] { background: var(--surface-2); }
+.side-item:disabled { opacity: .45; cursor: default; }
+.side-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-item-day { flex: none; font-size: 12px; color: var(--muted); }
+.side-none { margin: 0; padding: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* 접혔을 때: 오른쪽 아래 구석의 둥근 단추. 접힌 동안 온 새 답은 귀에 수로 붙는다 */
+.side-fab { position: fixed; right: 24px; bottom: 24px; z-index: 47; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--ink); box-shadow: 0 2px 4px rgba(15, 15, 15, .06), 0 6px 20px rgba(15, 15, 15, .12); cursor: pointer; }
+.side-fab[hidden] { display: none; }
+.side-fab:hover { background: var(--surface-2); }
+.side-fab .ic { width: 22px; height: 22px; }
+.side-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alert); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+.side-count[hidden] { display: none; }
+/* 새 판 알림(update.js)도 오른쪽 아래에 뜬다. 둥근 단추가 보이는 동안은 그 위로 올린다 */
+body.chat-folded .update { bottom: 88px; }
+body.chat-folded.update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+@media (max-width: 1079px) {
+  body:not(.chat-on) .update { bottom: 88px; }
+  body:not(.chat-on).update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+}
+/* 대화 하나만 보이므로 말은 위에서부터 쌓는다. 예시 말은 말이 하나도 없는 화면에서만 보인다 */
+.chat-log > :first-child { margin-top: 0; }
+.chat-log:has(> .msg) ~ .chat-foot .chat-quick { display: none; }

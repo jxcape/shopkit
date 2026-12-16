@@ -113,19 +113,19 @@
     try { await api('POST', '/api/preview/data', { scene: v }); toast('자료를 바꿨어요'); } catch (e) { toast(e.message, true); }
   });
   /* 모양 후보: 메인 화면의 모양과 대화 칸을 여닫는 모양. 고르면 <html>에 표시를 붙이고 looks 폴더의 css를 덧붙인 채 새로 그린다 */
-  /* 틀 후보: 위쪽 줄, 탭, 본문 머리, 맨 아래 한 줄의 자리. 본문 안 덩어리의 모양(아래 '모양')과 따로 고른다 */
-  const FRAMES = [['', '지금 틀'], ['top', '1. 위 한 줄'], ['under', '1-2. 탭은 제목 아래']];
+  /* 틀 후보: 위쪽 줄, 본문의 좌우 여백, 본문 머리, 탭 줄, 맨 아래 한 줄의 자리. 본문 안 덩어리의 모양(아래 '모양')과 따로 고른다 */
+  const FRAMES = [['', '지금 틀'], ['under', '위 한 줄과 제목 아래 탭']];
   const framePick = pick('틀', FRAMES, pref.frame, (v) => { pref.frame = v; save(); location.reload(); });
   const LOOKS = [['', '지금 모양'], ['ga', '가. 띠와 줄'], ['na', '나. 할 일 한 줄과 큰 숫자']];
   /* 결 후보: 색, 선, 글자 무게, 단추. 자리(틀)와 덩어리의 차례(모양)는 바꾸지 않는다. 모양의 css 뒤에 붙여 그 위에 얹는다 */
   const SKINS = [['', '지금 결'], ['paper', '흰 바탕과 작은 제목']];
   const skinPick = pick('결', SKINS, pref.skin, (v) => { pref.skin = v; save(); location.reload(); });
-  const DOCKS = [['', '지금'], ['head', '접기 1. 위쪽 [대화] 단추'], ['bubble', '접기 2. 오른쪽 아래 둥근 단추']];
+  const DOCKS = [['', '지금'], ['side', '칸 머리에서 접고, 구석 단추로 편다']];
   const FLOWS = [['', '없음'], ['1', '1. 그래프 아래 설명'], ['2', '2. 대화가 먼저 꺼내는 말'], ['12', '1과 2']];
   const flowPick = pick('흐름', FLOWS, pref.flow, (v) => { pref.flow = v; save(); location.reload(); });
   const lookPick = pick('모양', LOOKS, pref.look, (v) => { pref.look = v; save(); location.reload(); });
   const dockPick = pick('대화 칸', DOCKS, pref.dock, (v) => { pref.dock = v; save(); location.reload(); });
-  /* 스크롤 막대: 대화 칸을 여닫는 모양과 따로 고른다. 접기 1·2는 고르지 않아도 본문 하나다 */
+  /* 스크롤 막대: 대화 칸을 여닫는 모양과 따로 고른다. 대화 칸 후보는 고르지 않아도 본문 하나다 */
   const SCROLLS = [['', '지금(둘)'], ['one', '본문 하나']];
   const scrollPick = pick('스크롤 막대', SCROLLS, pref.scroll, (v) => { pref.scroll = v; save(); location.reload(); });
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
@@ -157,10 +157,10 @@
   // ---------- 모양 후보 ----------
   function look() {
     const root = document.documentElement;
-    if (pref.frame) { root.dataset.frame = pref.frame; document.head.append(el('link', { rel: 'stylesheet', href: `look-frame-${pref.frame}.css` })); Frame.use(pref.frame); }
+    if (pref.frame) { root.dataset.frame = pref.frame; document.head.append(el('link', { rel: 'stylesheet', href: `look-frame-${pref.frame}.css` })); Frame.use(); }
     if (pref.look) { root.dataset.look = pref.look; document.head.append(el('link', { rel: 'stylesheet', href: `look-main-${pref.look}.css` })); }
-    if (pref.skin) { root.dataset.skin = pref.skin; document.head.append(el('link', { rel: 'stylesheet', href: `look-skin-${pref.skin}.css` })); }
-    if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); Dock.refresh(); }
+    if (pref.skin) { root.dataset.skin = pref.skin; document.head.append(el('link', { rel: 'stylesheet', href: `look-skin-${pref.skin}.css` })); Icons.decorate(); }
+    if (pref.dock) { root.dataset.dock = pref.dock; document.head.append(el('link', { rel: 'stylesheet', href: `look-dock-${pref.dock}.css` })); DockSide.use(); }
     if (pref.scroll) { root.dataset.scroll = pref.scroll; document.head.append(el('link', { rel: 'stylesheet', href: `look-scroll-${pref.scroll}.css` })); }
     if (pref.dock || pref.scroll) Chat.refresh();
     if (pref.flow) {
