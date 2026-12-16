@@ -212,7 +212,8 @@ async function main() {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
       live.add(res);
       if (daily && !wantOpen) { wantOpen = true; dailyOnly = false; icon.start(); } // 예약 작업이 켠 것을 사람이 아이콘으로 열었다
-      if (dailyTask.state === null) dailyTask.check();
+      // 예약 작업이 있는지 본다(간격이 옛것이면 다시 등록한다). 없다고 봤어도 다시 본다: 처음 설치할 때는 대시보드가 켜진 뒤에 설치가 등록한다
+      if (dailyTask.state !== 'on') dailyTask.check();
       res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
       res.on('close', () => { live.delete(res); idleSince = Date.now(); auto.changed(); });
       claude.check();
@@ -289,8 +290,8 @@ async function main() {
   writeFileSafe(P.serverFile, JSON.stringify(me), 0o600);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, quit);
   if (!daily) claude.check();
-  // 예약 작업이 있는지 보고, 간격이 이 판과 다르면 다시 등록한다. 설치가 켜지는지만 볼 때는 바로 뒤에 설치가 등록하므로 하지 않는다
-  if (wantOpen || daily) dailyTask.check();
+  // 예약 작업이 켰으면 그 작업의 간격이 이 판과 다른지 보고 다르면 다시 등록한다(설치 없이 새 판으로 바뀐 PC). 아이콘으로 켠 것은 화면이 이어질 때 본다
+  if (daily) dailyTask.check();
   auto.changed();
   console.log(`켜졌습니다: http://127.0.0.1:${port}/`);
   if (daily) { console.log(`예약 작업: ${auto.daily()}`); dailyOnly = true; }
