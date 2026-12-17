@@ -61,6 +61,8 @@ async function open(t, { viewport = { width: 1366, height: 900 }, fill = null, t
   await page.locator('#profit-card').scrollIntoViewIfNeeded();
   return { page, errors };
 }
+// 막대에 올려 둔 채 이만큼(밀리초) 지나면 일별로 바뀐다. 화면 파일에서 그대로 읽는다
+const DWELL = Number(/const DWELL = (\d+);/.exec(fs.readFileSync(path.join(HERE, '..', 'web', 'overview.js'), 'utf8'))[1]);
 const mode = (page) => page.evaluate(() => (document.querySelector('#profit-chart svg.days') ? 'days' : document.querySelector('#profit-chart svg.bars') ? 'months' : 'none'));
 const hits = (page) => page.locator('#profit-chart svg.bars:not(.days) rect.hit');
 /* 그 칸의 한가운데. 그래프가 화면 밖에 있으면 먼저 보이게 굴린다(마우스는 보이는 곳만 누른다).
@@ -81,9 +83,22 @@ test('달 막대에 잠깐 올려 두면 그 달의 일별로 바뀌고, 지나�
   assert.ok(n >= 5, `달 막대 ${n}개`);
   assert.equal(await page.locator('#profit-chart rect.hit.drillable').count(), n, '예시는 모든 달에 일별 자료가 있다');
   assert.equal(await page.locator('#profit-chart rect.hit.drillable').first().evaluate((r) => getComputedStyle(r).cursor), 'pointer');
-  // 막대들 위를 지나간다(한 막대에 0.1초씩)
-  for (let i = 0; i < n; i++) { const [x, y] = await center(hits(page).nth(i)); await page.mouse.move(x, y, { steps: 2 }); await sleep(100); }
-  await page.mouse.move(5, 5);
+  // 막대들 위를 지나간다(한 막대에 0.1초씩). 자리는 미리 한 번에 재 둔다: 막대마다 재면서 가면 느린 PC에서는 재는 동안 한 막대에 머물게 되고,
+  // 그것은 지나간 것이 아니라 올려 둔 것이라 일별로 바뀐다(그래서 다음 막대를 찾지 못해 떨어졌다).
+  // 그래도 한 막대에 오래 머문 차례는 지나간 것으로 치지 않고 다시 지나간다
+  await page.locator('#profit-chart').scrollIntoViewIfNeeded();
+  let passed = false;
+  for (let attempt = 0; attempt < 4 && !passed; attempt++) {
+    if (await mode(page) === 'days') await page.keyboard.press('Escape');
+    await page.mouse.move(5, 5);
+    const spots = await hits(page).evaluateAll((rects) => rects.map((r) => { const b = r.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }));
+    assert.equal(spots.length, n);
+    let longest = 0, at = Date.now();
+    for (const [x, y] of spots) { await page.mouse.move(x, y, { steps: 2 }); await sleep(100); longest = Math.max(longest, Date.now() - at); at = Date.now(); }
+    await page.mouse.move(5, 5);
+    passed = longest < DWELL / 2;
+  }
+  assert.ok(passed, '막대 위를 빠르게 지나가지 못했다(네 번 모두 한 막대에 오래 머묾)');
   await sleep(800);
   assert.equal(await mode(page), 'months', '지나가기만 해서는 바뀌지 않는다');
   // 마지막 달(이번 달)에 올려 둔다: 막대 아래 선이 차다가 바뀐다
