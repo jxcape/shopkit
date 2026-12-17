@@ -31,9 +31,12 @@ function seed(projects, shop, daysAgo, said) {
   fs.mkdirSync(projects, { recursive: true });
   const id = randomUUID();
   let parent = null;
+  // 오늘 대화는 방금 전까지 나눈 것으로 둔다(정오로 두면 오전에 돌릴 때 서버가 켜진 뒤의 것이 되어, 대시보드가 연 대화로 치지 않는다)
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const base = daysAgo === 0 ? Math.max(midnight, Date.now() - (said.length + 1) * 60000) : noon(daysAgo);
   const lines = said.map(([who, text], i) => {
     const uuid = randomUUID();
-    const e = { type: who === 'me' ? 'user' : 'assistant', uuid, parentUuid: parent, sessionId: id, timestamp: new Date(noon(daysAgo) + i * 60000).toISOString(), cwd: shop, isSidechain: false, userType: 'external', version: '2.1.330',
+    const e = { type: who === 'me' ? 'user' : 'assistant', uuid, parentUuid: parent, sessionId: id, timestamp: new Date(base + i * 60000).toISOString(), cwd: shop, isSidechain: false, userType: 'external', version: '2.1.330',
       message: who === 'me' ? { role: 'user', content: text } : { id: `m${i}`, role: 'assistant', model: 'fake', content: [{ type: 'text', text }] } };
     parent = uuid;
     return JSON.stringify(e);
@@ -41,7 +44,7 @@ function seed(projects, shop, daysAgo, said) {
   const file = path.join(projects, `${id}.jsonl`);
   fs.writeFileSync(file, lines.join('\n') + '\n');
   // 마지막으로 말한 때가 그날이 되게(대화 목록은 마지막으로 바뀐 때를 본다)
-  const last = (noon(daysAgo) + (said.length - 1) * 60000) / 1000;
+  const last = (base + (said.length - 1) * 60000) / 1000;
   fs.utimesSync(file, last, last);
   return id;
 }
