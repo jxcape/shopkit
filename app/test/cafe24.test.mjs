@@ -128,7 +128,7 @@ async function mall(t, b, { total = 3, loginMs = 60000, as = 'testmall', link = 
   if (link) fs.writeFileSync(m.linkFile, JSON.stringify(link));
   m.saved = () => JSON.parse(fs.readFileSync(m.linkFile, 'utf8'));
   m.make = (extra = {}) => new Cafe24({
-    dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 120000, // 윈도우 Actions는 느리다: 로그인 창이 보이기까지만 20~28초가 걸린 실행이 있었고, 60초로는 '로그인을 기다리다 그만뒀어요'로 가끔 떨어졌다
+    dir, linkFile: m.linkFile, browsers: async () => [b], headless: true, loginTimeout: 60000, // 윈도우 Actions의 엣지는 느리다
     site: { login: `${origin}/login`, stock: (id, p = 1, size = null) => `${origin}/${id}/admin/stock${size || p > 1 ? `?${size ? `limit=${size}&` : ''}page=${p}` : ''}`, ...(goods ? { goods: (id, p, c) => `${origin}/${id}/admin/goods?page=${p}${c ? `&category=${c}&sub_cate=T` : ''}`, monthly: (id, q) => `${origin}/${id}/admin/monthly${q ? `?${q}` : ''}`, daily: (id, q) => `${origin}/${id}/admin/daily${q ? `?${q}` : ''}` } : {}), mallOf: (u) => (u.startsWith(origin) ? /^\/([a-z]+)\/admin\//.exec(new URL(u).pathname)?.[1] ?? null : null), mallsIn: (domains) => (domains.length ? [m.as] : []) },
     onChange: () => { const p = m.c?.job?.phase ?? null; m.phases.push(p); m.when.push([p, Date.now()]); },
     plain: person(m, how),

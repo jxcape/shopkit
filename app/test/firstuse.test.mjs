@@ -37,11 +37,23 @@ async function open(t, files = {}) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${info.port}/?token=${info.token}`);
   await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null);
-  await sleep(1500); // 켤 때의 확인이 끝나 서버가 더 알려 올 것이 없게
+  await sleep(1500); // 켤 때의 확인이 끝나기를 조금 기다린다
+  // 이 파일은 상태를 직접 넣어 가며 본다(set). 이 서버는 처음 준비를 끝내지 않은 서버라, 그 뒤에 서버가 알려 오는 진짜 상태가 넣어 둔 상태를 덮으면
+  // 보던 화면이 바뀐다(느린 PC에서는 켤 때의 확인이 1.5초보다 늦게 끝나, 닫을 수 있어야 할 팝업이 막는 팝업으로 바뀌어 떨어졌다).
+  // 그래서 여기서부터는 시험이 넣은 상태와, 화면이 지금 상태로 다시 그리는 것만 받는다
+  // (화면을 새로 읽는 시험도 있어, 상태를 넣을 때마다 걸려 있는지 보고 건다)
+  const hold = () => page.evaluate(() => {
+    if (window.putStatus) return;
+    const real = setStatus;
+    let mine = false;
+    window.putStatus = (st) => { mine = true; try { real(st); } finally { mine = false; } };
+    setStatus = (st) => { if (mine || st === STATUS_NOW) real(st); };
+  });
+  await hold();
   const base = { onboarded: false, claude: 'out', cafe24: 'none', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'off', later: true } };
-  const set = (more) => page.evaluate((st) => setStatus(st), { ...base, ...more });
+  const set = async (more) => { await hold(); return page.evaluate((st) => putStatus(st), { ...base, ...more }); };
   /* 상태를 넣고 그 자리에서 누른다. 넣는 것과 누르는 것 사이에 서버가 알려 온 진짜 상태로 다시 그려지면 누를 것이 사라진다 */
-  const press = (more, sel) => page.evaluate(([st, q]) => { setStatus(st); document.querySelector(q).click(); }, [{ ...base, ...more }, sel]);
+  const press = async (more, sel) => { await hold(); return page.evaluate(([st, q]) => { putStatus(st); document.querySelector(q).click(); }, [{ ...base, ...more }, sel]); };
   /* 잠깐 뜨는 글이 꼭 그 글이 될 때까지 기다린다(글을 읽고 견주는 사이에 다른 글로 바뀌지 않게 한 번에 본다) */
   const toastIs = (want) => page.waitForFunction((w) => document.querySelector('#toast').textContent === w, want);
   const text = (sel) => page.locator(sel).innerText();
