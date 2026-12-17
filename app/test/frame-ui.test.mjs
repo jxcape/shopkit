@@ -110,8 +110,18 @@ test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 �
   await page.locator('.tabs a[data-tab="overview"]').click();
   await page.locator('#view-overview:not([hidden])').waitFor();
 
-  // 자동 스위치: 끄면 다시 그려져도 같은 자리에 꺼진 채로 있다
-  await page.locator('#page-acts .auto-sw').click();
+  // 서버가 같은 상태를 다시 알려 와도 단추는 새로 만들지 않는다. 그래서 누르는 도중(누름과 뗌 사이)에 상태가 와도 누른 것이 사라지지 않는다
+  assert.equal(await page.evaluate(() => {
+    const was = ['#page-acts .auto-sw', '#page-acts .btn.fetch', '#status .st', '#page-foot-acts .btn.ghost'].map((q) => document.querySelector(q));
+    setStatus(STATUS_NOW);
+    return was.every((n) => n && n.isConnected);
+  }), true);
+  const sw = await page.locator('#page-acts .auto-sw').boundingBox();
+  await page.mouse.move(sw.x + sw.width / 2, sw.y + sw.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => setStatus(STATUS_NOW));
+  await page.mouse.up();
+  // 자동 스위치: 끄면 같은 자리에 꺼진 채로 있다
   await page.locator('#page-acts .auto-sw[aria-checked="false"]').waitFor();
   await page.locator('#page-acts .auto-sw').click();
   await page.locator('#page-acts .auto-sw[aria-checked="true"]').waitFor();

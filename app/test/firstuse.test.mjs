@@ -40,6 +40,10 @@ async function open(t, files = {}) {
   await sleep(1500); // 켤 때의 확인이 끝나 서버가 더 알려 올 것이 없게
   const base = { onboarded: false, claude: 'out', cafe24: 'none', job: null, last: null, busy: false, icon: false, chrome: { state: 'unknown', use: false, had: false, browser: null }, sheets: { state: 'off', later: true } };
   const set = (more) => page.evaluate((st) => setStatus(st), { ...base, ...more });
+  /* 상태를 넣고 그 자리에서 누른다. 넣는 것과 누르는 것 사이에 서버가 알려 온 진짜 상태로 다시 그려지면 누를 것이 사라진다 */
+  const press = (more, sel) => page.evaluate(([st, q]) => { setStatus(st); document.querySelector(q).click(); }, [{ ...base, ...more }, sel]);
+  /* 잠깐 뜨는 글이 꼭 그 글이 될 때까지 기다린다(글을 읽고 견주는 사이에 다른 글로 바뀌지 않게 한 번에 본다) */
+  const toastIs = (want) => page.waitForFunction((w) => document.querySelector('#toast').textContent === w, want);
   const text = (sel) => page.locator(sel).innerText();
   const shown = (sel) => page.locator(sel).isVisible();
   /* 뒤의 대시보드가 막혔나: 눌리지 않고(inert), 팝업 바탕이 비치지 않는다 */
@@ -49,7 +53,7 @@ async function open(t, files = {}) {
     const bg = getComputedStyle(document.querySelector('#first-use')).backgroundColor;
     return { inert: ['main', 'header', '#chat', '#chat-open'].every((q) => document.querySelector(q).inert), hit: Boolean(hit?.closest('#first-use')), opaque: !/rgba\(.*,\s*0?\.\d+\)$/.test(bg) && bg !== 'transparent' };
   });
-  return { page, set, text, shown, errors, blocked, dir };
+  return { page, set, press, toastIs, text, shown, errors, blocked, dir };
 }
 const LAST = { date: '2026-12-14', at: Date.now(), items: 3 };
 
@@ -160,7 +164,7 @@ const AUTO = { on: true, why: null, running: null, joined: false, fails: 0, next
 const READY = { onboarded: true, claude: 'in', cafe24: 'in', last: { ...LAST, at: new Date().setHours(15, 12) }, auto: AUTO };
 
 test('본문 머리와 탭 줄: 마지막으로 확인한 때와 자동 스위치. 자동으로 가져오는 동안에는 안내를 띄우지 않고 [재고 가져오기]도 눌린다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
-  const { page, set, text, shown, errors, dir } = await open(t);
+  const { page, set, press, toastIs, text, shown, errors, dir } = await open(t);
   const sw = page.getByRole('switch', { name: '자동' });
   await set(READY);
   assert.match(await text('#page-when'), /오늘 오후 3:12 확인/);
@@ -179,16 +183,18 @@ test('본문 머리와 탭 줄: 마지막으로 확인한 때와 자동 스위�
   assert.match(await text('#page-when'), /크롬 탭으로 읽을 때는 쉬어요/);
   await set({ ...READY, onboarded: false, auto: { ...AUTO, why: 'first' } }); // 처음 준비 중에는 스위치를 보이지 않는다
   assert.equal(await sw.count(), 0);
-  // 스위치를 누르면 서버에 남는다
+  // 스위치를 누르면 서버에 남는다. 이 시험의 서버는 처음 준비 전이라 누른 뒤의 대답도 그 상태다. 준비가 끝난 상태로 넘어갈 때마다
+  // 0.3초 뒤에 "준비가 끝났어요"가 뜨므로, 그 글이 지나간 뒤에 눌러 스위치의 글을 덮지 않게 한다
   await set(READY);
-  await sw.click();
-  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('껐어요'));
-  assert.equal(await text('#toast'), '자동으로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.');
+  await sleep(600);
+  await press(READY, '.auto-sw');
+  await toastIs('자동으로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'home/data/auto.json'), 'utf8')).on, false);
   await set({ ...READY, auto: { ...AUTO, on: false } });
-  await sw.click();
-  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('1시간마다'));
-  assert.equal(await text('#toast'), '1시간마다 자동으로 가져와요.'); // 이 시험의 서버는 예약 작업을 모른다(윈도우가 아님)
+  await sleep(600);
+  await press({ ...READY, auto: { ...AUTO, on: false } }, '.auto-sw');
+  await toastIs('1시간마다 자동으로 가져와요.'); // 이 서버는 예약 작업을 두지 않았다
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'home/data/auto.json'), 'utf8')).on, true);
   assert.deepEqual(errors, []);
 });
 

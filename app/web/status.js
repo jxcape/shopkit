@@ -63,14 +63,15 @@ function setStatus(st) {
   // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
   const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
   const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
+  // 아래 자리들은 그릴 것이 지금 것과 같으면 그대로 둔다(putSame). 단추의 할 일은 보이는 글과 속성이 같으면 같다
   // 맨 위 줄: 연결 상태만. 모두 이어져 있으면 '연결됨' 하나로 줄이고(올리면 하나씩 보인다), 하나라도 할 일이 있으면 줄이지 않는다
   const links = [claude, cafe, google].filter(Boolean);
   const allOk = links.every((n) => n.matches('.st.ok'));
-  $('#status').replaceChildren(...(allOk ? [el('span', { class: 'st ok all', title: links.map((n) => n.textContent).join(' · ') }, el('i'), '연결됨')] : links));
+  putSame($('#status'), allOk ? [el('span', { class: 'st ok all', title: links.map((n) => n.textContent).join(' · ') }, el('i'), '연결됨')] : links);
   const auto = autoPart(st);
-  $('#page-when').replaceChildren(...auto.when.filter(Boolean));
-  $('#page-acts').replaceChildren(...[auto.sw, el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기')].filter(Boolean));
-  $('#page-foot-acts').replaceChildren(...[how, el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기')].filter(Boolean));
+  putSame($('#page-when'), auto.when);
+  putSame($('#page-acts'), [auto.sw, el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기')]);
+  putSame($('#page-foot-acts'), [how, el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기')]);
   $('#page-ver').textContent = st.update?.now ? `매장 대시보드 ${st.update.now}` : '매장 대시보드';
 
   const job = $('#job');
@@ -110,7 +111,7 @@ function setStatus(st) {
   const inPopup = Steps.show(st, body);
   job.hidden = !text || inPopup;
   job.classList.toggle('big', big);
-  if (text && !inPopup) job.replaceChildren(...body);
+  if (text && !inPopup) putSame(job, body);
   if (before && before.claude === 'signing' && c === 'in') toast('Claude에 연결했어요');
   showIconHint(st.icon === true && !document.body.classList.contains('first-use-on'));
   Chat.onStatus(st);

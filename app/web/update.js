@@ -56,7 +56,7 @@ const Update = (() => {
     box.hidden = !on;
     document.body.classList.toggle('update-on', on);
     if (on) {
-      box.replaceChildren(...body.filter(Boolean));
+      putSame(box, body); // 같은 알림이면 단추를 새로 만들지 않는다(누르는 도중에 상태가 와도 눌린다)
       document.body.style.setProperty('--update-h', `${box.offsetHeight}px`);
     }
   }

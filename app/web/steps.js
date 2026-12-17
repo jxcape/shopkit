@@ -130,12 +130,13 @@ const Steps = (() => {
         : failNow && must && fail.count > 2 ? small('예시 숫자로 먼저 둘러보기', () => { browse = true; setStatus(STATUS_NOW); })
           : !must ? small('나중에 하기', () => { closed = true; guiding = false; setStatus(STATUS_NOW); }) : null;
       // 위쪽 단추로 연 구글 안내에는 처음 준비의 단계 줄을 넣지 않는다
-      pop.firstElementChild.replaceChildren(...(n === 4 && !guiding ? [] : [row(n)]), ...body.filter(Boolean), ...(foot ? [el('div', { class: 'first-use-foot' }, foot)] : []));
+      // 같은 단계의 같은 글이면 단추를 새로 만들지 않는다(누르는 도중에 상태가 와도 눌린다)
+      putSame(pop.firstElementChild, [n === 4 && !guiding ? null : row(n), body, foot ? el('div', { class: 'first-use-foot' }, foot) : null]);
       return Boolean(job);
     }
-    strip.replaceChildren(row(n), el('div', { class: 'steps-now' },
+    putSame(strip, [row(n), el('div', { class: 'steps-now' },
       el('p', null, st.job ? '위의 안내를 따라 주세요.' : what.text),
-      el('span', { class: 'btns' }, st.job ? null : what.main, small(must ? '처음 준비 이어서 하기' : '크게 보기', () => { closed = false; browse = false; setStatus(STATUS_NOW); }))));
+      el('span', { class: 'btns' }, st.job ? null : what.main, small(must ? '처음 준비 이어서 하기' : '크게 보기', () => { closed = false; browse = false; setStatus(STATUS_NOW); })))]);
     return false;
   }
   return { show, stepOf, choose, failed };

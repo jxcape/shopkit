@@ -44,6 +44,15 @@ function append(node, children) {
     node.append(c.nodeType ? c : document.createTextNode(String(c)));
   }
 }
+/* 그릴 것이 지금 있는 것과 같으면 그대로 둔다(바꿨으면 true). 서버는 상태를 자주 알려 오는데, 그때마다 단추를 새로 만들면
+   누르는 도중(누름과 뗌 사이)에 단추가 바뀌어 누른 것이 사라지고, 키보드로 가 있던 자리도 잃는다 */
+function putSame(box, nodes) {
+  const next = nodes.flat(Infinity).filter((n) => n != null && n !== false);
+  const html = (n) => (typeof n === 'string' ? n : n.nodeType === 1 ? n.outerHTML : n.textContent);
+  if (next.length === box.childNodes.length && next.every((n, i) => html(n) === html(box.childNodes[i]))) return false;
+  box.replaceChildren(...next);
+  return true;
+}
 function svg(tag, attrs, text) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs || {})) if (v != null) node.setAttribute(k, v);

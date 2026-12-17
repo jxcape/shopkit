@@ -61,8 +61,17 @@ async function open(t, { viewport = { width: 1366, height: 900 }, fill = null, t
 }
 const mode = (page) => page.evaluate(() => (document.querySelector('#profit-chart svg.days') ? 'days' : document.querySelector('#profit-chart svg.bars') ? 'months' : 'none'));
 const hits = (page) => page.locator('#profit-chart svg.bars:not(.days) rect.hit');
-/* 그 칸의 한가운데. 화면 밖에 있으면 먼저 보이게 굴린다(마우스는 보이는 곳만 누른다) */
-async function center(loc) { await loc.scrollIntoViewIfNeeded(); const r = await loc.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }
+/* 그 칸의 한가운데. 그래프가 화면 밖에 있으면 먼저 보이게 굴린다(마우스는 보이는 곳만 누른다).
+   그래프는 자료를 다시 받으면 새로 그려지므로 칸이 아니라 그래프의 그릇을 굴리고, 칸의 자리는 그려질 때까지 다시 잰다 */
+async function center(loc) {
+  await loc.page().locator('#profit-chart').scrollIntoViewIfNeeded();
+  for (let i = 0; i < 30; i++) {
+    const r = await loc.boundingBox({ timeout: 2000 }).catch(() => null);
+    if (r) return [r.x + r.width / 2, r.y + r.height / 2];
+    await sleep(100);
+  }
+  throw new Error('그래프의 칸을 찾지 못했다');
+}
 
 test('달 막대에 잠깐 올려 두면 그 달의 일별로 바뀌고, 지나가기만 하면 그대로다. [월별]과 Esc로 돌아온다', { skip, timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t);
