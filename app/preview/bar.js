@@ -1,13 +1,13 @@
 /* 미리 보기 줄. 미리 보기에서만 첫 화면에 붙는다(app/preview/hook.mjs). 쓰는 사람의 대시보드에는 이 파일이 없다.
    고르는 것: 자료(서버의 임시 매장 폴더를 바꾼다), 화면 상태(서버가 알려 준 상태에 덧씌워 보인다. 서버의 상태는 그대로다),
-   막대 → 일별이 바뀌는 방식, 후보(looks 폴더의 css를 덧붙인다. 지금은 흐름 하나), 번호(화면 덩어리마다 작은 번호).
+   막대 → 일별이 바뀌는 방식, 후보(looks 폴더의 css를 덧붙인다. 지금은 흐름, 재고·기록 탭), 번호(화면 덩어리마다 작은 번호).
    고른 것은 이 브라우저에 기억한다 */
 'use strict';
 (() => {
   const KEY = 'shopkit.preview.v1';
   let pref = {};
   try { pref = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 처음 */ }
-  pref = { state: 'now', numbers: false, flow: '', drill: 'hover', ...pref };
+  pref = { state: 'now', numbers: false, flow: '', tabs: '', drill: 'hover', ...pref };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* 못 남기면 그만 */ } };
 
   // ---------- 화면 상태 ----------
@@ -115,12 +115,15 @@
   /* 후보: 고르면 <html>에 표시를 붙이고 looks 폴더의 css를 덧붙인 채 새로 그린다. 좋다고 한 후보는 화면 파일(web)로 옮기고 여기서 뺀다 */
   const FLOWS = [['', '없음'], ['1', '1. 그래프 아래 설명'], ['2', '2. 대화가 먼저 꺼내는 말'], ['12', '1과 2']];
   const flowPick = pick('흐름', FLOWS, pref.flow, (v) => { pref.flow = v; save(); location.reload(); });
+  /* 재고 탭과 기록 탭의 모양. 개요에서 정한 모양(상자 없이 줄로, 알약 딱지)을 두 탭에도 입힌 것 */
+  const TABS_LOOK = [['', '지금'], ['lines', '개요처럼']];
+  const tabsPick = pick('재고·기록 탭', TABS_LOOK, pref.tabs, (v) => { pref.tabs = v; save(); location.reload(); });
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
   bar.append(el('b', { class: 'pv-name' }, '미리 보기'),
     dataPick,
     pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
-    flowPick,
+    flowPick, tabsPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')),
     el('a', { class: 'pv-link', href: 'preview-parts.html', target: '_blank', rel: 'noopener' }, '부품'));
   document.body.prepend(bar);
@@ -140,6 +143,7 @@
   // ---------- 후보 ----------
   function look() {
     const root = document.documentElement;
+    if (pref.tabs) { root.dataset.tabs = pref.tabs; document.head.append(el('link', { rel: 'stylesheet', href: `look-tabs-${pref.tabs}.css` })); }
     if (pref.flow) {
       root.dataset.flow = pref.flow;
       document.head.append(el('link', { rel: 'stylesheet', href: 'look-flow.css' }));
