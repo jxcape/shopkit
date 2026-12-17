@@ -109,6 +109,8 @@ async function openPage(t, s, viewport = WIDE) {
   return { page, errors };
 }
 /* 화면을 다시 읽으면(새 판으로 바뀐 뒤) 이 시험의 카페24는 이어져 있지 않아 같은 팝업이 또 뜬다. 그동안 알림은 숨어 있다 */
+/* 서버가 새 판으로 바뀌면 화면이 스스로 다시 읽힌다. 그 사이(스크립트가 돌기 전)에는 STATUS_NOW가 없고, '?.'는 선언되지 않은 이름을 막아 주지 않는다.
+   그래서 이 파일에서 STATUS_NOW를 기다릴 때는 typeof로 먼저 본다(느린 PC에서 그 틈에 걸리면 ReferenceError로 떨어졌다) */
 async function afterReload(page) {
   await page.waitForFunction(() => document.readyState === 'complete' && typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null);
   await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).waitFor();
@@ -143,7 +145,7 @@ test('새 판 알림은 오른쪽 아래에 뜨고 대화 칸을 가리지 않�
   const s = await install(t, rel);
   const { page, errors } = await openPage(t, s);
   // 화면이 열리면 새 판을 본다. 처음 준비 팝업이 떠 있는 동안에는 알림을 띄우지 않는다
-  await page.waitForFunction(() => STATUS_NOW?.update?.offer === true);
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.offer === true);
   assert.ok(await page.locator('#first-use').isVisible());
   assert.ok(await page.locator('#update').isHidden());
   assert.deepEqual(rel.hits.filter((u) => u === '/latest').length, 1);
@@ -187,7 +189,7 @@ test('새 판 알림은 오른쪽 아래에 뜨고 대화 칸을 가리지 않�
   const saved = JSON.parse(fs.readFileSync(path.join(s.data, 'update.json'), 'utf8'));
   assert.equal(saved.later.version, NEXT);
   await page.reload();
-  await page.waitForFunction(() => STATUS_NOW?.update?.latest);
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.latest);
   await sleep(500);
   assert.ok(await card.isHidden());
   assert.deepEqual(errors, []);
@@ -209,10 +211,10 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   fs.writeFileSync(path.join(s.dir, 'delay'), '8000');
   await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
   await page.locator('#chat-send').click();
-  await page.waitForFunction(() => STATUS_NOW?.busy === true);
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.busy === true);
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
-  await page.waitForFunction(() => STATUS_NOW?.update?.phase === 'wait');
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.phase === 'wait');
   assert.equal(await card.locator('.update-title').textContent(), `새 판 ${NEXT}`); // 아래 줄이 어디까지 왔는지 말한다
   assert.equal(await card.locator('.update-steps').textContent(), '받는 중›바꾸는 중 (채팅 답이 끝나면)›다시 켜는 중');
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
@@ -228,7 +230,7 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   // 답이 끝나면 꺼지고, 다시 켜지면 화면이 저절로 새로 읽힌다
   await page.waitForFunction(() => document.querySelector('#update .update-steps .now')?.textContent === '다시 켜는 중', null, { timeout: 20000 });
   await shot(page, '7-progress-restarting');
-  await page.waitForFunction((v) => STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
+  await page.waitForFunction((v) => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
   assert.equal((await s.health()).version, NEXT);
   const after = s.info();
   assert.notEqual(after.pid, before.pid);
@@ -263,7 +265,7 @@ test('실패하면 지금 판이 그대로 돌고 한 줄로 알린다: 받은 �
   for (const [mode, says] of [['badhash', '받은 파일이 올린 것과 달라서 바꾸지 않았어요. 쓰던 판은 그대로예요.'], ['cut', '새 판을 받지 못했어요. 인터넷 연결을 확인해 주세요. 쓰던 판은 그대로예요.']]) {
     rel.mode = mode;
     await card.getByRole('button', { name: /지금 업데이트|다시 하기/ }).click();
-    await page.waitForFunction((text) => STATUS_NOW?.update?.failed === text, says);
+    await page.waitForFunction((text) => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.failed === text, says);
     assert.equal(await card.locator('.update-title').textContent(), says, mode);
     assert.deepEqual(await card.locator('button, a').allTextContents(), ['다시 하기', '설치 페이지', '닫기']);
     assert.equal(await card.locator('a').getAttribute('href'), 'https://jxcape.github.io/shopkit/');
@@ -284,7 +286,7 @@ test('실패하면 지금 판이 그대로 돌고 한 줄로 알린다: 받은 �
   // [다시 하기]
   rel.mode = 'ok';
   await card.getByRole('button', { name: '다시 하기' }).click();
-  await page.waitForFunction((v) => STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
+  await page.waitForFunction((v) => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
   assert.equal(s.marker(), 'three');
   assert.deepEqual(errors, []);
 });
@@ -298,7 +300,7 @@ test('바꾸다 막히면(파일이 쓰이는 중) 설치가 쓰던 판을 다�
   await card.waitFor();
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
-  await page.waitForFunction(() => STATUS_NOW?.update?.failed, null, { timeout: 30000 });
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.failed, null, { timeout: 30000 });
   await afterReload(page);
   assert.equal(await card.locator('.update-title').textContent(), '쓰고 있는 파일이 있어서 바꾸지 못했어요. 쓰던 판은 그대로예요.');
   const after = s.info();
@@ -323,7 +325,7 @@ test('채팅: "업데이트해 줘"에 [네] 상자가 뜨고, [네]를 누르�
   assert.match(await ask.textContent(), /바꾸는 동안 대시보드가 잠깐 꺼졌다 켜져요\./);
   await shot(page, '10-chat-ask');
   await ask.getByRole('button', { name: '네' }).click();
-  await page.waitForFunction((v) => STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
+  await page.waitForFunction((v) => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
   assert.equal(s.marker(), 'three');
   await page.locator('#chat-log .msg.me', { hasText: '업데이트해 줘' }).waitFor();
   assert.deepEqual(errors, []);
