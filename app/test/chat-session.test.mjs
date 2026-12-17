@@ -44,26 +44,35 @@ test('새 세션에 붙이는 앞 대화: 마지막 여섯 마디를 줄여서 �
   assert.equal(carryText([]), '');
 });
 
-/* 가짜 저장소와 가짜 Claude Code로 Chat 하나. sessions: [{ id, daysAgo, size, said: [[who, text]] }] */
-function setup(t, sessions, more = {}) {
+/* 가짜 저장소와 가짜 Claude Code로 Chat 하나. sessions: [{ id, daysAgo, size, said: [[who, text]] }]
+   installs: 설치할 때 Claude 앱에서 나눈 대화가 있는 폴더('설치')의 세션들. 주면 그 폴더를 installDir로 준다(안 주면 지금처럼 설치 대화가 없다) */
+function setup(t, sessions, more = {}, installs = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-chatsess-'));
-  const shop = path.join(dir, '매장');
+  const shop = path.join(dir, '매장'), setupDir = path.join(dir, '설치');
   fs.mkdirSync(shop);
+  if (installs) fs.mkdirSync(setupDir);
   process.env.FAKE_DIR = dir;
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const list = sessions.map((s) => ({ id: s.id ?? randomUUID(), ...s }));
+  const kept = (installs ?? []).map((s) => ({ id: s.id ?? randomUUID(), ...s }));
+  // 설치 폴더는 링크를 푼 자리로 훑는다(진짜 기록의 cwd도 그 자리다)
+  const setupReal = installs ? fs.realpathSync.native(setupDir) : setupDir;
+  let scans = 0; // 설치 폴더를 훑은 횟수
+  const rows = (ss, cwd) => ss.map((s) => ({ sessionId: s.id, createdAt: noon(s.daysAgo), lastModified: noon(s.daysAgo) + 1000, fileSize: s.size ?? 2000, cwd }));
+  const said = (ss, id) => (ss.find((s) => s.id === id)?.said ?? []).map(([who, text], i) => ({
+    type: who === 'me' ? 'user' : 'assistant', parent_tool_use_id: null, timestamp: new Date(noon(ss.find((s) => s.id === id).daysAgo) + i * 1000).toISOString(),
+    message: who === 'me' ? { role: 'user', content: text } : { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] },
+  }));
   const store = {
-    list: async () => list.map((s) => ({ sessionId: s.id, createdAt: noon(s.daysAgo), lastModified: noon(s.daysAgo) + 1000, fileSize: s.size ?? 2000, cwd: shop })),
-    messages: async (id) => (list.find((s) => s.id === id)?.said ?? []).map(([who, text], i) => ({
-      type: who === 'me' ? 'user' : 'assistant', parent_tool_use_id: null, timestamp: new Date(noon(list.find((s) => s.id === id).daysAgo) + i * 1000).toISOString(),
-      message: who === 'me' ? { role: 'user', content: text } : { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] },
-    })),
+    list: async (d) => { if (d === shop) return rows(list, shop); scans++; return rows(kept, setupReal); },
+    messages: async (id, d) => (d === shop ? said(list, id) : said(kept, id)),
   };
   let today = TODAY;
-  const chat = new Chat({ shop, work: {}, find: () => FAKE, store, today: () => today, ...more });
+  const chat = new Chat({ shop, work: {}, find: () => FAKE, store, today: () => today, installDir: installs ? setupDir : null, ...more });
   const lines = (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return {
-    dir, shop, chat, list,
+    dir, shop, chat, list, store, installs: kept,
+    scans: () => scans,
     put: (name, text) => fs.writeFileSync(path.join(dir, name), text),
     setToday: (d) => { today = d; },
     // 가짜가 불린 차례대로 이어 쓴 세션(없으면 null)과 받은 시스템 프롬프트
@@ -203,6 +212,74 @@ test('대화를 골라 보내기: 번호를 주면 날이 달라도 이어 쓰�
   assert.deepEqual([lost.text, lost.errors.map((e) => [e.kind, e.s])], ['', [['nosession', '그 대화를 찾지 못했어요.']]]);
   assert.deepEqual(none.resumed(), []);
   assert.equal(none.chat.turn.done, true);
+});
+
+/* 설치할 때 Claude 앱에서 나눈 대화. 설치 링크가 Code를 공용 폴더에서 열어 그 폴더의 세션으로 남는다 */
+const INSTALL_SAID = [
+  ['me', '매장 대시보드를 이 PC에 설치해줘. PowerShell 명령은 irm https://raw.githubusercontent.com/jxcape/shopkit/main/install.ps1 | iex 이야.'],
+  ['claude', '설치 스크립트를 먼저 읽어 봤어요. 이상이 없어서 바로 실행할게요.'],
+  ['me', '참고로 리오더는 보통 3주 걸려.'],
+  ['claude', '대시보드가 열렸어요. 이제부터는 대시보드에서 차례로 안내해 드릴게요.'],
+];
+/* 설치 폴더의 세션 셋: 설치 표지가 없는 새것, 표지가 있는 오래된 것, 표지가 있는 그다음으로 새것(이것이 설치 대화다) */
+const INSTALLS = [
+  { daysAgo: 0, said: [['me', '그 폴더에서 다른 일로 연 대화야'], ['claude', '네']] },
+  { daysAgo: 3, said: [['me', '지난달에 Install.PS1 로 Shopkit 깔았어'], ['claude', '그때 깔아 드렸어요']] }, // 표지는 대소문자를 가리지 않는다
+  { daysAgo: 1, said: INSTALL_SAID },
+];
+
+test('설치할 때 나눈 대화: 표지가 든 가장 새 세션 하나가 목록 맨 끝에 붙고, 골라서 읽을 수 있다', async (t) => {
+  const c = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음'], ['claude', '오늘 답']] }], {}, INSTALLS);
+  const got = c.installs[2].id;
+  const list = await c.chat.list();
+  assert.deepEqual(list.map((x) => x.id), [c.list[0].id, got], '대시보드 대화 뒤에 설치 대화 하나');
+  assert.deepEqual(list.at(-1), { id: got, title: '설치할 때 나눈 대화', at: noon(1), last: noon(1) + 1000, install: true });
+  const one = await c.chat.feed(null, got);
+  assert.deepEqual([one.id, one.more, one.install], [got, false, true]);
+  assert.deepEqual(one.messages.map((m) => [m.who, m.text]), INSTALL_SAID);
+  assert.equal(localDate(new Date(one.messages[0].at)), localDate(new Date(noon(1))));
+  // 대시보드 대화가 하나도 없어도 붙는다
+  const only = setup(t, [], {}, INSTALLS);
+  assert.deepEqual((await only.chat.list()).map((x) => [x.title, x.install]), [['설치할 때 나눈 대화', true]]);
+});
+
+test('설치할 때 나눈 대화에서 말하면 이어 쓰지 않고 그 끝부분을 붙인 새 세션으로 간다', async (t) => {
+  const c = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음'], ['claude', '오늘 답']] }], {}, INSTALLS);
+  const r = await talk(c.chat, '아까 설치할 때 말한 리오더 기간 기억해?', undefined, { session: c.installs[2].id });
+  assert.deepEqual([r.text, r.errors], ['안녕하세요', []]);
+  assert.deepEqual(c.resumed(), [null], '그 세션은 이어 쓰지 않는다');
+  assert.match(c.systems()[0], new RegExp(`바로 앞 대화\\(${localDate(new Date(noon(1)))}\\)`));
+  assert.match(c.systems()[0], /<지난대화>\n주인: 매장 대시보드를 이 PC에 설치해줘[^\n]*\nClaude: 설치 스크립트를 먼저 읽어 봤어요[^\n]*\n주인: 참고로 리오더는 보통 3주 걸려\.\nClaude: 대시보드가 열렸어요[^\n]*\n<\/지난대화>$/);
+  assert.ok(!c.systems()[0].includes('오늘 물음'), '오늘의 대시보드 대화는 붙이지 않는다');
+});
+
+test('설치 폴더를 주지 않았거나 매장 폴더와 같거나 표지가 없으면 설치 대화가 없다', async (t) => {
+  const none = setup(t, [{ daysAgo: 0, said: [['me', '오늘 물음']] }]); // installDir를 주지 않았다
+  assert.deepEqual((await none.chat.list()).map((x) => x.install ?? false), [false]);
+  const lost = await talk(none.chat, '이어서', undefined, { session: randomUUID() });
+  assert.deepEqual([lost.text, lost.errors.map((e) => [e.kind, e.s])], ['', [['nosession', '그 대화를 찾지 못했어요.']]]);
+  // 그 폴더에 표지가 있는 세션이 하나도 없다
+  const plain = setup(t, [], {}, [INSTALLS[0]]);
+  assert.deepEqual(await plain.chat.list(), []);
+  const gone = await talk(plain.chat, '이어서', undefined, { session: plain.installs[0].id });
+  assert.deepEqual([gone.text, gone.errors.map((e) => [e.kind, e.s])], ['', [['nosession', '그 대화를 찾지 못했어요.']]]);
+  assert.deepEqual(plain.resumed(), [], 'Claude를 부르기 전에 끝난다');
+  // 설치 폴더가 매장 폴더와 같으면 그 폴더는 설치 대화로 보지 않는다
+  const same = setup(t, [], {}, INSTALLS);
+  const sameChat = new Chat({ shop: same.shop, work: {}, find: () => FAKE, store: same.store, today: () => TODAY, installDir: same.shop });
+  assert.deepEqual(await sameChat.list(), []);
+  assert.deepEqual(await sameChat.feed(null, same.installs[2].id), { id: null, messages: [], more: false });
+});
+
+test('설치 폴더는 다섯 분에 한 번만 훑는다(찾았든 못 찾았든)', async (t) => {
+  const c = setup(t, [], {}, INSTALLS);
+  assert.equal((await c.chat.list()).length, 1);
+  assert.equal((await c.chat.list()).length, 1);
+  assert.equal((await c.chat.feed(null, c.installs[2].id)).install, true);
+  assert.equal(c.scans(), 1, '목록을 두 번 열어도 설치 폴더는 한 번만 훑는다');
+  const plain = setup(t, [], {}, [INSTALLS[0]]);
+  assert.deepEqual([await plain.chat.list(), await plain.chat.list()], [[], []]);
+  assert.equal(plain.scans(), 1, '못 찾은 것도 기억한다');
 });
 
 /* 서버를 켜고, 집 폴더를 FAKE_DIR 안으로 옮겨 가짜가 진짜처럼 세션 기록을 남기게 한다. SDK가 그 기록을 읽는다 */

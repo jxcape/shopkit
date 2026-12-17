@@ -170,6 +170,8 @@ async function main() {
     shop,
     book: new SessionBook(path.join(P.data, 'chat-sessions.json')), // 매장 폴더에서 따로 연 Claude Code 세션은 대화에 넣지 않는다
     firstNote: () => noteForPrompt(readNote(P.data)),
+    // 설치 링크가 Claude 앱의 Code를 이 공용 폴더에서 열어, 설치할 때 나눈 대화는 매장 폴더가 아니라 그 폴더의 세션으로 남는다
+    installDir: process.env.SHOPKIT_INSTALL_DIR || (process.platform === 'win32' ? 'C:\\Users\\Public' : null),
     work: { fetchStock: () => office.fetchStockForChat(fetchByHand), compareStock: (since) => office.compareForChat(since), planRecord: (a) => office.plan(a), saveRecord: (a) => office.record(a), listGoods: () => office.goodsForChat(), planGoods: (a) => office.planGoods(a), saveGoods: (a) => office.saveGoods(a), sheets: sheetWork,
       update: { check: () => updater.forChat(), plan: () => updater.planForChat(), start: (version) => updater.startForChat(version) } },
     onAuthError: () => claude.check(),

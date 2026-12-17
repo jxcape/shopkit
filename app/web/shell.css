@@ -107,6 +107,7 @@ textarea { font: inherit; }
 /* 대화의 첫 말과 설치할 때 나눈 말 */
 .welcome { display: flex; flex-direction: column; gap: 8px; }
 .install-said { font-size: 13px; color: var(--ink-2); }
+.install-see { align-self: flex-start; font-size: 13px; }
 .install-said summary { cursor: pointer; color: var(--muted); }
 .install-said p { margin-top: 6px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; }
 .first-use-btns .btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px; font-weight: 700; background: var(--accent); border-color: var(--accent); color: #fff; }

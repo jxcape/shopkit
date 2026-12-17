@@ -50,8 +50,8 @@ function seed(projects, shop, daysAgo, said) {
 }
 const talk = (n, tag) => Array.from({ length: n }, (_, i) => (i % 2 ? ['claude', `${tag} 답 ${i}. 비니 검정은 이제 ${i}장 남았어요.`] : ['me', `${tag} 물음 ${i}`]));
 
-/* 서버를 켜고 화면을 연다. past: 미리 둘 세션 [며칠 전, 말 목록] */
-async function open(t, { viewport = WIDE, past = [] } = {}) {
+/* 서버를 켜고 화면을 연다. past: 미리 둘 세션 [며칠 전, 말 목록]. install: 설치할 때 Claude 앱에서 나눈 대화(다른 폴더의 세션)의 말 목록 */
+async function open(t, { viewport = WIDE, past = [], install = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-chatui-'));
   const home = path.join(dir, 'user'), shopDir = path.join(dir, '매장');
   fs.mkdirSync(home);
@@ -59,11 +59,15 @@ async function open(t, { viewport = WIDE, past = [] } = {}) {
   const shop = fs.realpathSync.native(shopDir);
   const projects = path.join(home, '.claude', 'projects', shop.replace(/[^a-zA-Z0-9]/g, '-'));
   for (const [daysAgo, said] of past) seed(projects, shop, daysAgo, said);
+  const installDir = path.join(dir, '설치');
+  fs.mkdirSync(installDir);
+  const from = fs.realpathSync.native(installDir);
+  if (install) seed(path.join(home, '.claude', 'projects', from.replace(/[^a-zA-Z0-9]/g, '-')), from, 3, install);
   fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
   // 처음 준비를 끝낸 PC로 연다(끝내기 전의 팝업은 닫히지 않는다)
   fs.mkdirSync(path.join(dir, 'home/data'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'home/data/onboard.json'), JSON.stringify({ done: true }));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: shopDir, SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, SHOPKIT_PORT: '0', SHOPKIT_HOME: path.join(dir, 'home'), SHOP_DIR: shopDir, SHOPKIT_NO_BROWSER: '1', SHOPKIT_CLAUDE: path.join(HERE, 'fake-claude.mjs'), FAKE_DIR: dir, SHOPKIT_INSTALL_DIR: installDir };
   delete env.CLAUDE_CONFIG_DIR;
   const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -271,5 +275,35 @@ test('대화는 하나씩 나뉜다: 마지막으로 말한 것이 어제면 빈
   assert.equal(await page.locator('.chat-item[aria-selected="true"] .chat-item-title').innerText(), '새로 묻는 말');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#chat-list').isVisible(), false, 'Esc로 목록이 닫힌다');
+  assert.deepEqual(errors, []);
+});
+
+test('설치할 때 나눈 대화: 첫 화면에서 열어 읽고, 목록의 맨 끝에 있고, 거기서 말하면 그 끝부분을 붙인 새 대화로 이어진다', { skip, timeout: 120000 }, async (t) => {
+  const install = [['me', '매장 대시보드를 이 PC에 설치해줘. PowerShell 명령은 irm https://raw.githubusercontent.com/jxcape/shopkit/main/install.ps1 | iex 이야.'],
+    ['claude', '설치 스크립트를 먼저 읽어 봤어요. 이상이 없어서 바로 실행할게요.'], ['me', '참고로 리오더는 보통 3주 걸려.'], ['claude', '대시보드가 열렸어요. 이제부터는 대시보드에서 차례로 안내해 드릴게요.']];
+  const { page, errors, dir } = await open(t, { install });
+  const name = () => page.locator('#chat-name-text').innerText();
+  // 대시보드에서 나눈 대화가 없는 첫 화면: 첫 말 위에 설치 대화로 가는 줄. 설치 대화를 저절로 열지는 않는다
+  await page.locator('#chat-log .welcome .install-see').waitFor();
+  assert.deepEqual([await name(), await page.locator('#chat-log > .msg').count()], ['새 대화', 0]);
+  assert.match(await page.locator('#chat-log .welcome').innerText(), /설치할 때 나눈 대화 보기[\s\S]*설치와 연결이 끝났어요/);
+  await page.locator('#chat-log .install-see').click();
+  await page.waitForFunction(() => document.querySelectorAll('#chat-log > .msg').length === 4);
+  assert.equal(await name(), '설치할 때 나눈 대화');
+  assert.match(await page.locator('#chat-log > .msg.me').nth(1).innerText(), /리오더는 보통 3주/);
+  await page.locator('#chat-name').click();
+  await page.waitForFunction(() => document.querySelectorAll('#chat-list .chat-item').length === 1);
+  assert.deepEqual(await page.locator('.chat-item-title').allInnerTexts(), ['설치할 때 나눈 대화']);
+  await page.keyboard.press('Escape');
+  // 거기서 말하면: 설치 대화를 이어 쓰지 않고 새 대화가 열리며, Claude는 설치 대화의 끝부분을 받는다
+  await page.locator('#chat-text').fill('리오더 며칠 걸린다고 했지?');
+  await page.locator('#chat-text').press('Enter');
+  await page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기' && document.querySelector('#chat-name-text').textContent === '리오더 며칠 걸린다고 했지?');
+  const calls = fs.readFileSync(path.join(dir, 'calls.txt'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => !c.args.includes('auth'));
+  assert.equal(calls.some((c) => c.args.some((a) => String(a).startsWith('--resume'))), false, '설치 대화를 이어 쓰지 않는다');
+  assert.match(fs.readFileSync(path.join(dir, 'system.txt'), 'utf8'), /<지난대화>[\s\S]*리오더는 보통 3주 걸려[\s\S]*<\/지난대화>/);
+  await page.locator('#chat-name').click();
+  await page.waitForFunction(() => document.querySelectorAll('#chat-list .chat-item').length === 2);
+  assert.deepEqual(await page.locator('.chat-item-title').allInnerTexts(), ['리오더 며칠 걸린다고 했지?', '설치할 때 나눈 대화']);
   assert.deepEqual(errors, []);
 });

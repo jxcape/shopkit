@@ -1,5 +1,6 @@
 // 채팅. 이 PC의 Claude Code를 매장 폴더에서 돌린다. 지난 대화는 SDK로 읽는다.
 // 화면에는 대화가 한 줄로 이어 보이고, 안에서는 날이 바뀌거나 세션이 커지면 서버가 새 세션으로 넘긴다.
+// 설치할 때 Claude 앱에서 나눈 대화(installDir 폴더의 세션)는 목록 맨 끝에 한 줄로 붙고, 읽기와 끝부분 붙이기만 한다(이어 쓰지 않는다).
 import { createSdkMcpServer, getSessionMessages, listSessions, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -28,6 +29,12 @@ const ROLL_BYTES = 300 * 1024;
 const CARRY_TURNS = 6;
 const CARRY_CHARS = 400;
 const SESSION_ID = /^[0-9a-f-]{36}$/i;
+/* 폴더 견주기. 윈도우는 대소문자를 가리지 않고, 한글 폴더 이름은 자모가 풀린 채로 올 수 있다 */
+const samePath = (p) => path.resolve(p).normalize('NFC').toLowerCase();
+// 설치할 때 나눈 대화 찾기: 설치 폴더의 새 세션을 이만큼만 보고, 한 말에 이 낱말이 모두 들었으면 그 세션으로 본다. 찾았든 못 찾았든 이만큼 기억하고 다시 훑지 않는다
+const INSTALL_SCAN = 20;
+const INSTALL_MARK = ['install.ps1', 'shopkit'];
+const INSTALL_MEMO_MS = 5 * 60 * 1000;
 const SDK_STORE = {
   list: (dir) => listSessions({ dir, limit: 500, includeWorktrees: false }),
   messages: (id, dir) => getSessionMessages(id, { dir }),
@@ -223,10 +230,13 @@ export class SessionBook {
    update는 새 판(check, plan, start. lib/update.mjs의 forChat, planForChat, startForChat)
    book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
    firstNote: 모든 세션의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
+   installDir: 설치할 때 Claude 앱의 Code가 열린 폴더. 그 폴더의 세션에서 설치 대화를 찾아 보여 주고 끝부분만 붙인다(이어 쓰지 않는다). 없거나 매장 폴더와 같으면 설치 대화도 없다
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
 export class Chat {
-  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, firstNote = () => '' }) {
-    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, firstNote, turn: null });
+  #installMemo = null; // 설치 대화를 찾은 결과(못 찾은 것도)와 찾은 때. 5분 동안 그 폴더를 다시 훑지 않는다
+
+  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, firstNote = () => '', installDir = null }) {
+    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, firstNote, installDir, turn: null });
   }
 
   /* 어느 세션에 이어 쓸지는 서버가 정한다. 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 여기서 막히므로 그사이에 넘어가지 않는다.
@@ -380,25 +390,56 @@ export class Chat {
 
   /* 이 매장 폴더에서 대시보드가 연 세션들. 새것부터 */
   async #sessions() {
-    const same = (p) => path.resolve(p).normalize('NFC').toLowerCase();
     const all = await this.store.list(this.shop);
-    return all.filter((s) => !s.cwd || same(s.cwd) === same(this.shop))
+    return all.filter((s) => !s.cwd || samePath(s.cwd) === samePath(this.shop))
       .map((s) => ({ id: s.sessionId, created: s.createdAt ?? s.lastModified, modified: s.lastModified, size: s.fileSize ?? 0 }))
       .filter((s) => !this.book || this.book.mine(s))
       .sort((a, b) => b.created - a.created || b.modified - a.modified);
   }
 
+  /* 설치할 때 Claude 앱에서 나눈 대화 하나. 설치 링크가 그 Code 세션을 공용 폴더에서 열어, 그 대화는 매장 폴더가 아니라 installDir의 세션으로 남는다.
+     그 폴더만(다른 폴더는 훑지 않는다) 새것부터 스무 개를 보고, 설치 표지가 든 가장 새 세션을 준다. 하나를 못 읽으면 그 세션만 건너뛴다 */
+  async #install() {
+    let dir = this.installDir;
+    if (!dir) return null;
+    try { dir = fs.realpathSync.native(dir); } catch { /* 없는 폴더면 준 대로 본다 */ } // 세션 기록의 cwd는 링크를 푼 자리다(매장 폴더도 그렇게 본다)
+    if (samePath(dir) === samePath(this.shop)) return null;
+    if (this.#installMemo && Date.now() - this.#installMemo.at < INSTALL_MEMO_MS) return this.#installMemo.found;
+    let found = null;
+    try {
+      const all = (await this.store.list(dir)).filter((s) => !s.cwd || samePath(s.cwd) === samePath(dir))
+        .map((s) => ({ id: s.sessionId, created: s.createdAt ?? s.lastModified, modified: s.lastModified }))
+        .sort((a, b) => b.created - a.created || b.modified - a.modified).slice(0, INSTALL_SCAN);
+      for (const s of all) {
+        let messages;
+        try { messages = toHistory(await this.store.messages(s.id, dir)); } catch { continue; }
+        if (!messages.some((m) => INSTALL_MARK.every((w) => m.text.toLowerCase().includes(w)))) continue;
+        found = { ...s, messages: messages.map((m) => ({ ...m, at: m.at ?? s.created })) };
+        break;
+      }
+    } catch { found = null; /* 폴더를 훑지 못했으면 없는 것으로 친다 */ }
+    this.#installMemo = { at: Date.now(), found };
+    return found;
+  }
+
   /* 이번 말을 어느 세션에 보낼지와 새 세션에 붙일 앞 대화. gone: 없어진 세션(빼고 새로 시작한다)
-     session: 화면이 고른 대화. 'new'는 앞 대화를 붙이지 않고 새로 시작, 번호는 날짜를 보지 않고 그 세션(커졌으면 새로 시작하며 그 세션의 끝부분을 붙인다), 장부에 없는 번호는 404 */
+     session: 화면이 고른 대화. 'new'는 앞 대화를 붙이지 않고 새로 시작, 번호는 날짜를 보지 않고 그 세션(커졌으면 새로 시작하며 그 세션의 끝부분을 붙인다),
+     설치할 때 나눈 대화의 번호는 이어 쓰지 않고 그 끝부분을 붙인 새 세션, 그 밖에 장부에 없는 번호는 404 */
   async #pick(gone = null, session = null) {
     const all = (await this.#sessions()).filter((s) => s.id !== gone);
     const at = session && session !== 'new' ? all.findIndex((s) => s.id === session) : -1;
-    if (session && session !== 'new' && !gone && at < 0) throw new Say(ERRORS.nosession, 404);
+    // 장부의 세션을 먼저 보고, 거기 없는 번호일 때만 설치 대화인지 본다. 그 세션은 다른 시스템 프롬프트로 열렸고 커서 이어 쓰지 않는다
+    let install = null;
+    if (session && session !== 'new' && !gone && at < 0) {
+      install = await this.#install();
+      if (install?.id !== session) throw new Say(ERRORS.nosession, 404);
+    }
     const { resume, from } = gone ? { resume: null, from: all[0] ?? null }
+      : install ? { resume: null, from: null }
       : session === 'new' ? { resume: null, from: null }
       : session ? (all[at].size < this.rollBytes ? { resume: session, from: all[at + 1] ?? null } : { resume: null, from: all[at] })
       : pickSession(all, { today: this.today(), rollBytes: this.rollBytes });
-    let carry = '';
+    let carry = install ? carryText(install.messages) : '';
     if (from) { try { carry = carryText(toHistory(await this.store.messages(from.id, this.shop))); } catch { /* 못 읽으면 붙이지 않는다 */ } }
     // 설치할 때의 쪽지는 세션마다 같은 자리(앞 대화 뒤)에 붙인다. 이어 쓸 때도 시작할 때와 같은 시스템 프롬프트가 되게
     try { carry += this.firstNote() || ''; } catch { /* 없어도 된다 */ }
@@ -551,7 +592,8 @@ export class Chat {
     if (kind === 'login' || kind === 'missing') this.onAuthError();
   }
 
-  /* 대화 목록: 마지막으로 말한 것부터 50개. 첫 'me' 말을 제목으로 쓰고(40자까지), 말이 없거나 못 읽는 세션은 뺀다. at: 시작한 때, last: 마지막으로 바뀐 때 */
+  /* 대화 목록: 마지막으로 말한 것부터 50개. 첫 'me' 말을 제목으로 쓰고(40자까지), 말이 없거나 못 읽는 세션은 뺀다. at: 시작한 때, last: 마지막으로 바뀐 때.
+     설치할 때 나눈 대화가 있으면 맨 끝에 한 줄 붙인다(install: true). 대시보드 대화가 하나도 없어도 붙인다 */
   async list() {
     const out = [];
     for (const s of (await this.#sessions()).sort((a, b) => b.modified - a.modified || b.created - a.created)) {
@@ -562,6 +604,8 @@ export class Chat {
       const t = first.text.replace(/\s+/g, ' ').trim();
       out.push({ id: s.id, title: t.length > 40 ? `${t.slice(0, 40)}…` : t, at: s.created, last: s.modified });
     }
+    const install = await this.#install();
+    if (install) out.push({ id: install.id, title: '설치할 때 나눈 대화', at: install.created, last: install.modified, install: true });
     return out;
   }
 
@@ -572,7 +616,11 @@ export class Chat {
     const all = await this.#sessions();
     if (id) {
       const s = all.find((x) => x.id === id);
-      if (!s) return { id: null, messages: [], more: false };
+      if (!s) {
+        // 장부에 없는 번호면 설치할 때 나눈 대화인지 본다. 그 대화는 읽기만 한다
+        const install = await this.#install();
+        return install?.id === id ? { id, messages: install.messages, more: false, install: true } : { id: null, messages: [], more: false };
+      }
       let messages = [];
       try { messages = toHistory(await this.store.messages(s.id, this.shop)); } catch { /* 못 읽으면 빈 대화 */ }
       return { id: s.id, messages: messages.map((m) => ({ ...m, at: m.at ?? s.created })), more: false };

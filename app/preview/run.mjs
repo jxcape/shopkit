@@ -18,10 +18,11 @@ export const PORT = Number(process.env.SHOPKIT_PREVIEW_PORT || 47820);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* 임시 폴더(root)에 미리 보기의 자리를 만든다: 프로그램 자리(home), 집 폴더(user), 매장 폴더. 처음 준비는 끝났고 카페24는 이어진 것으로 둔다.
-   대화 칸에는 정해 둔 물음과 답을 turns 마디 넣어 둔다(처음은 두 마디. 시험은 긴 대화를 만든다) */
+   대화 칸에는 정해 둔 물음과 답을 turns 마디 넣어 둔다(처음은 두 마디. 시험은 긴 대화를 만든다).
+   설치할 때 Claude 앱에서 나눈 대화도 하나 심는다(매장 폴더가 아닌 '설치' 폴더의 세션. 대시보드가 연 것이 아니라 장부에는 넣지 않는다) */
 export function prepare(root, scene = 'weeks', { turns = 2 } = {}) {
-  const home = path.join(root, 'home'), user = path.join(root, 'user'), shop = path.join(root, '매장'), data = path.join(home, 'data');
-  for (const d of [data, user, shop]) fs.mkdirSync(d, { recursive: true });
+  const home = path.join(root, 'home'), user = path.join(root, 'user'), shop = path.join(root, '매장'), data = path.join(home, 'data'), install = path.join(root, '설치');
+  for (const d of [data, user, shop, install]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(root, MARK), '미리 보기의 임시 폴더\n');
   const real = paths({ ...process.env, SHOPKIT_HOME: '', SHOP_DIR: '' });
   for (const [mine, theirs] of [[home, real.root], [shop, real.shop]]) if (path.resolve(mine) === path.resolve(theirs)) throw new Error('진짜 자리와 겹쳐요');
@@ -37,6 +38,15 @@ export function prepare(root, scene = 'weeks', { turns = 2 } = {}) {
     parent = keepLine(file, sid, cwd, 'assistant', { id: crypto.randomUUID(), role: 'assistant', model: 'preview', content: [{ type: 'text', text: answerFor(q) }] }, parent);
   }
   writeFileSafe(path.join(data, 'chat-sessions.json'), JSON.stringify({ since: Date.now(), ids: [sid] }));
+  // 설치할 때 Claude 앱에서 나눈 대화. 설치 링크가 Code를 연 폴더의 세션이라 매장 폴더 밖에 있고, 대시보드가 연 것이 아니라 장부(ids)에는 넣지 않는다
+  const iCwd = fs.realpathSync.native(install), iSid = crypto.randomUUID(), iFile = sessionFile(user, iCwd, iSid);
+  let iParent = null;
+  for (const [who, text] of [
+    ['user', '매장 대시보드를 이 PC에 설치해줘. PowerShell 명령은 irm https://raw.githubusercontent.com/jxcape/shopkit/main/install.ps1 | iex 이야.'],
+    ['assistant', '설치 스크립트를 먼저 읽어 봤어요. 이상이 없어서 바로 실행할게요.'],
+    ['user', '참고로 리오더는 보통 3주 걸려.'],
+    ['assistant', '대시보드가 열렸어요. 이제부터는 대시보드에서 차례로 안내해 드릴게요.'],
+  ]) iParent = keepLine(iFile, iSid, iCwd, who, who === 'user' ? { role: 'user', content: text } : { id: crypto.randomUUID(), role: 'assistant', model: 'preview', content: [{ type: 'text', text }] }, iParent);
   return { home, user, shop, data };
 }
 
@@ -47,6 +57,7 @@ export function previewEnv(root, port = PORT) {
     ...env, HOME: path.join(root, 'user'), USERPROFILE: path.join(root, 'user'),
     SHOPKIT_HOME: path.join(root, 'home'), SHOP_DIR: path.join(root, '매장'), SHOPKIT_PORT: String(port),
     SHOPKIT_PREVIEW: '1', SHOPKIT_PREVIEW_ROOT: root, SHOPKIT_CLAUDE: path.join(HERE, 'claude.mjs'), SHOPKIT_NO_BROWSER: '1',
+    SHOPKIT_INSTALL_DIR: path.join(root, '설치'), // 설치할 때 Claude 앱에서 나눈 대화가 있는 폴더(진짜 윈도우에서는 공용 폴더)
     SHOPKIT_IDLE_MS: String(10 * 365 * 86400000), // 화면을 닫아도 꺼지지 않는다. 끄는 것은 Ctrl+C
   };
 }

@@ -8,8 +8,10 @@ const Chat = (() => {
   let claude = 'checking';
   let lastText = '';
   /* cur: 지금 보이는 대화. null이면 다음 말을 어느 세션에 이을지 서버가 정한다(오늘 말한 대화가 없을 때의 빈 화면), 'new'는 새 대화, 그 밖은 세션 번호.
-     picked: 처음 보일 대화를 정했다. items: 지난 대화 목록(마지막으로 말한 것부터) */
+     picked: 처음 보일 대화를 정했다. items: 지난 대화 목록(마지막으로 말한 것부터).
+     목록의 맨 끝에는 설치할 때 Claude 앱에서 나눈 대화(install)가 있을 수 있다. 읽을 수 있고, 거기서 말하면 그 끝부분을 붙인 새 대화로 이어진다(서버가 정한다) */
   let cur = null, picked = false, items = [];
+  const mine = () => items.filter((x) => !x.install); // 대시보드에서 나눈 대화
 
   const log = $('#chat-log'), input = $('#chat-text'), sendBtn = $('#chat-send');
   const tell = (name) => document.dispatchEvent(new CustomEvent(name));
@@ -109,7 +111,7 @@ const Chat = (() => {
     if (!picked) {
       const list = await api('GET', '/api/chats/list');
       // 읽어 오는 사이에 새 대화를 누르거나 다른 대화를 골랐으면 그대로 둔다
-      if (!picked) { picked = true; items = list; cur = list[0] && dayOf(list[0].last ?? list[0].at) === dayOf(Date.now()) ? list[0].id : null; name(); }
+      if (!picked) { picked = true; items = list; const last = mine()[0]; cur = last && dayOf(last.last ?? last.at) === dayOf(Date.now()) ? last.id : null; name(); }
     }
     const want = cur;
     const f = want && want !== 'new' ? await api('GET', `/api/chats/feed?id=${encodeURIComponent(want)}`) : { messages: [] };
@@ -121,7 +123,7 @@ const Chat = (() => {
       putOlder(i >= 0 && i >= f.messages.length - 2 ? f.messages.slice(0, i) : f.messages);
       return;
     }
-    if (!f.messages.length) { empty(); if (!items.length) await top(); putPin(); return; }
+    if (!f.messages.length) { empty(); if (!mine().length) await top(); putPin(); return; }
     log.replaceChildren(...block(f.messages));
     putPin();
     toBottom();
@@ -189,8 +191,8 @@ const Chat = (() => {
   let pinned = null;
   function putPin() { if (pinned && !log.contains(pinned)) log.append(pinned); }
   function pin(node) { pinned?.remove(); pinned = node; if (node && log.children.length) { log.append(node); toBottom(); } }
-  /* 지난 대화가 하나도 없는 빈 화면: 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
-     설치할 때 주인이 따로 한 말이 쪽지에 있으면 그 위에 접어서 */
+  /* 대시보드에서 나눈 대화가 하나도 없는 빈 화면: 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
+     그 위에 설치할 때 나눈 대화로 가는 줄을 둔다. 그 대화를 못 찾았고 쪽지에 주인이 따로 한 말이 있으면 그 말을 접어서 */
   async function top() {
     let w = null;
     try { w = await api('GET', '/api/chats/welcome'); } catch (e) { return; }
@@ -198,7 +200,9 @@ const Chat = (() => {
     if (!w.onboarded) return;
     const hello = log.querySelector('.chat-hello');
     if (hello) hello.remove();
-    const said = w.said ? el('details', { class: 'install-said' }, el('summary', null, '설치할 때 나눈 말'), el('p', null, w.said)) : null;
+    const talk = items.find((x) => x.install);
+    const said = talk ? el('button', { type: 'button', class: 'linkish install-see', onclick: () => open(talk.id) }, '설치할 때 나눈 대화 보기')
+      : w.said ? el('details', { class: 'install-said' }, el('summary', null, '설치할 때 나눈 말'), el('p', null, w.said)) : null;
     const first = bubbleClaude(`설치와 연결이 끝났어요.${w.items ? ` 카페24에서 재고 품목 ${w.items}개를 가져왔어요.` : ''} 이렇게 말해 보세요.\n- 이번 주 뭐 팔렸어?\n- 숫자 안 맞는 거 있어?\n- 비니 검정 한 장 지인한테 팔았어`);
     log.prepend(el('div', { class: 'welcome' }, said, first));
   }
