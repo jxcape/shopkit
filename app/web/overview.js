@@ -220,10 +220,12 @@ const Overview = (() => {
       const hTop = y(val(b));
       g.append(svg('rect', { x: x0, y: hTop, width: bw, height: Math.max(0, y(0) - hTop), rx: 3, class: 'p-rev' + cls }));
       if (money && b.margin > 0) g.append(svg('rect', { x: x0, y: y(b.margin), width: bw, height: Math.max(0, y(0) - y(b.margin)), rx: 3, class: 'p-mar' + cls }));
-      if (band >= 34) g.append(svg('text', { x: cx, y: hTop - 5, 'text-anchor': 'middle', class: 'bar-val' }, money ? fmtMan(Math.round(b.revenue)) : fmtInt(Math.round(b.qty))));
+      // 막대가 좁으면(휴대폰 폭의 1년치) 막대 위의 값과 아래의 증감은 글자가 겹쳐 그리지 않는다. 둘 다 막대에 마우스를 올리면 말풍선에 나온다
+      const roomy = band >= 34;
+      if (roomy) g.append(svg('text', { x: cx, y: hTop - 5, 'text-anchor': 'middle', class: 'bar-val' }, money ? fmtMan(Math.round(b.revenue)) : fmtInt(Math.round(b.qty))));
       g.append(svg('text', { x: cx, y: H - 24, 'text-anchor': 'middle', class: 'bar-label' }, b.label));
       const sub = b.current ? '진행 중' : b.partial ? '일부' : signPct(b.change && (money ? b.change.revenue : b.change.qty));
-      if (sub) g.append(svg('text', { x: cx, y: H - 9, 'text-anchor': 'middle', class: 'bar-sub' + (b.change && !b.current && !b.partial ? ((money ? b.change.revenue : b.change.qty) >= 0 ? ' up' : ' down') : '') }, sub));
+      if (sub && roomy) g.append(svg('text', { x: cx, y: H - 9, 'text-anchor': 'middle', class: 'bar-sub' + (b.change && !b.current && !b.partial ? ((money ? b.change.revenue : b.change.qty) >= 0 ? ' up' : ' down') : '') }, sub));
       const can = b.drill;
       const hit = svg('rect', { x: m.left + band * i, y: m.top, width: band, height: ph + 26, class: 'hit' + (can ? ' drillable' : ''), ...(can ? { tabindex: 0, role: 'button', 'aria-label': `${p.mode === 'week' ? b.label : `${b.year}년 ${b.label}`} 일별로 보기` } : {}) });
       const show = (ev) => {

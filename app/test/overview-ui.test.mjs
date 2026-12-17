@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { listBrowsers } from '../lib/browser.mjs';
+import { prepare, previewEnv } from '../preview/run.mjs';
 import { goodsList, writeGoods, writeStock } from './fake-shop.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -122,6 +123,56 @@ test('판매 흐름(좁은 창, 터치): 누른 날짜에서 점과 값이 보�
   assert.deepEqual([a.marks, a.tip], [3, true]);
   await page.touchscreen.tap(20, (await page.locator('#flow-card h2').boundingBox()).y + 4);
   assert.equal((await flow(page)).tip, false);
+  assert.deepEqual(errors, []);
+});
+
+/* 미리 보기 서버(지어낸 자료)로 개요를 연다. scene: app/preview/data.mjs의 자료 이름 */
+async function openPreview(t, scene, viewport) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-ovpv-'));
+  prepare(root, scene);
+  const p = spawn(process.execPath, [path.join(HERE, '..', 'server.mjs')], { env: previewEnv(root, 0), stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  for (const s of [p.stdout, p.stderr]) s.on('data', (c) => { log += c; });
+  const done = new Promise((r) => p.on('exit', r));
+  let info = null;
+  for (let i = 0; i < 200 && !info; i++) { await sleep(50); try { const s = JSON.parse(fs.readFileSync(path.join(root, 'home/data/server.json'), 'utf8')); if (s.pid === p.pid) info = s; } catch { /* 아직 */ } }
+  assert.ok(info, log);
+  const b = await chromium.launch({ executablePath: exe, headless: true });
+  t.after(async () => { await b.close(); p.kill('SIGKILL'); await done; fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+  const ctx = await b.newContext({ viewport, hasTouch: viewport.width < 600 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${info.port}/`);
+  await page.locator('#profit-chart svg.bars').first().waitFor();
+  return { page, errors };
+}
+
+test('수익 변화: 막대가 좁으면(휴대폰 폭의 1년치) 막대 위의 값과 아래의 증감을 그리지 않아 글자가 겹치지 않고, 마우스를 올리면 말풍선에 나온다', { skip, timeout: 90000 }, async (t) => {
+  // 같은 줄의 글자(달 이름끼리, 증감끼리, 값끼리)가 옆 것과 포개진 것
+  const overlaps = (page) => page.evaluate(() => {
+    const out = [];
+    for (const cls of ['bar-label', 'bar-sub', 'bar-val']) {
+      const boxes = [...document.querySelectorAll(`#profit-chart svg.bars text.${cls}`)].map((n) => n.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+      boxes.forEach((r, i) => { if (i && r.left < boxes[i - 1].right - 0.5) out.push(cls); });
+    }
+    return [...new Set(out)];
+  });
+  const count = (page, cls) => page.locator(`#profit-chart svg.bars text.${cls}`).count();
+  const wide = await openPreview(t, 'year', { width: 1366, height: 900 });
+  assert.deepEqual([await count(wide.page, 'bar-label'), await count(wide.page, 'bar-val')], [12, 12]);
+  assert.ok(await count(wide.page, 'bar-sub') >= 11, '넓은 창에서는 막대 아래에 증감이 있다');
+  assert.deepEqual(await overlaps(wide.page), []);
+  assert.deepEqual(wide.errors, []);
+  const { page, errors } = await openPreview(t, 'year', NARROW);
+  await page.locator('#profit-chart').scrollIntoViewIfNeeded();
+  assert.deepEqual([await count(page, 'bar-label'), await count(page, 'bar-sub'), await count(page, 'bar-val')], [12, 0, 0], '달 이름만 남는다');
+  assert.deepEqual(await overlaps(page), []);
+  // 좁힌 PC 창에서는 올리면 말풍선에 나온다(터치는 누르면 그 달의 일별로 바뀐다)
+  const hit = await page.locator('#profit-chart svg.bars rect.hit').nth(5).boundingBox();
+  await page.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2);
+  await page.locator('#profit-chart .tip:not([hidden])').waitFor();
+  assert.match(await page.locator('#profit-chart .tip').innerText(), /[+-]?\d+%\s*지난달보다/);
   assert.deepEqual(errors, []);
 });
 
