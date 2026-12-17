@@ -163,11 +163,32 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g5')]);
     await p.locator('#first-use .g-rows').waitFor();
     assert.doesNotMatch(await p.locator('#first-use').innerText(), /구글\(골라서\)/, '위쪽 단추로 열면 단계 줄이 없다');
-    // 새 판 알림: 오른쪽 아래에 뜨고, 눌러도 받지 않는다고 알린다
+    // 새 판 알림: 오른쪽 아래에 뜬다. [나중에]를 누르면 사라진다
+    const state = () => p.evaluate(() => JSON.parse(localStorage.getItem('shopkit.preview.v1')).state);
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'uOffer')]);
     await p.locator('#update').getByText('새 판이 나왔어요').waitFor();
+    await p.locator('#update').getByRole('button', { name: '나중에' }).click();
+    await p.locator('#update').waitFor({ state: 'hidden' });
+    // [지금 업데이트]를 누르면 쓰는 사람이 보는 차례가 그대로 지나간다(받거나 바꾸지는 않는다): 받는 중 → 바꾸는 중 → 다시 켜는 중 → 새로 읽힘 → 바뀌었어요 → 사라짐
+    await p.reload();
+    await p.locator('#update').getByRole('button', { name: '지금 업데이트' }).waitFor();
+    // 지나간 단계는 화면 안에서 적어 둔다(단계마다 1~2초만 머물러, 밖에서 하나씩 기다리면 느린 PC에서 놓친다). 새로 읽혀도 남게 sessionStorage에
+    await p.evaluate(() => {
+      const seen = [];
+      new MutationObserver(() => {
+        const now = document.querySelector('#update .update-steps .now')?.textContent;
+        if (now && seen.at(-1) !== now) { seen.push(now); sessionStorage.setItem('pv-steps', JSON.stringify(seen)); }
+      }).observe(document.querySelector('#update'), { childList: true, subtree: true, characterData: true });
+    });
+    const reloaded = p.waitForEvent('load', { timeout: 60000 });
     await p.locator('#update').getByRole('button', { name: '지금 업데이트' }).click();
-    await p.locator('#toast').getByText('미리 보기에서는 새 판을 받지 않아요.').waitFor();
+    await reloaded;
+    assert.deepEqual(JSON.parse(await p.evaluate(() => sessionStorage.getItem('pv-steps'))), ['받는 중', '바꾸는 중', '다시 켜는 중']);
+    await p.locator('#update').getByText(/바뀌었어요$/).waitFor();
+    assert.equal(await state(), 'uDone');
+    await p.locator('#update').waitFor({ state: 'hidden', timeout: 15000 });
+    assert.equal(await state(), 'now', '끝까지 본 뒤에는 알림 없는 화면으로 돌아온다');
+    assert.deepEqual((await c.post('/api/update/start')).status, 409, '서버는 받지 않았다');
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'uChat')]);
     await p.locator('#chat-log .chat-ask').getByText(/바꿀까요\?/).waitFor();
     // 흐름 1: 수익 그래프 아래 설명. 흐름 2: 대화 칸 맨 아래의 오늘 먼저 볼 것

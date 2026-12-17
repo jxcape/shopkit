@@ -43,8 +43,8 @@
     ['g3', '구글 ③ Sheets만 켜짐', (s) => ({ sheets: gsheets(s, 'partial') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
     ['g4', '구글 ④ 둘 다 켜짐', (s) => ({ sheets: gsheets(s, 'ready') }), [() => first({ cafe24: 'in' }), (s) => ({ sheets: gsheets(s, 'none') })], () => Google.show()],
     ['g5', '구글: 위쪽 단추로 열었을 때', (s) => ({ sheets: gsheets(s, 'none', true) }), null, () => Google.show()],
-    // 새 판(update.js). 미리 보기에서는 받지도 바꾸지도 않는다(누르면 그렇다고 알린다)
-    ['uOffer', '새 판 알림', (s) => ({ update: upd(s, { offer: true }) })],
+    // 새 판(update.js). 미리 보기에서는 받지도 바꾸지도 않는다. 알림의 단추를 누르면 쓰는 사람이 보는 차례를 그대로 보인다(아래 playUpdate)
+    ['uOffer', '새 판 알림 (누르면 차례대로)', (s) => ({ update: upd(s, { offer: true }) })],
     ['uGet', '새 판 받는 중', (s) => ({ update: upd(s, { phase: 'get' }) })],
     ['uWait', '새 판 기다리는 중(채팅 답이 끝나면)', (s) => ({ update: upd(s, { phase: 'wait', wait: 'chat' }) })],
     ['uSwap', '새 판 바꾸는 중', (s) => ({ update: upd(s, { phase: 'swap' }) })],
@@ -82,7 +82,8 @@
     return { ...(s.sheets || {}), state, sheets: on[0], drive: on[1], later };
   }
   const chosen = STATES.find((x) => x[0] === pref.state) ?? STATES[0];
-  const [, , over, pre, then] = chosen;
+  const [, , , pre, then] = chosen;
+  let over = chosen[2]; // 덧씌울 것. 새 판 알림의 단추를 누르면 차례대로 바뀐다
   let started = false;
   const realSet = setStatus;
   // 위쪽 줄과 팝업은 모두 setStatus로 그린다. 그 앞에서 고른 상태를 덧씌운다.
@@ -100,6 +101,29 @@
     realSet({ ...st, ...over(st) });
     keepBar();
   };
+
+  /* 새 판 알림의 단추를 눌렀을 때. 미리 보기는 받지도 바꾸지도 않지만 쓰는 사람이 보는 차례를 그대로 보인다:
+     [지금 업데이트] → 받는 중 → 바꾸는 중 → 다시 켜는 중 → 화면이 새로 읽힘 → "<판>으로 바뀌었어요" → 사라짐. [나중에] → 사라짐.
+     그리는 것은 진짜 update.js다. 여기서는 서버에 가는 물음만 붙잡아 상태를 차례로 덧씌운다. 단계마다 머무는 동안은 어림이다(진짜는 받는 데 인터넷만큼 걸린다) */
+  const PLAY = { get: 1800, swap: 1200, restart: 2200 };
+  const showUpdate = (more) => { over = (s) => ({ update: upd(s, more) }); started = true; setStatus(STATUS_NOW); };
+  function playUpdate() {
+    showUpdate({ phase: 'get' });
+    setTimeout(() => showUpdate({ phase: 'swap' }), PLAY.get);
+    setTimeout(() => Update.restart(nextOf(STATUS_NOW)), PLAY.get + PLAY.swap);
+    setTimeout(() => { pref.state = 'uDone'; pref.played = true; save(); location.reload(); }, PLAY.get + PLAY.swap + PLAY.restart);
+  }
+  {
+    const real = window.fetch.bind(window), ok = () => Promise.resolve(new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } }));
+    window.fetch = (u, o) => {
+      const url = String(u);
+      if (url.endsWith('/api/update/start')) { playUpdate(); return ok(); }
+      if (url.endsWith('/api/update/later')) { showUpdate({}); return ok(); }
+      // 차례를 끝까지 본 뒤의 "바뀌었어요"는 진짜처럼 한 번 보이고 사라진다. '화면'에서 고른 '바뀐 뒤' 모습은 남는다
+      if (url.endsWith('/api/update/seen') && pref.played) { delete pref.played; pref.state = 'now'; save(); showUpdate({}); return ok(); }
+      return real(u, o);
+    };
+  }
 
   // ---------- 줄 ----------
   const bar = el('div', { id: 'pv-bar', class: 'pv-bar', role: 'region', 'aria-label': '미리 보기' });
@@ -121,7 +145,7 @@
   const nums = el('input', { type: 'checkbox', checked: pref.numbers, onchange: (ev) => { pref.numbers = ev.target.checked; save(); numbers(); } });
   bar.append(el('b', { class: 'pv-name' }, '미리 보기'),
     dataPick,
-    pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; save(); location.reload(); }),
+    pick('화면', STATES.map(([id, text]) => [id, text]), chosen[0], (v) => { pref.state = v; delete pref.played; save(); location.reload(); }),
     pick('막대 → 일별', [['hover', '올려 두면 바뀜'], ['click', '누르면 바뀜']], pref.drill, (v) => { pref.drill = v; save(); Overview.drillHow(v); }),
     flowPick, tabsPick,
     el('label', { class: 'pv-pick pv-check' }, nums, el('span', null, '번호')),
