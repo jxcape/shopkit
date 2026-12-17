@@ -56,7 +56,7 @@ async function open(t, { viewport = WIDE, fill = null, touch = false } = {}) {
     const later = page.locator('#first-use').getByRole('button', { name: '나중에 하기' });
     await later.click();
     await page.locator('#first-use').waitFor({ state: 'hidden' });
-    await page.evaluate(() => { document.querySelector('#steps').hidden = true; });
+    await page.evaluate(() => { document.querySelector('#steps').style.setProperty('display', 'none', 'important'); });
     await page.locator('#alerts li').first().waitFor();
   };
   await page.goto(`http://127.0.0.1:${info.port}/?token=${info.token}`);

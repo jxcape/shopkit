@@ -54,7 +54,9 @@ async function open(t, { viewport = { width: 1366, height: 900 }, fill = null, t
   await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null && STATUS_NOW.claude === 'in');
   const later = page.locator('#first-use').getByRole('button', { name: '나중에 하기' });
   if (await later.isVisible().catch(() => false)) { await later.click(); await page.locator('#first-use').waitFor({ state: 'hidden' }); }
-  await page.evaluate(() => { document.querySelector('#steps').hidden = true; });
+  // 처음 할 일 띠는 이 시험 동안 자리를 차지하지 않게 한다. hidden으로만 숨기면 서버가 상태를 한 번 더 알려 올 때 띠가 다시 나타나
+  // 그래프가 그만큼 아래로 밀리고, 그 전에 잰 자리로 옮긴 마우스가 막대 밖에 떨어졌다(느릴 때만 드물게)
+  await page.evaluate(() => { document.querySelector('#steps').style.setProperty('display', 'none', 'important'); });
   await page.locator('#profit-chart svg').first().waitFor();
   await page.locator('#profit-card').scrollIntoViewIfNeeded();
   return { page, errors };

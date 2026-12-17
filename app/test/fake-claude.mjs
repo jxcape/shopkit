@@ -2,7 +2,7 @@
 // tool.json(mode가 tool일 때 쓸 도구: { name, input, call } — call은 허락받은 뒤 실제로 보낼 입력),
 // google.json(있으면 claude.ai의 구글 커넥터가 붙은 것처럼 군다. 모양은 fake-google.mjs).
 // 집 폴더(HOME)가 FAKE_DIR 안에 있으면 진짜처럼 세션 기록을 집 폴더의 .claude/projects에 남기고 --resume을 따른다.
-// mode가 gone이면 이어 쓰려는 세션을 찾지 못한 것처럼 군다. delay(밀리초)가 있으면 그만큼 늦게 답한다. 받은 시스템 프롬프트는 system.txt에 줄마다 적는다.
+// mode가 gone이면 이어 쓰려는 세션을 찾지 못한 것처럼 군다. delay(밀리초)가 있으면 그만큼 늦게 답한다. hold 파일이 있으면 그 파일이 지워질 때까지 답하지 않는다(답하는 동안을 시간이 아니라 시험이 정할 때). 받은 시스템 프롬프트는 system.txt에 줄마다 적는다.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -119,6 +119,7 @@ if (args[0] === 'auth' && args[1] === 'status') {
     }
     keep('user', m.message);
     if (fs.existsSync(at('delay'))) await new Promise((r) => setTimeout(r, Number(fs.readFileSync(at('delay'), 'utf8')))); // 답을 늦게 낸다
+    for (let i = 0; i < 1200 && fs.existsSync(at('hold')); i++) await new Promise((r) => setTimeout(r, 50)); // hold 파일이 있는 동안 답을 붙잡아 둔다(시험이 지워서 푼다. 1분까지)
     say({ type: 'system', subtype: 'init', ...base, apiKeySource: 'none', cwd: process.cwd(), tools: [], mcp_servers: [], model: 'fake', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [], claude_code_version: '2.1.330' });
     if (mode === 'limit') {
       say({ type: 'rate_limit_event', ...base, rate_limit_info: { status: 'rejected', resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: 'five_hour' } });

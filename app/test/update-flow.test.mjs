@@ -120,7 +120,7 @@ async function afterReload(page) {
 async function closeFirstUse(page) {
   await page.locator('#first-use').getByRole('button', { name: '나중에 하기' }).click();
   await page.locator('#first-use').waitFor({ state: 'hidden' });
-  await page.evaluate(() => { document.querySelector('#steps').hidden = true; });
+  await page.evaluate(() => { document.querySelector('#steps').style.setProperty('display', 'none', 'important'); });
 }
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const box = (page, sel) => page.locator(sel).boundingBox();
@@ -206,15 +206,20 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   await page.locator('#chat-text').fill('안녕');
   await page.locator('#chat-send').click();
   await page.locator('.msg.claude', { hasText: '안녕하세요' }).waitFor();
-  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다. 받는 데 4초 넘게 걸린 윈도우 Actions가 있어 답을 8초 늦춘다
-  // (답이 먼저 끝나면 기다림 없이 바로 바꾸고 다시 켜져, 기다리는 모습을 보지 못한다)
-  fs.writeFileSync(path.join(s.dir, 'delay'), '8000');
+  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다. 답은 이 시험이 풀어 줄 때까지 붙잡아 둔다.
+  // (전에는 답을 8초 늦췄다. 받는 데 그보다 오래 걸린 느린 PC에서는 답이 먼저 끝나, 기다리는 모습 없이 바로 바뀌어 여기서 떨어졌다)
+  const hold = path.join(s.dir, 'hold');
+  fs.writeFileSync(hold, '');
   await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
   await page.locator('#chat-send').click();
   await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.busy === true);
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
-  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.phase === 'wait');
+  // 떨어지면 화면이 본 것과 서버가 한 일을 같이 남긴다(누른 것이 안 먹었는지, 받다 멈췄는지 가릴 수 있게)
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.phase === 'wait', null, { timeout: 60000 }).catch(async (e) => {
+    const seen = await page.evaluate(() => JSON.stringify(typeof STATUS_NOW !== 'undefined' ? STATUS_NOW?.update : null)).catch(() => '(화면을 읽지 못함)');
+    throw new Error(`${e.message}\n화면의 update: ${seen}\n서버: ${s.log().slice(-600)}`);
+  });
   assert.equal(await card.locator('.update-title').textContent(), `새 판 ${NEXT}`); // 아래 줄이 어디까지 왔는지 말한다
   assert.equal(await card.locator('.update-steps').textContent(), '받는 중›바꾸는 중 (채팅 답이 끝나면)›다시 켜는 중');
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
@@ -228,6 +233,7 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   // 기다리는 동안에는 새 일을 받지 않는다
   assert.equal((await s.call('POST', '/api/stock/fetch')).status, 409);
   // 답이 끝나면 꺼지고, 다시 켜지면 화면이 저절로 새로 읽힌다
+  fs.rmSync(hold);
   await page.waitForFunction(() => document.querySelector('#update .update-steps .now')?.textContent === '다시 켜는 중', null, { timeout: 20000 });
   await shot(page, '7-progress-restarting');
   await page.waitForFunction((v) => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.update?.now === v, NEXT, { timeout: 30000 });
