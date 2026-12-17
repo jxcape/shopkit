@@ -211,6 +211,7 @@ test('대화를 읽어 오는 사이에 말을 보내도, 보낸 말과 받는 �
     await page.reload();
     await asked;
     await ready();
+    if (!past.length) assert.equal(await page.locator('#chat-new').isDisabled(), true, '대화 목록을 읽어 오기 전의 빈 화면에서도 새 대화는 꺼져 있다');
     await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
     await page.locator('#chat-text').press('Enter');
     await page.locator('#chat-log > .msg.me').getByText('이번 주 뭐 팔렸어?').waitFor();

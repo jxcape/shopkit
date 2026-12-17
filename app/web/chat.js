@@ -152,7 +152,8 @@ const Chat = (() => {
     const day = dayOf(ms);
     return day === dayOf(Date.now()) ? '오늘' : day === dayOf(y) ? '어제' : DATE_KO(day);
   }
-  /* 이름은 목록에 있으면 그 대화의 첫 물음, 없으면(새 대화, 아직 말이 없는 화면) '새 대화'. 빈 화면에서는 새 대화 단추를 누를 일이 없다 */
+  /* 이름은 목록에 있으면 그 대화의 첫 물음, 없으면(새 대화, 아직 말이 없는 화면) '새 대화'. 빈 화면에서는 새 대화 단추를 누를 일이 없다
+     (대화를 읽어 오기 전의 첫 모습도 그래서 꺼져 있다. index.html) */
   function name() {
     nameText.textContent = items.find((x) => x.id === cur)?.title || '새 대화';
     newBtn.disabled = running || (cur === 'new' || cur === null) && !log.querySelector(':scope > .msg');
