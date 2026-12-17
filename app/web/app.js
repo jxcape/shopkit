@@ -18,13 +18,6 @@ const STATUS = {
   unknown: { label: '아직 모름', hint: '판매가 한 주쯤 쌓이고 리오더 기간을 알려 주면 나와요' },
 };
 
-/* 미리 보기에서 견주는 후보. app/preview/bar.js만 <html>에 붙이고, 붙지 않으면 지금 모양 그대로다.
-   data-look: 'ga' 띠와 줄, 'na' 할 일 한 줄과 큰 숫자. 둘 다 풀이 글을 줄이고 줄 자체를 누른다(tidy).
-   data-dock: 대화 칸을 여닫는 모양(dock.js, chat.js) */
-const LOOK = () => document.documentElement.dataset.look || '';
-const tidy = () => LOOK() !== '';
-/* 후보에서 줄인 글. short가 ''이면 지운다 */
-const say = (now, short) => (tidy() ? short : now);
 /* 흐름 후보(<html data-flow>, 미리 보기에서만): 1 그래프 아래 설명과 해 볼 것, 2 대화 칸이 먼저 꺼내는 말 */
 const FLOW = (n) => (document.documentElement.dataset.flow || '').includes(String(n));
 let S = null;  // 전체 상태 (서버가 준 것 + ledger.js의 계산)
@@ -173,14 +166,7 @@ function renderHeader() {
   if (!hasPrice() && UI.overview.metric !== 'sales') UI.overview.metric = 'sales';
 }
 
-/* 후보(tidy)에서 줄이는 화면의 고정 글(index.html). 글이 ''이면 숨긴다 */
-const TIDY_FIXED = [['#trend-note', ''], ['#burn-card .card-note', '지인 판매 포함'], ['#view-stock .tap-hint', ''], ['#add-card .card-note', '카페24에 안 잡히는 일만 적어요'], ['#view-records > .hint', '판매와 환불은 재고를 가져올 때 자동으로 들어와요.']];
-function tidyFixed() {
-  if (!tidy()) return;
-  for (const [q, t] of TIDY_FIXED) { const n = $(q); if (!n) continue; if (t) n.textContent = t; else n.hidden = true; }
-}
 function renderAll() {
-  tidyFixed();
   renderHeader();
   renderOverview();
   renderBurn();
@@ -523,14 +509,14 @@ function renderOverview() {
     tile('남은 재고', num(sm.left, '장'), [`품목 ${fmtInt(liveOptions().length)}개`, S.unused ? `재고관리 안 쓰는 ${fmtInt(S.unused)}개 빼고` : '', S.unread ? `읽지 못한 ${fmtInt(S.unread)}개 빼고` : ''].filter(Boolean).join(' · '), 'all'),
     tile('소진율', fmtPct(sm.sold_ratio), `만든 ${fmtInt(sm.made)}장 중 ${fmtInt(sm.sold)}장 판매`, 'grouped'),
     c.reorder_weeks == null ? tile('리오더 볼 품목', '–', '채팅에 리오더가 며칠 걸리는지 적어 주세요', 'reorder')
-      : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `센 수와 다른 품목 ${sm.check_alerts}개 더 있음` : say('리오더가 오기 전에 다 팔릴 품목', ''), 'reorder', sm.reorder_alerts ? 'alert' : ''),
+      : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `센 수와 다른 품목 ${sm.check_alerts}개 더 있음` : '', 'reorder', sm.reorder_alerts ? 'alert' : ''),
   );
 
   $('#start-line').hidden = S.example;
   if (!S.example) {
     $('#start-line').textContent = S.prev
-      ? say(`${DATE_KO(S.start)}에 처음 가져온 재고가 시작점이에요. 그 전에 팔린 것은 판매 흐름에 넣지 않았어요.`, `${DATE_KO(S.start)}부터 셌어요.`)
-      : say(`${DATE_KO(S.start)}에 처음 가져온 재고를 시작점으로 잡았어요. 다른 날 또 가져오면 그 사이 팔린 수가 나와요.`, '다른 날 또 가져오면 그 사이 팔린 수가 나와요.');
+      ? `${DATE_KO(S.start)}부터 셌어요.`
+      : '다른 날 또 가져오면 그 사이 팔린 수가 나와요.';
   }
 
   // 판매 흐름 손잡이 셋: 지표 / 모양 / 묶음
@@ -541,7 +527,7 @@ function renderOverview() {
     hasCats ? el('option', { value: 'items', selected: ov.group === 'items' ? true : null }, '상품별') : null,
     hasCats ? el('optgroup', { label: '분류 하나를 상품별로' }, ...c.categories.map((ct) => el('option', { value: 'cat:' + ct.category, selected: ov.group === 'cat:' + ct.category ? true : null }, ct.category))) : null,
     el('optgroup', { label: '상품 하나를 색상·사이즈별로' }, ...c.items.map((it) => el('option', { value: 'item:' + it.item, selected: ov.group === 'item:' + it.item ? true : null }, it.item))));
-  $('#chart-period').textContent = S.example ? '쇼핑몰 판매만, 지인 판매 빼고' : say('재고를 가져온 날에 그 사이 팔린 수를 모아 그려요. 지인 판매는 빼요', '지인 판매 빼고');
+  $('#chart-period').textContent = S.example ? '쇼핑몰 판매만, 지인 판매 빼고' : '지인 판매 빼고';
   $('#chart-controls').replaceChildren(
     hasPrice() ? seg([['sales', '판매 수량'], ['revenue', '매출'], ['margin', '마진']], ov.metric, (v) => { ov.metric = v; saveUI(); drawOverviewChart(); }) : '',
     seg([['daily', '일별'], ['weekly', '주별'], ['cumulative', '누적']], ov.shape, (v) => { ov.shape = v; saveUI(); drawOverviewChart(); }),
@@ -705,7 +691,7 @@ function renderItemFlow() {
   if (!cur) {
     $('#item-controls').replaceChildren();
     $('#item-chart').replaceChildren(el('p', { class: 'empty' }, '아직 그릴 것이 없어요.'));
-    ['#item-legend', '#item-trend', '#item-note'].forEach((q) => $(q).replaceChildren());
+    ['#item-legend', '#item-trend'].forEach((q) => $(q).replaceChildren());
     return;
   }
   $('#item-title').textContent = `${cur.it.item} · 만든 것과 판매 추이`;
@@ -782,8 +768,6 @@ function drawItemChart() {
     line(SOLD_COLOR, stockShape ? '남은 재고' : '누적 판매'),
     line(FIRST_COLOR, `${firstName} ${fmtInt(firstQty)}장`),
     ...f.steps.filter((st) => !isFirst(st)).map((st) => line(stepColor(st), `${stepName(st)} +${fmtInt(st.qty)}장`))]);
-  const how = stockShape ? '팔리면 내려가고 들어오면 올라가요' : '계단은 만든 수, 선은 팔린 수예요. 둘 사이가 남은 재고예요';
-  $('#item-note').textContent = say(how, '');
   // 추세 한 줄: 이 속도면 M월 D일쯤 재고 소진 / 최근 4주 판매 없음 / 재고 0장 · 품절. 리오더 검토 SKU가 있으면 그 표시를 붙인다
   let trend;
   if (left <= 0) trend = `남은 재고 ${fmtInt(left)}장, 품절이에요`;

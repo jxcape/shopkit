@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>부품 모음</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="preview-parts.css">
+</head>
+<body class="parts">
+<!-- 부품 모음(미리 보기에서만). 화면의 부품을 진짜 스타일(style.css, shell.css)로 하나씩 놓는다. 새 조각을 짓기 전에 여기서 고른다.
+     눌러도 아무 일도 하지 않는다. 규칙은 docs/ui/README.md -->
+<header class="top">
+  <div class="top-row">
+    <div class="top-name"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/></svg><h1>부품 모음</h1></div>
+    <div class="status"><span class="st ok all"><i></i>연결됨</span></div>
+  </div>
+</header>
+<main>
+  <div class="page-head">
+    <p class="page-title">부품 모음</p>
+    <p class="page-when"><span class="st last">화면의 부품을 진짜 스타일로 하나씩 놓았다. 이름은 클래스다</span></p>
+  </div>
+
+  <section class="card part"><div class="card-top"><div><h2>단추</h2></div></div>
+    <div class="part-row">
+      <figure><button type="button" class="btn">원가 알려 주기</button><figcaption>.btn</figcaption></figure>
+      <figure><button type="button" class="btn fetch">재고 가져오기</button><figcaption>.btn.fetch · 본문에 하나</figcaption></figure>
+      <figure><button type="button" class="btn primary">적기</button><figcaption>.btn.primary</figcaption></figure>
+      <figure><button type="button" class="btn ghost">끄기</button><figcaption>.btn.ghost</figcaption></figure>
+      <figure><button type="button" class="btn" disabled>그만두기</button><figcaption>:disabled</figcaption></figure>
+      <figure><button type="button" class="btn go">로그인 다 했어요</button><figcaption>.btn.go · 그 단계의 할 일 하나</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>스위치와 연결 상태</h2></div></div>
+    <div class="part-row">
+      <figure><button type="button" class="auto-sw" role="switch" aria-checked="true"><i aria-hidden="true"></i>자동</button><figcaption>.auto-sw 켜짐</figcaption></figure>
+      <figure><button type="button" class="auto-sw" role="switch" aria-checked="false"><i aria-hidden="true"></i>자동</button><figcaption>.auto-sw 꺼짐</figcaption></figure>
+      <figure><span class="st ok all"><i></i>연결됨</span><figcaption>.st.ok.all · 모두 이어짐</figcaption></figure>
+      <figure><span class="st ok"><i></i>카페24 연결됨</span><figcaption>.st.ok</figcaption></figure>
+      <figure><span class="st"><i></i>Claude 확인 중</span><figcaption>.st</figcaption></figure>
+      <figure><span class="st last">오늘 오후 3:12 확인</span><figcaption>.st.last</figcaption></figure>
+      <figure><span class="st auto-note warn">로그인이 풀려 쉬는 중</span><figcaption>.auto-note.warn</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>탭과 고르기</h2></div></div>
+    <div class="part-row">
+      <figure><nav class="tabs" aria-label="보기"><a href="#" aria-selected="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>개요</a><a href="#" aria-selected="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>재고</a><a href="#" aria-selected="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>기록</a></nav><figcaption>.tabs a</figcaption></figure>
+      <figure><div class="chips"><button type="button" class="chip" aria-pressed="true">전체 7</button><button type="button" class="chip" aria-pressed="false">빨라지는 중 1</button><button type="button" class="chip" aria-pressed="false">꾸준함 3</button></div><figcaption>.chip</figcaption></figure>
+      <figure><div class="seg" role="group"><button type="button" aria-pressed="false">일별</button><button type="button" aria-pressed="true">주별</button><button type="button" aria-pressed="false">누적</button></div><figcaption>.seg</figcaption></figure>
+      <figure><select class="sel" aria-label="나누기"><option>분류별</option><option>상품별</option></select><figcaption>select.sel</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>딱지</h2></div></div>
+    <div class="part-row">
+      <figure><span class="tag" title="판매가 × 팔린 수로 어림했어요">판매가 기준 어림</span><figcaption>.tag · 풀이는 title</figcaption></figure>
+      <figure><span class="tbadge rising">빨라지는 중</span><figcaption>.tbadge.rising</figcaption></figure>
+      <figure><span class="tbadge slowing">오르지만 둔해짐</span><figcaption>.slowing</figcaption></figure>
+      <figure><span class="tbadge steady">꾸준함</span><figcaption>.steady</figcaption></figure>
+      <figure><span class="tbadge falling">느려지는 중</span><figcaption>.falling</figcaption></figure>
+      <figure><span class="tbadge stopped">멈춤</span><figcaption>.stopped</figcaption></figure>
+      <figure><span class="tbadge gathering">자료 쌓는 중</span><figcaption>.gathering</figcaption></figure>
+    </div>
+    <div class="part-row">
+      <figure><span class="pill soldout">품절</span><figcaption>.pill.soldout</figcaption></figure>
+      <figure><span class="pill urgent">품절 임박</span><figcaption>.urgent</figcaption></figure>
+      <figure><span class="pill thin">재고 적음</span><figcaption>.thin</figcaption></figure>
+      <figure><span class="pill ok">적정</span><figcaption>.ok</figcaption></figure>
+      <figure><span class="pill stale">판매 부진</span><figcaption>.stale</figcaption></figure>
+      <figure><span class="pill unknown">아직 모름</span><figcaption>.unknown</figcaption></figure>
+      <figure><span class="src">카페24</span><figcaption>.src</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>알림</h2></div></div>
+    <ul class="alert-list">
+      <li class="alert-row hot act" role="button" tabindex="0"><i class="alert-dot" aria-hidden="true"></i><span class="alert-text">패딩 조끼 카키 M 품절</span></li>
+      <li class="todo-line"><span class="todo-label">그 밖에</span><button type="button" class="todo" aria-expanded="true">원가 모름<b>1</b></button><button type="button" class="todo" aria-expanded="false">리오더 기간 모름<b>1</b></button></li>
+      <li class="alert-row act" role="button" tabindex="0"><i class="alert-dot" aria-hidden="true"></i><span class="alert-text">원가를 모르는 상품 1개는 마진에 넣지 못했어요</span></li>
+    </ul>
+    <p class="part-note">.alert-row.hot.act · .todo-line · .todo · 급한 것은 줄로(세 줄까지), 나머지는 "그 밖에" 한 줄. 줄 자체를 누른다</p>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>숫자</h2></div><span class="tag">판매가 기준 어림</span></div>
+    <div class="profit-head">
+      <p class="pwhen">12월 (진행 중, 16일까지) 매출</p>
+      <p class="pbig"><b>1,096만</b><small>원</small><span class="delta up">+12%</span></p>
+      <p class="pprev">지난달 같은 기간 978만원</p>
+      <p class="pmore">마진 672만원 · 팔린 수 132장</p>
+    </div>
+    <p class="part-note">.pwhen · .pbig · .pprev · .pmore · 덩어리마다 큰 숫자 하나</p>
+    <div class="tiles">
+      <button type="button" class="tile"><span class="label">지난번 뒤로 팔린 수</span><span class="value">5<small>장</small></span><span class="foot">12월 15일 ~ 12월 16일</span></button>
+      <button type="button" class="tile"><span class="label">남은 재고</span><span class="value">132<small>장</small></span><span class="foot">품목 22개</span></button>
+      <button type="button" class="tile"><span class="label">소진율</span><span class="value">93%</span><span class="foot">만든 1,851장 중 1,719장 판매</span></button>
+      <button type="button" class="tile alert"><span class="label">리오더 볼 품목</span><span class="value">2<small>개</small></span><span class="foot"></span></button>
+    </div>
+    <p class="part-note">.tiles · .tile · 상자 없이 한 줄</p>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>안내</h2></div></div>
+    <div class="notice">지금 보이는 상품과 숫자는 모두 예시예요.</div>
+    <p class="part-note">.notice · 꼭 읽어야 하는 것 하나</p>
+    <div class="job"><span>카페24 재고를 읽는 중이에요 (2쪽).</span><span class="btns"><button type="button" class="btn">그만두기</button></span></div>
+    <p class="part-note">.job · 지금 하는 일과 그만두기. 맨 위 줄 아래에 뜬다</p>
+    <div class="ask"><p class="ask-q">울 코트 검정 M 원가를 74,000원으로 적을까요?</p><div class="ask-btns"><button type="button" class="btn primary">네</button><button type="button" class="btn">아니요</button></div></div>
+    <p class="part-note">.ask · 바꾸기 전에 받는 확인</p>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>대화</h2></div></div>
+    <div class="part-chat">
+      <div class="chat-head">
+        <button type="button" class="chat-name" aria-expanded="false"><span>이번 주 뭐 팔렸어?</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <span class="chat-gap"></span>
+        <button type="button" class="chat-btn" aria-label="새 대화"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg></button>
+        <button type="button" class="chat-btn" aria-label="대화 접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></svg></button>
+      </div>
+      <div class="part-log">
+        <div class="day-line"><span>오늘</span></div>
+        <div class="msg me">이번 주 뭐 팔렸어?</div>
+        <div class="msg claude"><p>최근 7일에 34장이 팔렸어요. 많이 팔린 것은 비니 12장, 와이드 팬츠 8장이에요.</p></div>
+        <div class="doing"><i></i><span>생각하는 중</span></div>
+      </div>
+      <div class="chat-foot">
+        <div class="chat-quick"><button type="button" class="chip">이번 주 뭐 팔렸어?</button><button type="button" class="chip">리오더 볼 거 있어?</button></div>
+        <div class="chat-form"><textarea rows="1" placeholder="궁금한 것을 적어 주세요" aria-label="할 말"></textarea><button type="button" id="chat-send" class="btn primary">보내기</button></div>
+      </div>
+    </div>
+    <p class="part-note">.chat-head · .chat-name · .chat-btn · .day-line · .msg.me · .msg.claude · .doing · .chat-quick .chip · .chat-form · #chat-send</p>
+    <div class="part-row">
+      <figure><button type="button" class="chat-open part-fab" aria-label="대화 펴기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg><span class="chat-new-mark">1</span></button><figcaption>.chat-open · 접었을 때 구석에. 새 답의 수가 귀에 붙는다</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>아이콘</h2></div></div>
+    <div class="part-row part-icons">
+      <figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/></svg><figcaption>가게</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><figcaption>개요</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg><figcaption>재고</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg><figcaption>기록</figcaption></figure>
+      <figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><figcaption>알림</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><figcaption>펼치기</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg><figcaption>새 대화</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></svg><figcaption>접기</figcaption></figure><figure><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg><figcaption>대화</figcaption></figure>
+    </div>
+    <p class="part-note">svg.ic · 16px 선 그림, 글자색을 따른다. Lucide의 것을 고치지 않고 옮겼다</p>
+  </section>
+
+  <footer class="page-foot"><span>부품 모음 · 미리 보기에서만</span><span class="page-foot-acts"><a href="./">대시보드로</a></span></footer>
+</main>
+</body>
+</html>

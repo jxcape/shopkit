@@ -34,7 +34,7 @@ const alert = (S, kind, today = '2026-12-14') => Insight.alerts(S, today).find((
 
 test('문턱값은 문서의 표와 같다', () => {
   assert.deepEqual(Insight.RULES, {
-    staleDays: 8, changeRatio: 0.3, changeMinQty: 5, moneyMinQty: 10, jumpRatio: 2, jumpMinQty: 5, jumpMinDiff: 4, runOutMinQty: 2, showAlerts: 5,
+    staleDays: 8, changeRatio: 0.3, changeMinQty: 5, moneyMinQty: 10, jumpRatio: 2, jumpMinQty: 5, jumpMinDiff: 4, runOutMinQty: 2,
     stepMinQty: 2, stepRatio: 0.25, slowHalf: 0.5, soonWeeks: 2, stopWeeks: 12, sparkWeeks: 8, monthlyFrom: 28, minDays: 7,
   });
 });

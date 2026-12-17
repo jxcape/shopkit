@@ -123,11 +123,11 @@ async function closeFirstUse(page) {
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const box = (page, sel) => page.locator(sel).boundingBox();
 const overlaps = (a, b) => Boolean(a && b) && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-/* 알림이 입력칸, 보내기, 대화 여닫는 단추를 가리지 않는다(보이는 것만 본다) */
+/* 알림이 입력칸, 보내기, 대화를 접는 단추와 구석의 펴는 단추를 가리지 않는다(보이는 것만 본다) */
 async function clear(page) {
   const card = await box(page, '#update');
   assert.ok(card, '알림이 보이지 않음');
-  for (const sel of ['#chat-text', '#chat-send', '#chat-toggle']) {
+  for (const sel of ['#chat-text', '#chat-send', '#chat-fold', '#chat-open']) {
     const visible = await page.locator(sel).isVisible();
     if (visible) assert.ok(!overlaps(card, await box(page, sel)), `${sel}을 가림`);
   }
@@ -157,23 +157,23 @@ test('새 판 알림은 오른쪽 아래에 뜨고 대화 칸을 가리지 않�
   let at = await clear(page);
   assert.ok(at.x + at.width <= (await box(page, '#chat')).x, '대화 칸에 겹침');
   await shot(page, '1-toast-wide-chat-open');
-  // 접은 때: 여닫는 띠의 왼쪽
-  await page.locator('#chat-toggle').click();
+  // 접은 때: 구석의 둥근 단추 위
+  await page.locator('#chat-fold').click();
   await page.waitForFunction(() => document.body.classList.contains('chat-folded'));
   at = await clear(page);
-  assert.ok(at.x + at.width <= (await box(page, '#chat-rail')).x);
+  assert.ok(at.y + at.height <= (await box(page, '#chat-open')).y, '구석 단추 위에 뜬다');
   await shot(page, '2-toast-wide-chat-folded');
-  await page.locator('#chat-toggle').click();
+  await page.locator('#chat-open').click();
   // 가운데 폭과 좁은 창(대화는 덮개)
   for (const [vp, name] of [[MIDDLE, '3-toast-middle'], [NARROW, '4-toast-narrow']]) {
     await page.setViewportSize(vp);
     await sleep(200);
     at = await clear(page);
-    assert.ok(at.x + at.width <= (await box(page, '#chat-rail')).x, name);
+    assert.ok(at.y + at.height <= (await box(page, '#chat-open')).y, name);
     await shot(page, name);
   }
   // 좁은 창에서 대화를 펴면 알림은 그 덮개 아래로 숨어 입력칸을 가리지 않는다
-  await page.locator('#chat-toggle').click();
+  await page.locator('#chat-open').click();
   await page.waitForFunction(() => document.body.classList.contains('chat-on'));
   await sleep(300);
   assert.ok(await covered(page));
@@ -213,7 +213,7 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
   await page.waitForFunction(() => STATUS_NOW?.update?.phase === 'wait');
-  assert.equal(await card.locator('.update-title').textContent(), `${RO} 바꾸는 중`);
+  assert.equal(await card.locator('.update-title').textContent(), `새 판 ${NEXT}`); // 아래 줄이 어디까지 왔는지 말한다
   assert.equal(await card.locator('.update-steps').textContent(), '받는 중›바꾸는 중 (채팅 답이 끝나면)›다시 켜는 중');
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
   await clear(page);

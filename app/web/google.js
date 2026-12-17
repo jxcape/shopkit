@@ -68,7 +68,7 @@ const Google = (() => {
   /* 안내 맨 위의 한 문장. Sheets만 켜져도 채팅으로 쓸 수 있다 */
   const headline = (st) => (isOn(st, 'sheets') ? '이제 채팅으로 시트를 다룰 수 있어요.' : 'Claude에서 켜 주세요.');
 
-  /* 위쪽 상태 줄의 작은 표시. Claude가 안 이어졌으면 보이지 않는다 */
+  /* 맨 위 줄의 작은 표시. Claude가 안 이어졌으면 보이지 않는다 */
   function pill(st) {
     const s = st.sheets;
     if (st.claude !== 'in' || !s) return null;

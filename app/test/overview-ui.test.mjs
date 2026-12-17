@@ -67,18 +67,23 @@ const flow = (page) => page.evaluate(() => {
   return { lines: g.querySelectorAll('path.line').length, dots: g.querySelectorAll('.dots circle, circle.halo').length, marks: [...g.querySelectorAll('.marks circle')].length, marksShown: g.querySelector('.marks')?.getAttribute('visibility'), tip: !document.querySelector('#big-chart .tip').hidden };
 });
 
-test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 순서로 있고, 숫자 카드는 알림 아래, 소진율 카드는 재고 탭에 있다', { skip, timeout: 90000 }, async (t) => {
+test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 순서로 있고, 작은 숫자 넷은 수익 그래프 아래, 소진율 카드는 재고 탭에 있다', { skip, timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t);
   const order = await page.evaluate(() => [...document.querySelectorAll('#view-overview > section.card, #view-overview > .tiles')].map((n) => n.id));
-  assert.deepEqual(order, ['alerts-card', 'tiles', 'profit-card', 'flow-card', 'trend-card']);
+  assert.deepEqual(order, ['alerts-card', 'profit-card', 'tiles', 'flow-card', 'trend-card']);
   assert.equal(await page.locator('#view-stock #burn-card').count(), 1);
   assert.match(await page.locator('#alerts').innerText(), /비니 밤색 품절/);
   assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 어림[\s\S]*진행 중/);
-  // 예시의 앞 달들은 카페24 월별 매출(회색 막대), 예시 판매가 있는 달은 판매가 기준 어림
-  assert.equal(await page.locator('#profit-chart rect.p-rev.ext').count(), 4);
-  assert.equal(await page.locator('#profit-chart rect.p-rev:not(.ext)').count(), 3);
+  // 예시는 일곱 달이다. 그달 1일부터 판매를 다 센 달은 판매가 기준 어림, 그 앞 달들은 카페24 월별 매출(회색 막대).
+  // 예시 판매는 77일 전에 가져온 재고의 다음 날부터 세므로, 몇 달이 어림인지는 오늘 날짜에 따라 둘이나 셋이다
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 77 + 1);
+  const own = (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + (first.getDate() === 1 ? 1 : 0);
+  assert.ok(own === 2 || own === 3, `어림인 달 ${own}`);
+  assert.equal(await page.locator('#profit-chart rect.p-rev.ext').count(), 7 - own);
+  assert.equal(await page.locator('#profit-chart rect.p-rev:not(.ext)').count(), own);
   assert.match(await page.locator('#profit-legend').innerText(), /카페24 집계\(순매출\)/);
-  assert.match(await page.locator('#profit-foot').innerText(), /결제합계 − 환불합계/);
+  // 회색 막대의 풀이는 아래 글 대신 범례에 올리면 보인다
+  assert.match(await page.locator('#profit-legend span', { hasText: '카페24 집계(순매출)' }).getAttribute('title'), /결제합계 − 환불합계/);
   assert.ok(await page.locator('#trend-list .trow').count() >= 6);
   assert.deepEqual(errors, []);
 });
@@ -169,12 +174,13 @@ test('상품이 많으면 많이 팔린 여섯과 그 밖 하나만 그리고, �
   assert.deepEqual(errors, []);
 });
 
-test('알림: [품목 보기]는 그 품목 줄을 열어 큰 그래프를 보이고, [채팅에 묻기]는 입력칸을 채운다. 없으면 한 줄', { skip, timeout: 90000 }, async (t) => {
+test('알림: 급한 줄을 누르면 그 품목 줄을 열어 큰 그래프를 보이고, 그 밖의 것은 종류를 펼쳐 누르면 입력칸을 채운다. 없으면 한 줄', { skip, timeout: 90000 }, async (t) => {
   const goods = goodsList(3).map((g, i) => ({ ...g, first: i === 0 ? 8 : 200, speed: 5 }));
   const { page, errors } = await open(t, { fill: (shop) => { writeStock(shop, { goods, weeks: 2 }); writeGoods(shop, goods.map((g, i) => ({ ...g, price: i < 2 ? 50000 : null }))); } });
   const rows = page.locator('#alerts .alert-row');
   assert.match(await rows.first().innerText(), /울 코트 2개가 품절이에요/);
-  await rows.first().getByRole('button', { name: '품목 보기' }).click();
+  assert.equal(await page.locator('#alerts .alert-row button').count(), 0, '줄마다 단추를 두지 않는다');
+  await rows.first().click();
   const card = page.locator('#item-card');
   await card.waitFor();
   assert.equal(await page.evaluate(() => document.querySelector('#item-card').previousElementSibling.dataset.item), '울 코트');
@@ -182,18 +188,22 @@ test('알림: [품목 보기]는 그 품목 줄을 열어 큰 그래프를 보�
   assert.ok(await page.locator('#item-chart svg').count());
   await page.locator('#trend-list .trow[data-item="울 코트"]').click();
   await card.waitFor({ state: 'hidden' });
+  // 급하지 않은 것은 '그 밖에' 한 줄에 종류의 이름과 수만 있다. 이름을 누르면 그 종류의 줄이 펼쳐진다
   const ask = page.locator('#alerts .alert-row', { hasText: '판매가를 모르는 상품 1개' });
-  await ask.getByRole('button', { name: '채팅에 묻기' }).click();
+  assert.equal(await ask.count(), 0);
+  assert.match(await page.locator('#alerts .todo-line').innerText(), /그 밖에[\s\S]*판매가 모름\s*1/);
+  await page.locator('#alerts .todo[data-kind="noprice"]').click();
+  await ask.click();
   assert.equal(await page.locator('#chat-text').inputValue(), '판매가를 모르는 상품 알려 줘');
   assert.deepEqual(errors, []);
   const quiet = await open(t, { fill: (shop) => writeStock(shop, { goods: goodsList(2), weeks: 0 }) });
   assert.equal(await quiet.page.locator('#alerts').innerText(), '지금 급한 것은 없어요');
-  assert.match(await quiet.page.locator('#profit-head').innerText(), /판매가 쌓이는 중이에요/);
+  assert.match(await quiet.page.locator('#profit-head').innerText(), /그 사이 팔린 것이 쌓여요/);
   assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), ['자료 쌓는 중', '자료 쌓는 중']);
   assert.deepEqual(quiet.errors, []);
 });
 
-test('알림: 까닭 없이 늘어난 재고는 [까닭 고르기]로 예전 노란 칸의 단추를 펴고, 고르면 장부에 적고 알림이 사라진다', { skip, timeout: 90000 }, async (t) => {
+test('알림: 까닭 없이 늘어난 재고는 그 줄을 눌러 까닭 단추를 펴고, 고르면 장부에 적고 알림이 사라진다', { skip, timeout: 90000 }, async (t) => {
   const goods = goodsList(1);
   const { page, errors, shop } = await open(t, { fill: (s) => {
     writeStock(s, { goods, weeks: 1 });
@@ -203,8 +213,9 @@ test('알림: 까닭 없이 늘어난 재고는 [까닭 고르기]로 예전 노
     fs.writeFileSync(path.join(dir, last), text);
   } });
   const row = page.locator('#alerts .alert-row[data-kind="unexplained"]');
+  if (!(await row.count())) await page.locator('#alerts .todo[data-kind="unexplained"]').click(); // 급한 정도가 낮으면 '그 밖에'에 접혀 있다
   assert.equal(await row.locator('.alert-text').innerText(), '울 코트 검정 M 30장이 까닭 없이 늘었어요');
-  await row.getByRole('button', { name: '까닭 고르기' }).click();
+  await row.locator('.alert-text').click();
   assert.match(await row.locator('.ask-hint').innerText(), /사이에 늘었어요/);
   await row.getByRole('button', { name: '리오더' }).click();
   await page.locator('#alerts .alert-row[data-kind="unexplained"]').waitFor({ state: 'detached' });

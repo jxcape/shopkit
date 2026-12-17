@@ -1,4 +1,5 @@
-/* 위의 상태 줄과, 서버가 알려 주는 것(바뀐 자료, 끝난 일, 꺼짐) */
+/* 서버가 알려 주는 상태를 화면의 자리마다 그린다: 맨 위 줄의 연결 상태, 본문 머리의 확인한 때, 탭 줄 오른쪽의 자동 스위치와 [재고 가져오기],
+   맨 아래 한 줄의 판 번호·읽는 길·끄기, 하는 일 안내. 서버가 알려 주는 것(바뀐 자료, 끝난 일, 꺼짐)도 여기서 받는다 */
 'use strict';
 let STATUS_NOW = null;
 
@@ -25,10 +26,10 @@ async function turnAuto(on) {
     toast(on ? `1시간마다 자동으로 가져와요.${st.daily === 'on' ? ` ${CLOSED_TEXT}` : ''}` : '자동으로 가져오기를 껐어요. [재고 가져오기]를 누를 때만 가져와요.', false, undefined, 6000);
   } catch (e) { toast(e.message, true); }
 }
-/* 마지막으로 확인한 때와 자동 가져오기 스위치. 처음 준비를 끝내기 전에는 확인한 때만 */
+/* 마지막으로 확인한 때와 그 옆의 한마디(when), 자동 가져오기 스위치(sw). 처음 준비를 끝내기 전에는 확인한 때만 */
 function autoPart(st) {
   const a = st.auto, when = el('span', { class: 'st last' }, lastText(st.last));
-  if (!a || a.why === 'first') return [when];
+  if (!a || a.why === 'first') return { when: [when], sw: null };
   let note = null;
   if (a.running) when.replaceChildren(el('i', { class: 'spin' }), '카페24 확인하는 중');
   else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인이 풀려 쉬는 중');
@@ -42,7 +43,7 @@ function autoPart(st) {
     title: a.on ? how : `누르면 다시 자동으로 가져와요. ${how}`,
     onclick: () => turnAuto(!a.on),
   }, el('i', { 'aria-hidden': 'true' }), '자동');
-  return [el('span', { class: 'auto' }, when, note, sw)];
+  return { when: [when, note], sw };
 }
 function setStatus(st) {
   const before = STATUS_NOW;
@@ -55,16 +56,22 @@ function setStatus(st) {
         : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
           : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
             : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
-  // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 위쪽 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
+  // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 맨 위 줄의 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
   const guided = Steps.stepOf(st) !== 0;
   const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = busy;
   // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
   const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
   const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
-  $('#status').replaceChildren(claude, cafe, ...(how ? [how] : []), ...(google ? [google] : []), ...autoPart(st),
-    el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기'),
-    el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기'));
+  // 맨 위 줄: 연결 상태만. 모두 이어져 있으면 '연결됨' 하나로 줄이고(올리면 하나씩 보인다), 하나라도 할 일이 있으면 줄이지 않는다
+  const links = [claude, cafe, google].filter(Boolean);
+  const allOk = links.every((n) => n.matches('.st.ok'));
+  $('#status').replaceChildren(...(allOk ? [el('span', { class: 'st ok all', title: links.map((n) => n.textContent).join(' · ') }, el('i'), '연결됨')] : links));
+  const auto = autoPart(st);
+  $('#page-when').replaceChildren(...auto.when.filter(Boolean));
+  $('#page-acts').replaceChildren(...[auto.sw, el('button', { type: 'button', class: 'btn fetch', disabled: working, onclick: () => act('/api/stock/fetch') }, '재고 가져오기')].filter(Boolean));
+  $('#page-foot-acts').replaceChildren(...[how, el('button', { type: 'button', class: 'btn ghost', title: '대시보드를 끕니다', onclick: turnOff }, '끄기')].filter(Boolean));
+  $('#page-ver').textContent = st.update?.now ? `매장 대시보드 ${st.update.now}` : '매장 대시보드';
 
   const job = $('#job');
   let text = null, stop = null, more = null, big = false;

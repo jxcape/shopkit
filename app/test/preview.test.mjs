@@ -95,6 +95,9 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
   const page = await c.get('/');
   assert.match(page.text, /<script src="preview-bar\.js"><\/script>/);
   assert.equal((await c.get('/preview-bar.js')).status, 200);
+  // 부품 모음: 화면의 부품을 진짜 스타일로 놓은 쪽
+  assert.match((await c.get('/preview-parts.html')).text, /<title>부품 모음<\/title>/);
+  assert.equal((await c.get('/preview-parts.css')).status, 200);
   assert.equal(JSON.parse((await c.get('/api/health')).text).preview > 0, true);
   // 처음 자료는 '몇 주 쌓임'. 처음 준비는 끝났고 카페24는 이어진 것으로 보인다
   const info = JSON.parse((await c.get('/api/preview/info')).text);
@@ -146,25 +149,12 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await p.locator('#first-use').waitFor({ state: 'hidden' });
     await p.selectOption('#pv-bar select[aria-label="막대 → 일별"]', 'click');
     assert.equal(await p.evaluate(() => Overview.drillHow()), 'click');
-    // 지금 모양에는 후보 표시가 없고, 알림 줄마다 단추가 있다
+    // 후보를 고르지 않으면 <html>에 표시가 없다. 알림이 많은 자료: 급한 것은 세 줄까지 줄로, 나머지는 '그 밖에' 한 줄
     assert.deepEqual(await p.evaluate(() => ({ ...document.documentElement.dataset })), {});
     await Promise.all([p.waitForResponse((r) => r.url().endsWith('/api/preview/data')), p.selectOption('#pv-bar select[aria-label="자료"]', 'alerts')]);
-    const why = async () => JSON.stringify({ look: await p.evaluate(() => document.documentElement.dataset.look ?? null), alerts: await p.locator('#alerts').innerText().catch(() => null), info: (await c.get('/api/preview/info')).text });
-    await p.waitForFunction(() => document.querySelectorAll('#alerts .alert-act').length > 3, null, { timeout: 15000 }).catch(async () => assert.fail(`알림 많음 자료: ${await why()}`));
-    // 모양 후보: 고르면 <html>에 표시가 붙고 그 css를 덧붙인 채 새로 그린다
-    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="모양"]', 'na')]);
-    await p.locator('#alerts .todo-line').waitFor({ timeout: 15000 }).catch(async () => assert.fail(`나 모양: ${await why()}`));
-    assert.equal(await p.evaluate(() => document.documentElement.dataset.look), 'na');
-    assert.equal(await p.locator('link[href="look-main-na.css"]').count(), 1);
-    assert.equal(await p.locator('#alerts .alert-act').count(), 0, '줄마다 단추 대신 줄 자체를 누른다');
-    assert.equal(await p.locator('#trend-note').isVisible(), false, '풀이 글을 줄인다');
-    await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="대화 칸"]', 'side')]);
-    await p.locator('.chat-head .side-btn[aria-label="대화 접기"]').waitFor();
-    await p.locator('.chat-head .side-btn[aria-label="대화 접기"]').click();
-    await p.locator('.side-fab').waitFor();
-    assert.equal(await p.locator('#chat-rail').isVisible(), false, '오른쪽 끝 띠를 쓰지 않는다');
-    await p.locator('.side-fab').click();
-    assert.equal(await p.locator('.side-fab').isVisible(), false);
+    const why = async () => JSON.stringify({ alerts: await p.locator('#alerts').innerText().catch(() => null), info: (await c.get('/api/preview/info')).text });
+    await p.waitForFunction(() => document.querySelectorAll('#alerts > .alert-row').length === 3 && document.querySelectorAll('#alerts .todo').length > 3, null, { timeout: 15000 }).catch(async () => assert.fail(`알림 많음 자료: ${await why()}`));
+    assert.match(await p.locator('#alerts .todo-line').innerText(), /^그 밖에/);
     // 구글 단계의 상태: 누른 뒤에는 처음 준비 팝업에 두 줄과 걸음이 보인다
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g2')]);
     await p.locator('#first-use .g-rows').waitFor();
@@ -220,6 +210,7 @@ test('미리 보기가 아닌 대시보드에는 미리 보기 줄이 없다. �
     assert.match(html, /<script src="status\.js"><\/script>/);
     assert.doesNotMatch(html, /preview/);
     assert.equal((await fetch(`${origin}/preview-bar.js`, { headers: { Cookie: cookie } })).status, 404);
+    assert.equal((await fetch(`${origin}/preview-parts.html`, { headers: { Cookie: cookie } })).status, 404);
     assert.equal((await fetch(`${origin}/api/preview/info`, { headers: { Cookie: cookie } })).status, 404);
     assert.equal(JSON.parse(await (await fetch(`${origin}/api/health`)).text()).preview, undefined);
   }

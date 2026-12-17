@@ -1,17 +1,15 @@
 /* 채팅. Claude의 답은 글자로만 넣는다(HTML로 넣지 않는다).
-   대화는 한 줄로 이어 보이고 날짜 줄로만 나뉜다. 어느 세션에 이어 쓸지는 서버가 정하므로 화면은 세션을 모른다. 칸을 여닫는 것은 dock.js */
+   대화는 하나씩 나눠 보인다. 칸 머리의 이름(그 대화의 첫 물음)을 누르면 지난 대화 목록이 열려 고를 수 있고, 그 옆 단추로 새 대화를 연다.
+   칸을 여닫는 것은 dock.js */
 'use strict';
 const Chat = (() => {
   const QUICK = ['이번 주 뭐 팔렸어?', '숫자 안 맞는 거 있어?', '리오더 볼 거 있어?'];
   let running = false;  // 답을 받는 중
   let claude = 'checking';
   let lastText = '';
-  let older = null, more = false, loading = false; // 위로 올리면 붙일 지난 대화: 맨 위에 보인 세션, 그 앞이 더 있나
-  /* 후보(<html data-dock="side">, 미리 보기에서만): 대화를 한 줄로 잇지 않고 하나씩 나눠 보인다. 고르는 목록과 새 대화 단추는 미리 보기 쪽이 붙인다.
-     cur: 지금 보이는 대화. null이면 다음 말을 어느 세션에 이을지 서버가 정한다(오늘 대화가 없을 때의 빈 화면), 'new'는 새 대화, 그 밖은 세션 번호.
-     picked: 처음 보일 대화를 정했다. any: 이 PC에 지난 대화가 하나라도 있다 */
-  const split = () => document.documentElement.dataset.dock === 'side';
-  let cur = null, picked = false, any = false;
+  /* cur: 지금 보이는 대화. null이면 다음 말을 어느 세션에 이을지 서버가 정한다(오늘 말한 대화가 없을 때의 빈 화면), 'new'는 새 대화, 그 밖은 세션 번호.
+     picked: 처음 보일 대화를 정했다. items: 지난 대화 목록(마지막으로 말한 것부터) */
+  let cur = null, picked = false, items = [];
 
   const log = $('#chat-log'), input = $('#chat-text'), sendBtn = $('#chat-send');
   const tell = (name) => document.dispatchEvent(new CustomEvent(name));
@@ -56,13 +54,10 @@ const Chat = (() => {
 
   const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const toBottom = () => { log.scrollTop = log.scrollHeight; };
-  /* 후보 '스크롤 막대 본문 하나'(<html data-scroll="one">. 대화 칸 후보 data-dock도 같다, 미리 보기에서만)에서는 대화 칸에 스크롤 막대를 두지 않는다.
-     휠, 터치, 키보드(대화 칸을 누른 뒤)로는 굴러간다. 위로 올려 둔 동안 오른쪽 아래에 맨 아래로 가는 작은 단추가 뜨고, 그사이 새 글이 오면 '새 답'이 붙는다 */
-  const oneBar = () => document.documentElement.dataset.scroll === 'one' || Boolean(document.documentElement.dataset.dock);
+  /* 대화 칸에는 스크롤 막대를 두지 않는다(화면에 세로 막대는 본문 하나). 휠, 터치, 키보드(대화 칸을 누른 뒤)로는 굴러간다.
+     위로 올려 둔 동안 오른쪽 아래에 맨 아래로 가는 작은 단추가 뜨고, 그사이 새 글이 오면 '새 답'이 붙는다 */
   let jump = null, unseen = false;
   function jumpDraw() {
-    if (!oneBar()) return;
-    if (log.tabIndex !== 0) { log.tabIndex = 0; log.setAttribute('aria-label', '대화'); } // 막대가 없어도 키보드로 굴린다
     if (!jump) {
       jump = el('button', { type: 'button', class: 'chat-jump', hidden: true, 'aria-label': '맨 아래로', onclick: () => { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); } });
       log.after(jump);
@@ -75,7 +70,7 @@ const Chat = (() => {
     jump.replaceChildren(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, null), unseen ? '새 답' : '');
     jump.firstChild.append(svg('path', { d: 'M12 5v14M6 13l6 6 6-6' }));
   }
-  const missed = () => { if (oneBar()) { unseen = true; jumpDraw(); } };
+  const missed = () => { unseen = true; jumpDraw(); };
   log.addEventListener('scroll', jumpDraw, { passive: true });
   function add(node) { const stick = atBottom(); log.append(node); if (stick) toBottom(); else missed(); return node; }
   const bubbleMe = (text) => el('div', { class: 'msg me' }, text);
@@ -107,73 +102,94 @@ const Chat = (() => {
     return out;
   }
 
-  // ---------- 지난 대화: 가장 새 세션부터, 위로 올리면 그 앞 세션을 붙인다 ----------
-  async function loadLatest() {
-    if (split()) return loadOne();
-    const f = await api('GET', '/api/chats/feed');
-    if (split()) return; // 읽어 오는 사이에 나눠 보는 방식으로 바뀌었다(미리 보기가 후보를 늦게 붙인다). 그쪽이 다시 그린다
-    older = f.id; more = f.more;
-    if (running) {
-      // 읽어 오는 사이에 말을 보냈다. 보낸 말과 받는 답은 그대로 두고 지난 대화만 그 앞에 붙인다.
-      // 방금 보낸 말이 벌써 기록의 끝에 들어 있으면 그 말부터는 화면에 이미 있다
-      const i = f.messages.findLastIndex((m) => m.who === 'me' && m.text === lastText);
-      log.querySelector('.welcome')?.remove();
-      putOlder(i >= 0 && i >= f.messages.length - 2 ? f.messages.slice(0, i) : f.messages);
-      await fill();
-      if (!more) await top();
-      return;
-    }
-    if (!f.messages.length) { empty(); await top(); putPin(); return; }
-    log.replaceChildren(...block(f.messages));
-    putPin();
-    toBottom();
-    await fill();
-    if (!more && !split()) await top();
-  }
-  /* 나눠 보는 방식: 고른 대화 하나만 보인다. 처음에는 마지막으로 말한 대화가 오늘 것이면 그것, 아니면 빈 새 대화.
+  // ---------- 대화 읽기: 고른 대화 하나만 보인다 ----------
+  /* 처음에는 마지막으로 말한 대화가 오늘 것이면 그것, 아니면 빈 새 대화(어제 대화를 모르고 이어 쓰면 말할 때마다 그 대화를 통째로 다시 보낸다).
      지난 대화가 하나도 없는 PC에서만 빈 화면에 첫 말(top)을 보인다 */
-  async function loadOne() {
-    older = null; more = false;
+  async function load() {
     if (!picked) {
-      const first = (await api('GET', '/api/chats/list'))[0];
-      any = Boolean(first);
+      const list = await api('GET', '/api/chats/list');
       // 읽어 오는 사이에 새 대화를 누르거나 다른 대화를 골랐으면 그대로 둔다
-      if (!picked) { picked = true; cur = first && dayOf(first.last ?? first.at) === dayOf(Date.now()) ? first.id : null; tell('chat:session'); }
+      if (!picked) { picked = true; items = list; cur = list[0] && dayOf(list[0].last ?? list[0].at) === dayOf(Date.now()) ? list[0].id : null; name(); }
     }
     const want = cur;
     const f = want && want !== 'new' ? await api('GET', `/api/chats/feed?id=${encodeURIComponent(want)}`) : { messages: [] };
     if (want !== cur && !running) return; // 그사이 다른 대화로 옮겨 갔다
     if (running) {
+      // 읽어 오는 사이에 말을 보냈다. 보낸 말과 받는 답은 그대로 두고 그 대화의 앞부분만 앞에 붙인다.
+      // 방금 보낸 말이 벌써 기록의 끝에 들어 있으면 그 말부터는 화면에 이미 있다
       const i = f.messages.findLastIndex((m) => m.who === 'me' && m.text === lastText);
       putOlder(i >= 0 && i >= f.messages.length - 2 ? f.messages.slice(0, i) : f.messages);
       return;
     }
-    if (!f.messages.length) { empty(); if (!any) await top(); putPin(); return; }
+    if (!f.messages.length) { empty(); if (!items.length) await top(); putPin(); return; }
     log.replaceChildren(...block(f.messages));
     putPin();
     toBottom();
   }
   /* 목록에서 고른 대화를 연다. 답을 받는 중에는 옮기지 않는다 */
   async function open(id) {
-    if (running || !split() || id === cur) return;
+    if (running || id === cur) return;
     cur = id; picked = true;
-    tell('chat:session');
-    try { await loadOne(); } catch (e) { empty(); }
+    name();
+    try { await load(); } catch (e) { empty(); }
   }
   /* 새 대화: 화면을 비우고, 다음 말은 앞 대화를 붙이지 않은 새 세션으로 간다 */
   function fresh() {
-    if (running || !split()) return;
+    if (running) return;
     cur = 'new'; picked = true;
     empty();
     putPin();
-    tell('chat:session');
+    name();
     input.focus({ preventScroll: true });
   }
+
+  // ---------- 칸 머리: 지금 대화의 이름과 지난 대화 목록 ----------
+  const nameBtn = $('#chat-name'), nameText = $('#chat-name-text'), newBtn = $('#chat-new'), listBox = $('#chat-list');
+  function listDay(ms) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const day = dayOf(ms);
+    return day === dayOf(Date.now()) ? '오늘' : day === dayOf(y) ? '어제' : DATE_KO(day);
+  }
+  /* 이름은 목록에 있으면 그 대화의 첫 물음, 없으면(새 대화, 아직 말이 없는 화면) '새 대화'. 빈 화면에서는 새 대화 단추를 누를 일이 없다 */
+  function name() {
+    nameText.textContent = items.find((x) => x.id === cur)?.title || '새 대화';
+    newBtn.disabled = running || (cur === 'new' || cur === null) && !log.querySelector(':scope > .msg');
+    if (!listBox.hidden) drawList();
+  }
+  /* 목록을 새로 받아 이름을 다시 그린다(새 대화가 방금 이름을 얻었을 때, 목록을 열 때) */
+  async function names() {
+    name();
+    try { items = await api('GET', '/api/chats/list'); } catch (e) { return; }
+    name();
+  }
+  function drawList() {
+    const row = (x) => el('button', { type: 'button', class: 'chat-item', role: 'option', 'aria-selected': x.id === cur ? 'true' : 'false', disabled: running && x.id !== cur, onclick: () => { shut(); open(x.id); } },
+      el('span', { class: 'chat-item-title' }, x.title), el('span', { class: 'chat-item-day' }, listDay(x.last ?? x.at)));
+    listBox.replaceChildren(...[...(items.length ? items.map(row) : [el('p', { class: 'chat-none' }, '지난 대화가 아직 없어요')]),
+      running ? el('p', { class: 'chat-none' }, '답을 받는 중에는 다른 대화로 옮기지 않아요') : null].filter(Boolean));
+  }
+  function shut() {
+    if (listBox.hidden) return;
+    listBox.hidden = true;
+    nameBtn.setAttribute('aria-expanded', 'false');
+  }
+  nameBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!listBox.hidden) return shut();
+    listBox.hidden = false;
+    nameBtn.setAttribute('aria-expanded', 'true');
+    drawList();
+    names();
+  });
+  newBtn.addEventListener('click', () => { shut(); fresh(); });
+  document.addEventListener('click', (ev) => { if (!ev.target.closest('#chat-list, #chat-name')) shut(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') shut(); });
+
   /* 화면이 대화 칸 맨 아래에 붙여 두는 글(흐름 후보 2, 미리 보기에서만). 대화를 다시 읽어도 맨 아래에 다시 붙는다. 모델을 부르지 않는다 */
   let pinned = null;
   function putPin() { if (pinned && !log.contains(pinned)) log.append(pinned); }
   function pin(node) { pinned?.remove(); pinned = node; if (node && log.children.length) { log.append(node); toBottom(); } }
-  /* 대화의 맨 위(더 앞이 없을 때): 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
+  /* 지난 대화가 하나도 없는 빈 화면: 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
      설치할 때 주인이 따로 한 말이 쪽지에 있으면 그 위에 접어서 */
   async function top() {
     let w = null;
@@ -186,18 +202,7 @@ const Chat = (() => {
     const first = bubbleClaude(`설치와 연결이 끝났어요.${w.items ? ` 카페24에서 재고 품목 ${w.items}개를 가져왔어요.` : ''} 이렇게 말해 보세요.\n- 이번 주 뭐 팔렸어?\n- 숫자 안 맞는 거 있어?\n- 비니 검정 한 장 지인한테 팔았어`);
     log.prepend(el('div', { class: 'welcome' }, said, first));
   }
-  async function loadOlder() {
-    if (loading || !more || !older || split()) return;
-    loading = true;
-    try {
-      const f = await api('GET', `/api/chats/feed?before=${encodeURIComponent(older)}`);
-      more = f.more && Boolean(f.id);
-      if (!more) setTimeout(top, 0);
-      if (f.id) older = f.id;
-      putOlder(f.messages);
-    } catch (e) { /* 다음에 올릴 때 다시 */ } finally { loading = false; }
-  }
-  /* 지난 대화 한 묶음을 지금 보이는 것 앞에 붙인다 */
+  /* 그 대화의 앞부분을 지금 보이는 것 앞에 붙인다 */
   function putOlder(messages) {
     if (!messages.length) return;
     const first = log.firstElementChild, fromBottom = log.scrollHeight - log.scrollTop;
@@ -206,10 +211,6 @@ const Chat = (() => {
     if (first?.classList.contains('day-line') && first.dataset.day === dayOf(messages.at(-1).at ?? Date.now())) first.remove();
     log.scrollTop = log.scrollHeight - fromBottom; // 보던 자리는 그대로
   }
-  /* 칸이 덜 찼으면 몇 번 더 붙여 위로 올릴 수 있게 한다 */
-  async function fill() { for (let i = 0; i < 4 && more && log.scrollHeight <= log.clientHeight + 40; i++) await loadOlder(); }
-  log.addEventListener('scroll', () => { if (log.scrollTop < 120) loadOlder(); }, { passive: true });
-
   function empty() {
     log.replaceChildren(claude === 'out' || claude === 'signing' || claude === 'missing'
       ? el('div', { class: 'chat-hello' }, el('p', null, claude === 'missing' ? 'Claude 프로그램을 찾지 못했어요. 설치를 다시 해 주세요.' : 'Claude를 연결하면 여기서 말로 물어볼 수 있어요. 쓰던 구독 그대로 써요.'),
@@ -240,11 +241,11 @@ const Chat = (() => {
         toBottom(); // 물어보는 것은 꼭 보이게
       } else if (e.t === 'asked') { closeAsk(asks.get(e.id), e.yes); line('생각하는 중'); if (text) { draw(); bubble = null; text = ''; } } else if (e.t === 'error') {
         // 고른 대화가 없어졌다: 다시 보내면 서버가 이을 곳을 정한다
-        if (e.kind === 'nosession' && split()) { cur = null; tell('chat:session'); }
+        if (e.kind === 'nosession') { cur = null; name(); }
         before(errorBox(e));
       } else if (e.t === 'stopped') before(el('p', { class: 'chat-note' }, '멈췄어요.'));
-      // 나눠 보는 방식: 이 말이 들어간 세션이 지금 대화가 된다(새 대화가 번호를 얻거나, 커진 대화가 새 세션으로 넘어간 때)
-      else if (e.t === 'session' && split()) { cur = e.id; any = true; tell('chat:session'); }
+      // 이 말이 들어간 세션이 지금 대화가 된다(새 대화가 번호를 얻거나, 커진 대화가 새 세션으로 넘어간 때)
+      else if (e.t === 'session') { cur = e.id; picked = true; names(); }
     }
     (async () => {
       let next = 0, ended = false;
@@ -268,6 +269,7 @@ const Chat = (() => {
       if (text) draw();
       status.remove();
       setRunning(false);
+      names();
       tell('chat:reply');
     })();
   }
@@ -306,7 +308,7 @@ const Chat = (() => {
     toBottom();
     setRunning(true);
     try {
-      const { turn } = await api('POST', '/api/chat', split() && cur ? { text, session: cur } : { text });
+      const { turn } = await api('POST', '/api/chat', cur ? { text, session: cur } : { text });
       follow(turn);
       if (input.value.trim() === text) { input.value = ''; grow(); }
     } catch (e) { mine.remove(); if (line) line.remove(); setRunning(false); input.value = text; grow(); toast(e.message, true); if (!log.children.length) empty(); }
@@ -316,15 +318,16 @@ const Chat = (() => {
     sendBtn.textContent = on ? '멈춤' : '보내기';
     sendBtn.classList.toggle('primary', !on);
     document.querySelectorAll('#chat-quick button').forEach((b) => { b.disabled = on; });
+    name();
   }
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight + 2) + 'px'; }
 
-  /* 화면을 열거나 다시 이어졌을 때: 이어진 대화와 받던 답을 보인다 */
+  /* 화면을 열거나 다시 이어졌을 때: 지금 대화와 받던 답을 보인다 */
   async function resume() {
     if (running) return;
     let now = { turn: null };
     try { now = await api('GET', '/api/chat/now'); } catch (e) { /* 꺼져 있다 */ }
-    try { await loadLatest(); } catch (e) { older = null; more = false; if (!running) empty(); }
+    try { await load(); } catch (e) { if (!running) empty(); }
     // 그사이에 보낸 말은 이미 따라 받는 중이다
     if (!now.turn || running) return;
     // 받는 중인 물음부터는 새로 그린다
@@ -360,7 +363,5 @@ const Chat = (() => {
     input.setSelectionRange(text.length, text.length);
   }
   resume();
-  /* 미리 보기가 후보를 붙인 뒤 부른다 */
-  const refresh = () => jumpDraw();
-  return { onStatus, resume, send, prefill, pin, refresh, open, fresh, current: () => cur, busy: () => running, list: () => api('GET', '/api/chats/list') };
+  return { onStatus, resume, send, prefill, pin };
 })();

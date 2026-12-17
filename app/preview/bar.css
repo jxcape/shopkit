@@ -4,6 +4,7 @@
 .pv-pick { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .pv-sel { min-height: 24px; padding: 1px 4px; font-size: 12px; border-radius: 6px; background: #fff; border: 1px solid var(--line-2); max-width: min(46vw, 230px); }
 .pv-check input { min-height: 0; margin: 0; }
+.pv-link { color: var(--ink-2); text-underline-offset: 2px; }
 .pv-nums { position: fixed; inset: 0; z-index: 95; pointer-events: none; }
 .pv-num { position: fixed; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #141413; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px #fff; font-variant-numeric: tabular-nums; }
 /* 좁은 창: 한 줄로 두고 옆으로 민다. 고른 값이 이름을 대신한다 */
@@ -12,6 +13,4 @@
   .pv-pick:not(.pv-check) > span, .pv-name { display: none; }
 }
 /* 좁은 창의 대화 덮개는 창 맨 위부터 뜬다. 이 줄 아래에서 뜨게 해 대화 칸 머리(접는 단추)를 가리지 않는다 */
-@media (max-width: 1079px) { .chat, .chat-rail { top: var(--pv-h, 0px); } }
-/* 아이콘(icons.js): 선 그림. 크기는 쓰는 곳이 정하고 색은 글자색을 따른다 */
-.ic { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 1079px) { .chat { top: var(--pv-h, 0px); } }

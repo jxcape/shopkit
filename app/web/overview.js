@@ -4,7 +4,6 @@
 'use strict';
 const Overview = (() => {
   let cache = null;       // 같은 자료로는 한 번만 센다
-  let alertsOpen = false; // 알림 [더 보기]
   let askOpen = null;     // 까닭을 고르는 중인 알림
   let trendsOpen = false; // 품목이 많을 때 [나머지 보기]
   const R = () => Insight.RULES;
@@ -21,22 +20,13 @@ const Overview = (() => {
 
   // ---------- A. 알림 ----------
   const askKey = (c) => `${c.code}|${c.from}|${c.to}`;
-  function actionButton(a) {
-    const btn = (label, fn) => el('button', { type: 'button', class: 'btn alert-act', onclick: (ev) => { ev.stopPropagation(); fn(); } }, label);
-    const t = a.action.type;
-    if (t === 'item') return btn('품목 보기', () => gotoItem(a.action.item));
-    if (t === 'ask') return S.example ? null : btn(askOpen === askKey(a.action.card) ? '접기' : '까닭 고르기', () => { askOpen = askOpen === askKey(a.action.card) ? null : askKey(a.action.card); renderAlerts(); });
-    if (t === 'fetch') return btn('재고 가져오기', () => act('/api/stock/fetch'));
-    if (t === 'chat') return S.example ? null : btn('채팅에 묻기', () => Chat.prefill(a.action.text));
-    return null;
-  }
   function askButtons(c) {
     const hint = c.orderBased ? '입금 전 주문 때문일 수도 있어요.' : c.justRead && S.last.date === todayStr() ? '방금 팔려서 판매 숫자가 아직 안 바뀐 것일 수도 있어요.' : '';
     return el('div', { class: 'alert-ask' },
       el('p', { class: 'ask-hint' }, `${DATE_KO(c.from.slice(0, 10))}~${DATE_KO(c.to.slice(0, 10))} 사이에 ${c.qty > 0 ? '늘었어요. 무엇이 들어왔나요?' : '줄었어요. 어디로 나갔나요?'}`, hint ? ' ' + hint : ''),
       el('div', { class: 'ask-btns' }, ...(c.qty > 0 ? ASK_UP : ASK_DOWN).map(([kind, text, done]) => el('button', { type: 'button', class: 'btn' + (kind === '모름' ? ' ghost' : ''), onclick: (ev) => answerAsk(c, kind, done, ev.target) }, text))));
   }
-  /* 후보(tidy)에서는 줄마다 단추를 두지 않고 줄 자체를 누른다. 할 일이 없는 줄(예시 숫자의 채팅 줄)은 누를 수 없다 */
+  /* 줄마다 단추를 두지 않고 줄 자체를 누른다. 할 일이 없는 줄(예시 숫자의 채팅 줄)은 누를 수 없다 */
   function rowAction(a) {
     const t = a.action.type;
     if (t === 'item') return () => gotoItem(a.action.item);
@@ -46,13 +36,13 @@ const Overview = (() => {
     return null;
   }
   function alertRow(a) {
-    const tone = a.level >= 80 ? 'hot' : a.level >= 45 ? 'warm' : 'calm', go = tidy() ? rowAction(a) : null;
+    const tone = a.level >= 80 ? 'hot' : a.level >= 45 ? 'warm' : 'calm', go = rowAction(a);
     const press = go ? { role: 'button', tabindex: 0, onclick: (ev) => { if (!ev.target.closest('.alert-ask')) go(); }, onkeydown: (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === ev.currentTarget) { ev.preventDefault(); go(); } } } : {};
-    const li = el('li', { class: 'alert-row ' + tone + (go ? ' act' : ''), 'data-kind': a.kind, ...press }, el('i', { class: 'alert-dot', 'aria-hidden': 'true' }), el('span', { class: 'alert-text' }, a.text), tidy() ? null : actionButton(a));
+    const li = el('li', { class: 'alert-row ' + tone + (go ? ' act' : ''), 'data-kind': a.kind, ...press }, el('i', { class: 'alert-dot', 'aria-hidden': 'true' }), el('span', { class: 'alert-text' }, a.text));
     if (a.action.type === 'ask' && askOpen === askKey(a.action.card)) li.append(askButtons(a.action.card));
     return li;
   }
-  /* 나(할 일 한 줄): 급한 것은 줄로 바로 보이고(HOT_ROWS줄까지), 나머지는 종류마다 이름과 수만 한 줄에. 누르면 그 종류의 줄이 아래에 펼쳐진다 */
+  /* 급한 것은 줄로 바로 보이고(HOT_ROWS줄까지), 나머지는 종류마다 이름과 수만 한 줄에. 누르면 그 종류의 줄이 아래에 펼쳐진다 */
   const HOT_ROWS = 3;
   const KIND_NAME = { soldout: '품절', runout: '리오더 전에 바닥', stale: '가져온 지 오래됨', safe: '안전재고 아래', down: '판매 줄어듦', jump: '급히 늘어난 품목', up: '판매 늘어남', unexplained: '까닭 없는 차이', noprice: '판매가 모름', nocost: '원가 모름', noreorder: '리오더 기간 모름', unused: '재고관리 안 씀' };
   let kindOpen = null;
@@ -71,11 +61,8 @@ const Overview = (() => {
   }
   function renderAlerts() {
     const { alerts } = calc(), list = $('#alerts');
-    $('#alerts-note').textContent = alerts.length ? say(`급한 것부터 ${alerts.length}개`, '') : '';
     if (!alerts.length) { list.replaceChildren(el('li', { class: 'alert-none' }, '지금 급한 것은 없어요')); return; }
-    if (LOOK() === 'na') return renderTodo(alerts, list);
-    const shown = alertsOpen ? alerts : alerts.slice(0, R().showAlerts);
-    list.replaceChildren(...[...shown.map(alertRow), alerts.length > R().showAlerts ? el('li', { class: 'alert-more' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { alertsOpen = !alertsOpen; renderAlerts(); } }, alertsOpen ? '접기' : `${alerts.length - shown.length}개 더 보기`)) : null].filter(Boolean));
+    renderTodo(alerts, list);
   }
 
   // ---------- B. 수익 변화 ----------
@@ -86,39 +73,25 @@ const Overview = (() => {
     const head = $('#profit-head'), foot = [];
     const tag = $('#profit-tag');
     tag.hidden = !p.priced || p.mode === 'wait' || !own;
-    // 후보에서는 어림이라는 풀이를 아래 글 대신 딱지에 올리면 보이게 한다
-    if (tidy()) tag.title = '판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.';
-    $('#profit-note').textContent = say(p.mode === 'month' ? (money ? '달마다 쇼핑몰에서 팔린 것이에요. 막대 전체가 매출, 진한 부분이 마진이에요' : '달마다 쇼핑몰에서 팔린 수예요')
-      : p.mode === 'week' ? '판매가 모인 지 한 달이 안 돼서 7일씩 보여요. 한 달이 차면 달마다로 바뀌어요' : '', '');
-    const big = (label, v, unit) => el('div', { class: 'pfig' }, el('span', { class: 'label' }, label), el('b', null, v, el('small', null, unit)));
+    // 어림이라는 풀이는 딱지에 올리면 보인다
+    tag.title = '판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.';
     const last = p.bars.at(-1);
     if (p.mode === 'wait') {
       const so = p.sofar;
       head.replaceChildren(el('p', { class: 'plain' }, p.covered
-        ? say(`판매가 쌓이는 중이에요. 지금까지 ${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${p.priced ? `, 매출 ${won(so.revenue)}원쯤` : ''} 팔렸어요. 7일이 차면 그래프가 나와요.`,
-          `${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${p.priced ? ` · 매출 ${won(so.revenue)}원쯤` : ''}. 7일이 차면 그래프가 나와요.`)
-        : say('판매가 쌓이는 중이에요. 다른 날 재고를 또 가져오면 그 사이 팔린 것이 여기에 쌓여요.', '다른 날 재고를 또 가져오면 그 사이 팔린 것이 쌓여요.')));
+        ? `${p.covered}일 동안 ${fmtInt(Math.round(so.qty))}장${p.priced ? ` · 매출 ${won(so.revenue)}원쯤` : ''}. 7일이 차면 그래프가 나와요.`
+        : '다른 날 재고를 또 가져오면 그 사이 팔린 것이 쌓여요.'));
     } else {
       const ext = last.source === 'cafe24';
       const when = p.mode === 'month' ? `${last.label}${last.current ? ` (진행 중, ${last.lastDay}일까지)` : ''}${ext ? ' · 카페24 집계' : ''}` : '최근 7일';
-      const ch = last.change, vs = p.mode === 'week' ? '그 전 7일보다' : last.current ? '지난달 같은 기간보다' : '지난달보다';
-      const delta = (x) => (x == null ? null : el('span', { class: 'delta ' + (x > 0 ? 'up' : x < 0 ? 'down' : '') }, signPct(x)));
-      const change = ch && (money ? ch.revenue : ch.qty) != null ? el('p', { class: 'pchange' }, `${vs} `, money ? [ext ? '순매출 ' : '매출 ', delta(ch.revenue), ch.margin != null ? [' · 마진 ', delta(ch.margin)] : null] : ['팔린 수 ', delta(ch.qty)])
-        : el('p', { class: 'pchange dim' }, last.crossSource ? say('앞 달은 셈이 달라(카페24 집계와 판매가 기준 어림) 견주지 않았어요', '앞 달과 셈이 달라 견주지 않았어요') : ext && last.current ? '카페24 집계는 달마다라 진행 중인 달은 견주지 않았어요'
-          : last.partial ? '앞 달 자료가 일부라 견주지 않았어요' : p.bars.length < 2 ? '견줄 앞 기간이 아직 없어요' : '앞 기간 자료가 일부라 견주지 않았어요');
-      if (LOOK() === 'na') head.replaceChildren(...bigHead(p, last, ext, when, money));
-      else head.replaceChildren(el('p', { class: 'pwhen' }, when),
-        el('div', { class: 'pfigs' }, ext ? [big('순매출', won(last.revenue), '원'), big('주문', fmtInt(last.cafe24.orders), '건')]
-          : [money ? [big('매출', won(last.revenue), '원'), big('마진', won(last.margin), '원')] : null, big('팔린 수', fmtInt(Math.round(last.qty)), '장')]), change);
+      head.replaceChildren(...bigHead(p, last, ext, when, money));
     }
-    if (!money && p.mode !== 'wait') foot.push(say('판매가를 아직 몰라서 팔린 수로 보여요. 채팅에 판매가를 알려 주면 매출과 마진으로 바뀌어요.', '판매가를 몰라 팔린 수로 보여요.'));
+    if (!money && p.mode !== 'wait') foot.push('판매가를 몰라 팔린 수로 보여요.');
     if (p.priced && p.noPrice) foot.push(`판매가를 모르는 상품 ${p.noPrice}개는 매출에 넣지 못했어요.`);
-    if (p.priced && p.noCost) foot.push(say(`원가를 모르는 상품 ${p.noCost}개는 매출에만 넣었어요. 채팅에 원가를 알려 주면 마진에도 들어가요.`, `원가를 모르는 상품 ${p.noCost}개는 마진에서 빠졌어요.`));
-    if (p.priced && own) foot.push(say('판매가 × 팔린 수로 어림했어요. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있어요.', ''));
-    if (p.bars.some((b) => b.source === 'cafe24')) foot.push(say('회색 막대는 카페24 월별 매출의 순매출(결제합계 − 환불합계)이에요. 할인, 쿠폰, 배송비가 들어 있어 판매가 기준 어림과 셈이 달라요. 그달 처음부터 우리가 다 센 달은 마진까지 있는 우리 셈을 보이고, 카페24 숫자는 막대에 올리면 같이 보여요.', ''));
+    if (p.priced && p.noCost) foot.push(`원가를 모르는 상품 ${p.noCost}개는 마진에서 빠졌어요.`);
     const ask = !S.example && (!p.priced || p.noPrice || p.noCost) ? el('button', { type: 'button', class: 'btn', onclick: () => Chat.prefill(!p.priced || p.noPrice ? '판매가와 원가를 알려 줄게. ' : '원가를 모르는 상품 알려 줘') }, !p.priced || p.noPrice ? '판매가 알려 주기' : '원가 알려 주기') : null;
     $('#profit-foot').replaceChildren(...foot.filter(Boolean).map((t) => el('span', { class: 'pline' }, t)), ...(ask ? [ask] : []));
-    const extTip = tidy() ? '카페24 월별 매출의 순매출(결제합계 − 환불합계). 할인, 쿠폰, 배송비가 들어 있어 판매가 기준 어림과 셈이 달라요. 그달 처음부터 우리가 다 센 달은 우리 셈을 보여요' : null;
+    const extTip = '카페24 월별 매출의 순매출(결제합계 − 환불합계). 할인, 쿠폰, 배송비가 들어 있어 판매가 기준 어림과 셈이 달라요. 그달 처음부터 우리가 다 센 달은 우리 셈을 보여요';
     $('#profit-legend').replaceChildren(...(p.mode === 'wait' ? [] : [
       own ? (money ? el('span', null, el('i', { class: 'box p-rev' }), '매출(판매가 기준 어림)') : el('span', null, el('i', { class: 'box p-rev' }), '팔린 수')) : null,
       own && p.priced ? el('span', null, el('i', { class: 'box p-mar' }), '마진') : null,
@@ -421,7 +394,7 @@ const Overview = (() => {
     placeCard();
     if (openItem) saveUI();
   }
-  /* 알림의 [품목 보기]: 그 품목 줄을 열고 보이게 한다 */
+  /* 품목 알림 줄을 눌렀을 때: 그 품목 줄을 열고 보이게 한다 */
   function gotoItem(item) {
     const ov = UI.overview, x = calc()?.items.find((i) => i.item === item);
     if (!x) return;

@@ -61,7 +61,8 @@ async function open(t, { viewport = { width: 1366, height: 900 }, fill = null, t
 }
 const mode = (page) => page.evaluate(() => (document.querySelector('#profit-chart svg.days') ? 'days' : document.querySelector('#profit-chart svg.bars') ? 'months' : 'none'));
 const hits = (page) => page.locator('#profit-chart svg.bars:not(.days) rect.hit');
-async function center(loc) { const r = await loc.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }
+/* 그 칸의 한가운데. 화면 밖에 있으면 먼저 보이게 굴린다(마우스는 보이는 곳만 누른다) */
+async function center(loc) { await loc.scrollIntoViewIfNeeded(); const r = await loc.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }
 
 test('달 막대에 잠깐 올려 두면 그 달의 일별로 바뀌고, 지나가기만 하면 그대로다. [월별]과 Esc로 돌아온다', { skip, timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t);

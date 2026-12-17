@@ -1,8 +1,6 @@
-// 미리 보기의 틀 후보('틀'), 결 후보('결'), 대화 칸 후보('대화 칸'): 고르지 않으면 화면은 지금 그대로다.
-// 틀: 위쪽 줄에 모여 있던 것이 자리별로 나뉜다(맨 위 한 줄, 본문 머리, 탭 줄, 아래 한 줄). 옮겨 놓은 탭, [재고 가져오기], 자동 스위치가 그대로 일하고,
-//     할 일이 있는 연결 상태는 숨지 않는다.
-// 결: 색과 선만 바꾼다. 틀·모양과 함께 골라도 화면이 그려지고 아이콘이 붙는다.
-// 대화 칸: 띠 없이 칸 머리에서 접고 구석 단추로 편다. 대화를 나눠 목록에서 고르고, 새 대화를 연다.
+// 화면의 틀: 맨 위 한 줄(이름과 연결 상태), 본문 머리(언제 재고인지와 확인한 때), 탭 줄(탭 셋, 오른쪽 끝에 자동 스위치와 [재고 가져오기]),
+// 본문 맨 아래 한 줄(판 번호, 끄기), 본문의 좌우 여백. 연결 상태는 모두 이어져 있으면 하나로 줄고, 할 일이 있으면 줄지 않는다.
+// 미리 보기 서버(지어낸 자료, 가짜 카페24)로 본다. 대화 칸의 여닫기와 대화 목록은 chat-ui.test.mjs.
 // SHOPKIT_SHOTS에 폴더를 주면 화면을 찍어 둔다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -30,7 +28,7 @@ const exe = await testBrowser();
 const skip = !exe && '브라우저가 없음';
 const WIDE = { width: 1366, height: 800 }, NARROW = { width: 400, height: 800 };
 
-/* 미리 보기 서버를 켜고, 고른 값으로 화면을 여는 것을 준다 */
+/* 미리 보기 서버를 켜고, 고른 화면 상태로 화면을 여는 것을 준다 */
 async function start(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-frame-'));
   prepare(root, 'weeks');
@@ -44,70 +42,67 @@ async function start(t) {
   const b = await chromium.launch({ executablePath: exe, headless: true });
   t.after(async () => { await b.close(); p.kill('SIGKILL'); await done; fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-  return async (pref, viewport) => {
+  return async (state, viewport) => {
     const ctx = await b.newContext({ viewport });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${info.port}/`);
-    await page.evaluate((x) => localStorage.setItem('shopkit.preview.v1', JSON.stringify(x)), { state: 'now', ...pref });
+    await page.evaluate((s) => localStorage.setItem('shopkit.preview.v1', JSON.stringify({ state: s })), state);
     await page.reload();
     await page.locator('#profit-chart svg').first().waitFor();
-    await page.locator('#status > *').first().waitFor({ state: 'attached' });
+    await page.locator('#status > *').first().waitFor();
+    // 화면을 처음 열면 자동으로 한 번 확인한다(미리 보기에서는 흉내만). 그 일이 끝난 뒤의 화면을 본다
+    await page.waitForFunction(() => STATUS_NOW && !STATUS_NOW.job && !STATUS_NOW.auto?.running);
     await sleep(500);
     return { ctx, page, errors };
   };
 }
 
-/* 화면의 틀을 잰다: 조각이 어느 자리에 있는지와 위쪽 줄·본문의 자리 */
+/* 화면의 틀을 잰다: 조각이 어느 자리에 있는지와 맨 위 줄·본문의 자리 */
 const measure = (page) => page.evaluate(() => {
   const box = (q) => { const n = document.querySelector(q); if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
-  const inside = (q, home) => Boolean(document.querySelector(`${home} ${q}`));
-  const shown = (n) => n.getClientRects().length > 0;
+  const texts = (q) => [...document.querySelectorAll(q)].filter((n) => n.getClientRects().length).map((n) => n.textContent.trim());
   return {
-    top: box('.top'), main: box('main'), head: box('#page-head'), foot: box('#page-foot'), bar: box('#pv-bar'), tabs: box('.tabs'), title: box('#subtitle'),
-    tabsIn: document.querySelector('.tabs').parentElement.className,
-    fetchInStatus: inside('.btn.fetch', '#status'), fetchInActs: inside('.btn.fetch', '.page-tabs .page-head-acts'), switchInActs: inside('.auto-sw', '.page-tabs .page-head-acts'),
-    offInFoot: inside('.btn.ghost', '#page-foot'), footIn: document.querySelector('#page-foot')?.parentElement.tagName ?? null,
-    status: [...document.querySelectorAll('#status > *')].filter(shown).map((n) => n.textContent.trim()),
-    footText: document.querySelector('#page-foot')?.textContent ?? '',
-    subtitle: document.querySelector('#subtitle').textContent,
+    top: box('.top'), main: box('main'), head: box('#page-head'), tabs: box('.tabs'), acts: box('#page-acts'), foot: box('#page-foot'), bar: box('#pv-bar'), title: box('#subtitle'),
+    inTop: texts('.top-row > * > *, .top-row > .status > *'), status: texts('#status > *'), when: texts('#page-when > *'), acts2: texts('#page-acts > *'), footActs: texts('#page-foot-acts > *'),
+    ver: document.querySelector('#page-ver').textContent, subtitle: document.querySelector('#subtitle').textContent,
+    icons: { name: document.querySelectorAll('.top-name > .ic').length, tabs: document.querySelectorAll('.tabs a > .ic').length, blocks: document.querySelectorAll('#view-overview .card-top h2 > .ic').length },
+    bg: getComputedStyle(document.body).backgroundColor,
   };
 });
 
-test('틀 후보: 고르지 않으면 지금 그대로, 고르면 조각이 자리로 나뉘고 옮긴 단추와 탭이 그대로 일한다', { skip, timeout: 180000 }, async (t) => {
+test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 누르는 것은 본문의 탭 줄에, 판 번호와 끄기는 맨 아래 한 줄에 있다', { skip, timeout: 180000 }, async (t) => {
   const open = await start(t);
-  // 고르지 않으면 틀 조각이 하나도 생기지 않는다
-  {
-    const { ctx, page, errors } = await open({}, WIDE);
-    const m = await measure(page);
-    assert.equal(m.head, null, '본문 머리가 없다');
-    assert.equal(m.foot, null, '맨 아래 한 줄이 없다');
-    assert.equal(m.tabsIn, 'top', '탭은 위쪽 줄 아래 그대로');
-    assert.equal(m.fetchInStatus, true, '[재고 가져오기]는 위쪽 줄에 그대로');
-    assert.equal(await page.locator('.ic, .side-fab, .side-name').count(), 0, '아이콘과 대화 칸 후보의 조각도 없다');
-    assert.deepEqual(await page.evaluate(() => ({ ...document.documentElement.dataset })), {});
-    assert.deepEqual(errors, []);
-    await ctx.close();
-  }
-
-  const { ctx, page, errors } = await open({ frame: 'under' }, WIDE);
+  const { ctx, page, errors } = await open('now', WIDE);
   const m = await measure(page);
-  assert.equal(m.fetchInStatus, false, '[재고 가져오기]는 위쪽 줄에 없다');
-  assert.equal(m.fetchInActs && m.switchInActs, true, '[재고 가져오기]와 자동 스위치는 탭 줄의 오른쪽에');
-  assert.equal(m.offInFoot, true, '끄기는 아래 한 줄에');
-  assert.equal(m.footIn, 'MAIN');
-  assert.match(m.footText, /매장 대시보드 \d+\.\d+\.\d+/, '판 번호');
-  assert.match(m.subtitle, /재고 · 품목 \d+개/, '언제 재고인지');
-  assert.ok(m.top.h === 44 && m.top.w > 600 && m.top.y === m.bar.y + m.bar.h, `위쪽 줄은 44px 한 줄 ${JSON.stringify(m.top)}`);
+  assert.ok(m.top.h === 44 && m.top.w > 600 && m.top.y === m.bar.y + m.bar.h, `맨 위 줄은 44px 한 줄 ${JSON.stringify(m.top)}`);
   assert.deepEqual(m.status, ['연결됨'], '모두 이어져 있으면 하나로 줄인다');
-  assert.equal(m.tabsIn, 'page-tabs', '탭이 본문 안의 줄에');
-  assert.ok(m.tabs.y >= m.head.y + m.head.h - 1, `탭은 본문 머리 아래: ${JSON.stringify([m.tabs, m.head])}`);
-  // 본문의 좌우 여백: 넓은 창에서 본문이 880px보다 좁아지지 않게 줄어든다(이 창에서는 대화 칸 옆 본문 칸이 938px이라 29px)
-  assert.ok(m.title.x - m.main.x >= 20 && m.title.x - m.main.x <= 98, `좌우 여백 ${m.title.x - m.main.x}px`);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'frame-under-wide.png') });
+  assert.equal(await page.locator('#status .st.all').getAttribute('title'), 'Claude 연결됨 · 카페24 연결됨 · 구글 연결됨', '올리면 하나씩 보인다');
+  assert.equal(await page.locator('.top .tabs, .top .btn.fetch, .top .auto-sw').count(), 0, '탭, [재고 가져오기], 자동 스위치는 맨 위 줄에 없다');
+  assert.match(m.subtitle, /재고 · 품목 \d+개/, '언제 재고인지');
+  assert.match(m.when.join(' '), /확인$/, '마지막으로 확인한 때');
+  assert.ok(m.tabs.y >= m.head.y + m.head.h - 1 && Math.abs(m.acts.y + m.acts.h / 2 - (m.tabs.y + m.tabs.h / 2)) <= 2 && m.acts.x > m.tabs.x + m.tabs.w, `탭은 본문 머리 아래, 자주 누르는 것은 그 줄의 오른쪽: ${JSON.stringify([m.head, m.tabs, m.acts])}`);
+  assert.deepEqual(m.acts2, ['자동', '재고 가져오기']);
+  assert.match(m.ver, /^매장 대시보드 \d+\.\d+\.\d+$/, '판 번호');
+  assert.deepEqual(m.footActs, ['평소 크롬 탭으로 읽기', '끄기']);
+  // 본문의 좌우 여백: 넓은 창 96px. 본문이 880px보다 좁아지면 줄인다(이 창에서는 대화 칸 옆 본문 칸이 966px이라 43px)
+  assert.equal(m.title.x - m.main.x, 43 + 2, `좌우 여백 ${m.title.x - m.main.x}px`);
+  assert.deepEqual(m.icons, { name: 1, tabs: 3, blocks: 4 }, '아이콘: 가게 이름, 탭 셋, 개요의 덩어리 제목 넷');
+  assert.equal(m.bg, 'rgb(255, 255, 255)');
+  // 파랑으로 채운 단추는 개요의 본문에 하나다
+  const blue = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.background = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+    document.body.append(probe);
+    const accent = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [...document.querySelectorAll('main button, main a')].filter((n) => n.getClientRects().length && getComputedStyle(n).backgroundColor === accent).map((n) => n.textContent.trim());
+  });
+  assert.deepEqual(blue, ['재고 가져오기']);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'frame-wide.png') });
 
-  // 옮긴 탭: 누르면 화면이 바뀌고 본문 머리는 그대로 있다
+  // 탭: 누르면 화면이 바뀌고 본문 머리는 그대로 있다
   await page.locator('.tabs a[data-tab="stock"]').click();
   await page.locator('#view-stock:not([hidden])').waitFor();
   assert.equal(await page.locator('#view-overview').isHidden(), true);
@@ -115,121 +110,53 @@ test('틀 후보: 고르지 않으면 지금 그대로, 고르면 조각이 자�
   await page.locator('.tabs a[data-tab="overview"]').click();
   await page.locator('#view-overview:not([hidden])').waitFor();
 
-  // 옮긴 자동 스위치: 끄면 다시 그려져도 같은 자리에 꺼진 채로 있다
-  await page.locator('.page-head-acts .auto-sw').click();
-  await page.locator('.page-head-acts .auto-sw[aria-checked="false"]').waitFor();
-  assert.equal(await page.locator('#status .auto-sw').count(), 0);
-  await page.locator('.page-head-acts .auto-sw').click();
-  await page.locator('.page-head-acts .auto-sw[aria-checked="true"]').waitFor();
+  // 자동 스위치: 끄면 다시 그려져도 같은 자리에 꺼진 채로 있다
+  await page.locator('#page-acts .auto-sw').click();
+  await page.locator('#page-acts .auto-sw[aria-checked="false"]').waitFor();
+  await page.locator('#page-acts .auto-sw').click();
+  await page.locator('#page-acts .auto-sw[aria-checked="true"]').waitFor();
 
-  // 옮긴 [재고 가져오기]: 누르면 하는 일 안내가 위쪽 줄 아래에 뜨고, 끝나면 사라진다
-  await page.locator('.page-head-acts .btn.fetch').click();
+  // [재고 가져오기]: 누르면 하는 일 안내가 맨 위 줄 아래에 뜨고, 끝나면 사라진다
+  await page.locator('#page-acts .btn.fetch').click();
   await page.locator('#job:not([hidden])').waitFor();
   const job = await page.evaluate(() => { const j = document.querySelector('#job'), r = j.getBoundingClientRect(); return { w: Math.round(r.width), inTop: Boolean(j.closest('.top')) }; });
   assert.ok(job.inTop && job.w > 400, JSON.stringify(job));
   await page.locator('#job').waitFor({ state: 'hidden', timeout: 20000 });
-  assert.equal(await page.locator('.page-head-acts .btn.fetch').isEnabled(), true);
+  assert.equal(await page.locator('#page-acts .btn.fetch').isEnabled(), true);
   assert.deepEqual(errors, []);
   await ctx.close();
 
-  // 할 일이 있는 연결 상태는 줄이지 않는다: 카페24 로그인이 풀리면 [카페24 다시 연결]이 보인다
+  // 대화 칸을 접으면 본문이 넓어지고 좌우 여백이 96px가 된다
   {
-    const lost = await open({ frame: 'under', state: 'lostQuiet' }, WIDE);
+    const wide = await open('now', { width: 1440, height: 900 });
+    await wide.page.locator('#chat-fold').click();
+    await sleep(300);
+    const w = await measure(wide.page);
+    assert.equal(w.title.x - w.main.x, 96 + 2, `접은 1440 창의 좌우 여백 ${w.title.x - w.main.x}px`);
+    if (SHOTS) await wide.page.screenshot({ path: path.join(SHOTS, 'frame-folded.png') });
+    assert.deepEqual(wide.errors, [], 'folded');
+    await wide.ctx.close();
+  }
+
+  // 할 일이 있는 연결 상태는 줄이지 않는다: 카페24 로그인이 풀리면 [카페24 다시 연결]이 보이고 본문 머리에 까닭이 붙는다
+  {
+    const lost = await open('lostQuiet', WIDE);
     const s = await measure(lost.page);
-    assert.ok(s.status.includes('카페24 다시 연결'), JSON.stringify(s.status));
-    assert.ok(!s.status.includes('연결됨'), JSON.stringify(s.status));
-    assert.match(await lost.page.locator('#page-head').innerText(), /로그인이 풀려 쉬는 중/);
+    assert.deepEqual(s.status, ['Claude 연결됨', '카페24 다시 연결', '구글 연결됨']);
+    assert.match(s.when.join(' '), /로그인이 풀려 쉬는 중/);
     assert.deepEqual(lost.errors, [], 'lost');
     await lost.ctx.close();
   }
 
-  // 좁은 창: 위쪽 줄은 그대로 한 줄, 본문 머리와 탭 줄은 그 아래, 아래 한 줄은 본문 끝에 있다
+  // 좁은 창: 맨 위 줄은 그대로 한 줄, 본문 머리와 탭 줄은 그 아래, 아래 한 줄은 본문 끝에 있다
   {
-    const narrow = await open({ frame: 'under' }, NARROW);
+    const narrow = await open('now', NARROW);
     const n = await measure(narrow.page);
-    assert.ok(n.top.w > 300 && n.top.h === 44, `좁은 창의 위쪽 줄: ${JSON.stringify(n.top)}`);
-    assert.equal(n.footIn, 'MAIN');
-    assert.ok(n.head.y >= n.top.y + n.top.h && n.tabs.y >= n.head.y + n.head.h - 1, '본문 머리는 위쪽 줄 아래, 탭은 그 아래');
-    if (SHOTS) await narrow.page.screenshot({ path: path.join(SHOTS, 'frame-under-narrow.png') });
-    assert.deepEqual(narrow.errors, [], 'narrow');
-    await narrow.ctx.close();
-  }
-});
-
-test('결 후보와 대화 칸 후보: 색과 선이 바뀌고 아이콘이 붙는다. 대화는 나눠서 목록에서 고르고, 띠 없이 칸 머리에서 접고 구석 단추로 편다', { skip, timeout: 180000 }, async (t) => {
-  const open = await start(t);
-  const { ctx, page, errors } = await open({ frame: 'under', look: 'na', skin: 'paper', dock: 'side' }, WIDE);
-  assert.deepEqual(await page.evaluate(() => ({ ...document.documentElement.dataset })), { frame: 'under', look: 'na', skin: 'paper', dock: 'side' });
-  await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)');
-  // 아이콘: 가게 이름, 탭 셋, 개요의 덩어리 제목 넷
-  assert.equal(await page.locator('.top-name > .ic').count(), 1);
-  assert.equal(await page.locator('.tabs a > .ic').count(), 3);
-  assert.equal(await page.locator('#view-overview .card-top h2 > .ic').count(), 4);
-  // 급한 알림은 줄로 바로 보이고, 나머지는 '그 밖에' 한 줄에 이름과 수로
-  assert.equal(await page.locator('#alerts > .alert-row.hot').count(), 1);
-  assert.match(await page.locator('#alerts .todo-line').innerText(), /그 밖에[\s\S]*원가 모름\s*1/);
-
-  // 대화 칸: 띠가 없고, 처음에는 오늘 시작한 대화가 그 대화의 첫 물음을 이름으로 달고 열린다
-  const said = () => page.locator('#chat-log > .msg').allInnerTexts();
-  const name = () => page.locator('.side-name-text').innerText();
-  await page.waitForFunction(() => document.querySelector('.side-name-text')?.textContent === '이번 주 뭐 팔렸어?');
-  assert.equal(await page.locator('#chat-rail').isVisible(), false, '띠를 쓰지 않는다');
-  assert.equal(await page.locator('.side-fab').isVisible(), false, '열려 있는 동안 구석 단추는 없다');
-  assert.equal((await said()).length, 4);
-  assert.equal(await page.locator('#chat-quick').isVisible(), false, '말이 있는 대화에서는 예시 말을 보이지 않는다');
-
-  // 새 대화: 화면이 비고 예시 말이 보인다. 보내면 그 물음이 이름이 되고 목록에 둘이 된다(새것부터)
-  await page.locator('.side-btn[aria-label="새 대화"]').click();
-  await page.waitForFunction(() => document.querySelector('.side-name-text').textContent === '새 대화');
-  assert.equal((await said()).length, 0);
-  assert.equal(await page.locator('#chat-quick').isVisible(), true);
-  await page.locator('#chat-text').fill('원가 모르는 상품 있어?');
-  await page.locator('#chat-send').click();
-  await page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기' && document.querySelectorAll('#chat-log > .msg').length === 2, null, { timeout: 30000 });
-  await page.waitForFunction(() => document.querySelector('.side-name-text').textContent === '원가 모르는 상품 있어?');
-  assert.match((await said())[1], /머플러/);
-  await page.locator('.side-name').click();
-  await page.waitForFunction(() => document.querySelectorAll('.side-list .side-item').length === 2);
-  assert.deepEqual(await page.locator('.side-item-title').allInnerTexts(), ['원가 모르는 상품 있어?', '이번 주 뭐 팔렸어?']);
-  assert.equal(await page.locator('.side-item[aria-selected="true"] .side-item-title').innerText(), '원가 모르는 상품 있어?');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'side-list.png') });
-
-  // 목록에서 앞 대화를 고르면 그 대화만 보이고, 거기서 보낸 말은 그 대화에 이어진다(새 대화가 생기지 않는다)
-  await page.locator('.side-item', { hasText: '이번 주 뭐 팔렸어?' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('#chat-log > .msg').length === 4);
-  assert.equal(await name(), '이번 주 뭐 팔렸어?');
-  assert.equal(await page.locator('.side-list').isVisible(), false);
-  await page.locator('#chat-text').fill('리오더 볼 거 있어?');
-  await page.locator('#chat-text').press('Enter');
-  await page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기' && document.querySelectorAll('#chat-log > .msg').length === 6, null, { timeout: 30000 });
-  assert.deepEqual((await page.evaluate(() => Chat.list())).map((x) => x.title), ['이번 주 뭐 팔렸어?', '원가 모르는 상품 있어?'], '대화는 여전히 둘이고, 방금 말한 대화가 맨 위로 온다');
-  assert.equal(await name(), '이번 주 뭐 팔렸어?');
-
-  // 새로 열면 마지막으로 말한 오늘 대화가 열린다
-  await page.reload();
-  await page.waitForFunction(() => document.querySelectorAll('#chat-log > .msg').length === 6 && document.querySelector('.side-name-text')?.textContent === '이번 주 뭐 팔렸어?');
-
-  // 칸 머리의 단추로 접으면 구석 단추만 남고 본문이 넓어진다. 구석 단추로 다시 편다
-  const wide = (await measure(page)).main.w;
-  await page.locator('.side-btn[aria-label="대화 접기"]').click();
-  await page.locator('.side-fab').waitFor();
-  await sleep(300);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#chat')).visibility), 'hidden');
-  assert.ok((await measure(page)).main.w > wide + 300, '본문이 대화 칸만큼 넓어진다');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'side-folded.png') });
-  await page.locator('.side-fab').click();
-  await page.locator('.side-fab').waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#chat')).visibility), 'visible');
-  assert.deepEqual(errors, []);
-  await ctx.close();
-
-  // 좁은 창: 구석 단추로 덮개를 열고, 칸 머리의 단추로 닫는다
-  {
-    const narrow = await open({ frame: 'under', look: 'na', skin: 'paper', dock: 'side' }, NARROW);
-    await narrow.page.locator('.side-fab').click();
-    await narrow.page.waitForFunction(() => document.body.classList.contains('chat-on'));
-    await narrow.page.locator('.side-btn[aria-label="대화 접기"]').click();
-    await narrow.page.locator('.side-fab').waitFor();
+    assert.ok(n.top.w > 300 && n.top.h === 44, `좁은 창의 맨 위 줄: ${JSON.stringify(n.top)}`);
+    assert.ok(n.head.y >= n.top.y + n.top.h && n.tabs.y >= n.head.y + n.head.h - 1, '본문 머리는 맨 위 줄 아래, 탭은 그 아래');
+    assert.equal(n.title.x - n.main.x, 20 + 2, '좁은 창의 좌우 여백 20px');
+    assert.equal(await narrow.page.evaluate(() => document.querySelector('#page-foot').parentElement.tagName), 'MAIN');
+    if (SHOTS) await narrow.page.screenshot({ path: path.join(SHOTS, 'frame-narrow.png') });
     assert.deepEqual(narrow.errors, [], 'narrow');
     await narrow.ctx.close();
   }

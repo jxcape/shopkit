@@ -1,51 +1,83 @@
-/* 상태 줄, 채팅 칸, 확인 상자. 대시보드 자체의 모양은 style.css */
-:root { --chat: 372px; --rail: 56px; }
+/* 틀(맨 위 줄, 본문의 여백과 머리, 탭 줄, 아래 한 줄), 상태 표시, 하는 일 안내, 처음 준비, 대화 칸. 본문 안 덩어리의 모양은 style.css */
+:root { --chat: 400px; }
 body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif; word-break: keep-all; }
 
-/* 창 전체는 움직이지 않는다. 머리줄은 위에 고정이고 본문(main)과 대화(.chat-log)가 각자 칸 안에서 움직인다.
-   --side: 오른쪽에 대화가 차지하는 폭(여닫는 띠, 펴 둔 대화 칸) */
+/* 창 전체는 움직이지 않는다. 맨 위 줄은 위에 고정이고 본문(main)과 대화(.chat-log)가 각자 칸 안에서 움직인다. 세로 스크롤 막대는 본문 하나다.
+   --side: 오른쪽에 펴 둔 대화 칸이 차지하는 폭 */
 html { height: 100%; overflow: hidden; }
-body { --side: var(--rail); height: 100%; overflow: hidden; display: flex; flex-direction: column; padding-right: var(--side); }
-.top { position: relative; top: auto; flex: none; }
-main { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
-/* 글은 가운데 1180px 안에 두고, 스크롤 막대는 본문 칸의 오른쪽 끝에 붙인다 */
-main { padding-left: max(16px, calc((100% - 1148px) / 2)); padding-right: max(16px, calc((100% - 1148px) / 2)); }
-@media (min-width: 760px) { main { padding-left: max(20px, calc((100% - 1140px) / 2)); padding-right: max(20px, calc((100% - 1140px) / 2)); } }
+body { --side: 0px; height: 100%; overflow: hidden; display: flex; flex-direction: column; padding-right: var(--side); }
+/* 본문은 좌우를 넉넉히 비운다: 넓은 창 96px, 본문이 880px보다 좁아지면 줄이고 1248px에서 멈춘다 */
+main { flex: 1 1 auto; min-height: 0; width: 100%; margin: 0; padding: 0 max(20px, min(96px, calc((100% - 880px) / 2)), calc((100% - 1248px) / 2)) 32px; overflow-y: auto; overscroll-behavior: contain; }
 .toast { left: calc((100% - var(--side)) / 2); }
 [hidden] { display: none !important; }
 button:disabled { opacity: .5; cursor: default; }
 textarea { font: inherit; }
 
-/* 상태 줄 */
-.top-row { gap: 8px 16px; flex-wrap: wrap; }
-.top-name { min-width: 0; }
-.status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; color: var(--ink-2); }
-.st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* 맨 위 줄: 44px, 창 끝에서 12px. 이름과 연결 상태만 있고 아래 선이 없다 */
+.top { position: relative; z-index: 20; flex: none; background: var(--surface); }
+.top-row { display: flex; align-items: center; gap: 0 8px; min-height: 44px; padding: 0 12px; }
+.top-name { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
+.top-name h1 { margin: 0; font-size: 14px; font-weight: 500; }
+.top-name .ic { width: 18px; height: 18px; color: var(--ink-2); }
+/* 연결 상태. 모두 이어져 있으면 '연결됨' 하나(.all)로 줄어든다 */
+.status { display: flex; align-items: center; gap: 6px 10px; margin-left: auto; font-size: 13.5px; }
+.st { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ink-2); }
 .st > i { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
 .st.ok > i { background: #1a9c5b; }
-.st.last { color: var(--muted); }
-/* 마지막으로 확인한 때와 저절로 가져오기 스위치. 한 덩어리로 줄을 바꾼다 */
-.auto { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.st.last, .st.all { color: var(--muted); }
+.st.all > i { width: 6px; height: 6px; }
 .st > i.spin { width: 7px; height: 7px; background: var(--accent); animation: blink 1.2s ease-in-out infinite; }
 .auto-note { color: var(--ink-2); }
 .auto-note.warn { color: var(--alert); font-weight: 600; }
-.auto-sw { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+/* 하는 일 안내: 맨 위 줄 아래 */
+.job { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 12px 8px; padding: 10px 14px; background: var(--accent-bg); color: var(--accent-ink); border-radius: 8px; font-weight: 600; font-size: 14px; }
+.job .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.job.big { font-size: 17px; padding: 16px 18px; background: #fff4d6; color: var(--ink); border: 2px solid var(--notice-line); }
+.job.big .btn { font-size: 14px; padding: 8px 14px; }
+/* 안내 줄과 준비 팝업에서 그 단계에 할 일 하나: 가장 크고 눈에 띄게 */
+.btn.go, .job.big .btn.go { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 16px; font-weight: 700; padding: 10px 20px; min-height: 44px; }
+.btn.go:hover { background: var(--accent-ink); }
+.first-use-job .btn.go { flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 18px; }
+.job, .first-use-job { word-break: keep-all; }
+
+/* 본문 머리: 페이지에서 가장 큰 글자(언제 재고인지)와 마지막으로 확인한 때 */
+.page-head { padding: 40px 2px 0; }
+.page-title { margin: 0; font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+.page-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 21px; margin-top: 6px; font-size: 14px; color: var(--muted); }
+/* 탭 줄: 고른 탭은 옅은 바탕의 알약. 오른쪽 끝에 자동 스위치와 [재고 가져오기]. 본문과 함께 굴러간다 */
+.page-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 18px 2px 20px; }
+.tabs { display: flex; gap: 2px; margin-left: -8px; }
+.tabs a { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; text-decoration: none; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.tabs a .ic { color: var(--muted); }
+.tabs a:hover { background: var(--surface-2); }
+.tabs a[aria-selected="true"] { background: var(--surface-2); color: var(--ink); }
+.tabs a[aria-selected="true"] .ic { color: var(--ink-2); }
+.page-acts { display: flex; align-items: center; gap: 10px; }
+.auto-sw { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 0; border: 1px solid transparent; border-radius: 999px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.auto-sw:hover { color: var(--ink); }
 .auto-sw > i { position: relative; width: 26px; height: 16px; border-radius: 8px; background: var(--axis); transition: background .15s; }
 .auto-sw > i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.auto-sw[aria-checked="true"] { color: var(--ink-2); }
-.auto-sw[aria-checked="true"] > i { background: #1a9c5b; }
+.auto-sw[aria-checked="true"] > i { background: var(--accent); }
 .auto-sw[aria-checked="true"] > i::after { transform: translateX(10px); }
 .auto-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 본문에서 가장 자주 누르는 단추. 파랑은 본문에서 여기 한 군데 */
+.btn.fetch { min-height: 32px; padding: 0 12px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.fetch:hover:enabled { background: var(--accent-ink); border-color: var(--accent-ink); }
 .btn.primary { justify-content: center; }
-.btn.fetch { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.fetch:hover:enabled { background: var(--accent-ink); }
-.job { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 16px 4px; padding: 10px 14px; background: var(--accent-bg); color: var(--accent-ink); border-radius: 8px; font-weight: 600; font-size: 14px; }
+/* 본문 맨 아래 한 줄: 판 번호, 읽는 길 바꾸기, 끄기 */
+.page-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-top: 40px; padding: 12px 2px 0; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.page-foot-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.page-foot .btn.ghost { padding: 4px 8px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+@media (max-width: 759px) {
+  .page-head { padding-top: 24px; }
+  .page-title { font-size: 26px; }
+  .page-tabs { padding-top: 14px; padding-bottom: 14px; }
+}
 
 .icon-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; font-size: 14.5px; font-weight: 600; line-height: 1.5; }
 .icon-hint > span:not(.btns) { flex: 1; min-width: 200px; }
 .icon-hint .btns { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .icon-hint .btn.ghost { font-size: 12.5px; font-weight: 400; }
-
 
 /* 처음 쓸 때의 단계 띠 */
 .steps { margin-bottom: 14px; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r); }
@@ -63,7 +95,7 @@ textarea { font: inherit; }
 
 /* 처음 준비 팝업 */
 .first-use { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: rgba(20, 20, 19, .45); }
-.first-use-box { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); border-radius: 16px; box-shadow: 0 12px 48px rgba(20, 20, 19, .25); padding: 24px 24px 18px; }
+.first-use-box { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); border-radius: 12px; box-shadow: 0 12px 48px rgba(20, 20, 19, .25); padding: 24px 24px 18px; }
 .first-use-box h2 { font-size: 20px; margin-bottom: 14px; }
 .first-use-box .steps-row { font-size: 14px; gap: 6px 20px; }
 .first-use-text { margin: 22px 0 18px; font-size: 18px; font-weight: 700; line-height: 1.55; }
@@ -95,10 +127,10 @@ textarea { font: inherit; }
 .toast { z-index: 85; } /* 팝업 위에 */
 
 /* 개요 */
-.view { display: flex; flex-direction: column; gap: 18px; }
+.view { display: flex; flex-direction: column; }
 .view > * { min-width: 0; }
-.view > * + * { margin-top: 0 !important; }
-.tile { display: flex; flex-direction: column; justify-content: flex-start; }
+/* 덩어리 사이의 틈은 덩어리가 정한다. 풀이 글(.hint)의 위쪽 틈은 덩어리 안에서만 쓴다 */
+.view > .hint { margin-top: 0; }
 .notice { font-size: 14.5px; }
 .broken { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
 .broken p + p { margin-top: 4px; }
@@ -111,99 +143,103 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .ask-hint { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .ask-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
-/* 채팅 */
-.chat { position: fixed; z-index: 45; top: 0; right: var(--rail); bottom: 0; width: min(400px, calc(100vw - var(--rail))); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line-2); transform: translateX(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; }
+/* 대화 칸: 창의 오른쪽 끝. 좁은 창에서는 덮개로 뜬다 */
+.chat { position: fixed; z-index: 45; top: 0; right: 0; bottom: 0; width: min(400px, 100vw); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); transform: translateX(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; }
 .chat-on .chat { transform: none; visibility: visible; transition: transform .18s ease-out; box-shadow: var(--shadow); }
 .chat-back { z-index: 44; }
-.chat-head { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-.chat-head h2 { white-space: nowrap; }
-.chat-log { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 16px; display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain; }
-/* 날짜 줄: 대화는 한 줄로 이어지고 날이 바뀌는 자리에만 줄을 긋는다 */
-.day-line { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--muted); }
-.day-line::before, .day-line::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
-.chat-log > :first-child { margin-top: auto; }
-.msg { font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
-.msg.me { align-self: flex-end; max-width: 85%; background: var(--accent-bg); border-radius: 12px; padding: 8px 12px; white-space: pre-wrap; }
+/* 칸 머리(맨 위 줄과 같은 44px): 지금 대화의 이름 ▾ · (빈 곳) · 새 대화 · 접기 */
+.chat-head { position: relative; display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 8px 0 10px; }
+.chat-gap { flex: 1; }
+.chat-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: calc(100% - 76px); height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.chat-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-name .ic { width: 14px; height: 14px; color: var(--muted); }
+.chat-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-2); cursor: pointer; }
+.chat-btn .ic { width: 18px; height: 18px; }
+.chat-name:hover, .chat-name[aria-expanded="true"], .chat-btn:hover:enabled { background: var(--surface-2); color: var(--ink); }
+.chat-btn:disabled { opacity: .35; cursor: default; }
+.chat-name:focus-visible, .chat-btn:focus-visible, .chat-item:focus-visible, .chat-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 지난 대화 목록: 칸 머리 바로 아래에 뜬다. 마지막으로 말한 것부터 */
+.chat-list { position: absolute; z-index: 5; top: 40px; left: 8px; right: 8px; max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.chat-item { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.chat-item:hover:enabled, .chat-item[aria-selected="true"] { background: var(--surface-2); }
+.chat-item:disabled { opacity: .45; cursor: default; }
+.chat-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item-day { flex: none; font-size: 12px; color: var(--muted); }
+.chat-none { margin: 0; padding: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+/* 대화: 위에서부터 쌓는다. 스크롤 막대를 두지 않고 휠, 터치, 키보드(대화 칸을 누른 뒤)로 굴린다 */
+.chat-log { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 16px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; scrollbar-width: none; }
+.chat-log::-webkit-scrollbar, .ask-detail > div::-webkit-scrollbar { display: none; }
+.chat-log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 위로 올려 둔 동안: 맨 아래로 가는 작은 단추. 그사이 새 글이 오면 '새 답'이 붙는다(chat.js) */
+.chat-jump { position: absolute; right: 14px; z-index: 3; display: inline-flex; align-items: center; gap: 4px; height: 30px; min-width: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 15px; background: var(--surface); color: var(--ink-2); box-shadow: 0 2px 8px rgba(20, 20, 19, .12); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.chat-jump svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-jump.new { color: var(--accent-ink); border-color: var(--accent); }
+/* 날짜 줄: 한 대화 안에서 날이 바뀌는 자리에 줄을 긋는다 */
+.day-line { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.day-line::before, .day-line::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.chat-log > .day-line:first-child { margin-top: 0; }
+/* 내 말은 옅은 회색 알약, 답은 글만 */
+.msg { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.msg.me { align-self: flex-end; max-width: 82%; padding: 8px 14px; border-radius: 18px; background: var(--surface-2); white-space: pre-wrap; }
 .msg.claude { max-width: 100%; }
 .msg.claude > * + * { margin-top: 8px; }
 .msg ul, .msg ol { margin: 0; padding-left: 20px; }
 .msg li + li { margin-top: 2px; }
 .msg .table-wrap table { font-size: 13px; }
 .msg td { white-space: normal; padding: 6px 8px; }
+/* 구글 시트(google.js): 답의 '구글 시트에서 열기' */
+.msg a.sheet-link { color: var(--accent-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .doing { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.doing i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.2s ease-in-out infinite; }
+.doing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .doing i { animation: none; } .chat { transition: none; } }
 .chat-note { font-size: 13px; color: var(--muted); }
-.chat-hello { margin: auto 0; text-align: center; font-size: 14.5px; line-height: 1.6; color: var(--ink-2); }
+.chat-hello { margin: 0 0 auto; text-align: center; font-size: 14.5px; line-height: 1.6; color: var(--ink-2); }
 .chat-hello .btn { margin-top: 12px; }
 .chat-hello .dim { font-size: 13px; margin-top: 4px; }
 .chat-ask { border-color: var(--accent); }
 .chat-ask.closed { border-color: var(--line); }
-.chat-ask .btn.primary, .chat-form .btn { padding: 8px 14px; font-size: 14px; border-radius: 8px; }
+.chat-ask .btn.primary { padding: 8px 14px; font-size: 14px; border-radius: 8px; }
 .ask-detail { margin-top: 10px; }
 .ask-detail > b { display: block; font-size: 12.5px; color: var(--ink-2); }
-.ask-detail > div { margin-top: 4px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
+.ask-detail > div { margin-top: 4px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; scrollbar-width: none; }
 .ask-detail.gone > b { color: var(--alert); }
 .ask-detail.gone > div { background: var(--alert-bg); }
 .ask-note { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
-.job { flex-wrap: wrap; }
-.job .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.job.big { font-size: 17px; padding: 16px 18px; background: #fff4d6; color: var(--ink); border: 2px solid var(--notice-line); }
-.job.big .btn { font-size: 14px; padding: 8px 14px; }
-/* 안내 줄과 준비 팝업에서 그 단계에 할 일 하나: 가장 크고 눈에 띄게 */
-.btn.go, .job.big .btn.go { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 16px; font-weight: 700; padding: 10px 20px; min-height: 44px; }
-.btn.go:hover { background: var(--accent-ink); }
-.first-use-job .btn.go { flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 18px; }
-.job, .first-use-job { word-break: keep-all; }
 .chat-error { background: var(--alert-bg); border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
 .chat-error .btn { margin-top: 8px; }
-.chat-foot { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
+/* 입력: 둥근 상자 하나에 글과 둥근 보내기. 해 볼 말은 말이 하나도 없는 화면에서만 보인다 */
+.chat-foot { padding: 4px 12px 12px; }
 .chat-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chat-quick .chip { padding: 4px 9px; font-size: 12.5px; }
-.chat-form { display: flex; gap: 8px; align-items: flex-end; }
-.chat-form textarea { flex: 1; min-width: 0; resize: none; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; line-height: 1.45; max-height: 140px; }
-.chat-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chat-form .btn { min-height: 40px; }
+.chat-quick .chip { padding: 4px 9px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 12.5px; }
+.chat-quick .chip:hover { color: var(--ink); }
+.chat-log:has(> .msg) ~ .chat-foot .chat-quick { display: none; }
+.chat-form { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 14px; border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 4px 12px rgba(15, 15, 15, 0.04); }
+.chat-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+.chat-form textarea { flex: 1; min-width: 0; max-height: 140px; padding: 4px 0; border: 0; background: transparent; color: var(--ink); line-height: 1.45; resize: none; }
+.chat-form textarea:focus { outline: none; }
+/* 보내기: 글자 대신 둥근 단추(읽어 주는 이름은 그대로 '보내기', '멈춤') */
+#chat-send { flex: none; width: 28px; min-height: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 0; }
+#chat-send::after { content: "↑"; font-size: 15px; font-weight: 700; line-height: 1; }
+#chat-send:not(.primary) { background: var(--ink); border-color: var(--ink); color: #fff; }
+#chat-send:not(.primary)::after { content: "■"; font-size: 9px; }
 
-/* 대화 칸을 여닫는 띠: 창의 오른쪽 끝, 위에서부터. 펴 두어도 접어 두어도 단추는 같은 자리에 있다.
-   접히면 띠가 파랗게 물들고 어디를 눌러도 펴진다. 화살표는 누르면 칸이 움직일 쪽을 가리킨다(접힘 ‹, 펴짐 ›) */
-.chat-rail { position: fixed; z-index: 46; top: 0; right: 0; bottom: 0; width: var(--rail); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 10px; background: var(--surface); border-left: 1px solid var(--line-2); }
-.chat-rail.closed { background: var(--accent-bg); border-left-color: #bcd4f3; cursor: pointer; }
-.chat-rail.closed:hover { background: #dce8f9; }
-.chat-toggle { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 44px; height: 74px; padding: 0; border: 0; border-radius: 12px; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 2px 6px rgba(28, 92, 171, .3); }
-.chat-toggle:hover { background: var(--accent-ink); }
-.chat-toggle:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
-.chat-toggle svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.chat-toggle .ic-talk { width: 24px; height: 24px; fill: currentColor; stroke: none; }
-.chat-toggle .ic-arrow { width: 20px; height: 20px; stroke-width: 2.8; transform: scaleX(-1); }
-.chat-rail.closed .ic-arrow { transform: none; }
-.chat-new-mark { position: absolute; top: -6px; left: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--alert); color: #fff; font-size: 12.5px; font-weight: 700; line-height: 22px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
-.chat-rail-label { display: none; writing-mode: vertical-rl; font-size: 13px; font-weight: 700; letter-spacing: .25em; color: var(--accent-ink); }
-.chat-rail.closed .chat-rail-label { display: block; }
-.chat-rail-label .loud, .chat-rail.has-new .chat-rail-label .calm { display: none; }
-.chat-rail.has-new .chat-rail-label .loud { display: inline; color: var(--alert); }
-.chat-rail.has-new .chat-toggle { animation: nudge 1.4s ease-in-out 3; }
-@keyframes nudge { 50% { box-shadow: 0 0 0 8px rgba(42, 120, 214, .28); } }
-@media (prefers-reduced-motion: reduce) { .chat-rail.has-new .chat-toggle { animation: none; } }
+/* 접었을 때: 오른쪽 아래 구석의 둥근 단추 하나. 접힌 동안 온 새 답은 귀에 수로 붙는다 */
+.chat-open { position: fixed; right: 24px; bottom: 24px; z-index: 47; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--ink); box-shadow: 0 2px 4px rgba(15, 15, 15, .06), 0 6px 20px rgba(15, 15, 15, .12); cursor: pointer; }
+.chat-open:hover { background: var(--surface-2); }
+.chat-open .ic { width: 22px; height: 22px; }
+.chat-new-mark { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alert); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
 
-.off { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(247, 247, 245, .96); padding: 24px; text-align: center; font-size: 17px; }
+.off { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(255, 255, 255, .96); padding: 24px; text-align: center; font-size: 17px; }
 
 @media (min-width: 1080px) {
-  body { --side: calc(var(--rail) + var(--chat)); }
-  body.chat-folded { --side: var(--rail); }
+  body { --side: var(--chat); }
+  body.chat-folded { --side: 0px; }
   .chat { width: var(--chat); transform: none; visibility: visible; transition: none; z-index: 22; box-shadow: none; }
-  .chat-folded .chat { transform: translateX(calc(100% + var(--rail))); visibility: hidden; }
+  .chat-folded .chat { transform: translateX(100%); visibility: hidden; }
   .chat-back { display: none; }
   .sheet { left: calc((100% - var(--side)) / 2); }
 }
-/* 좁은 창: 대화는 띠 옆에 덮개로 뜬다. 띠는 조금 좁게 */
-@media (max-width: 1079px) {
-  :root { --rail: 48px; }
-  .chat-toggle { width: 40px; height: 68px; }
-}
-/* 휴대폰 폭에서 아래에서 올라오는 칸이 띠에 가리지 않게 */
-@media (max-width: 759px) { .sheet, .pop { right: var(--rail); } }
 /* 채팅이 옆에 있으면 대시보드 칸이 좁다 */
 @media (min-width: 1080px) and (max-width: 1399px) {
   .add-form { grid-template-columns: 2fr 1fr 1fr 1.2fr; }
@@ -212,12 +248,9 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
   .rec { grid-template-columns: 92px 1.3fr 120px 1.6fr 44px; }
 }
 
-/* 구글 시트(google.js): 채팅 답의 '구글 시트에서 열기'와 해 볼 말 단추 */
-.msg a.sheet-link { color: var(--accent-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
-.chat-quick .chip.google { border-color: #b9d3f3; background: var(--accent-bg); color: var(--accent-ink); }
-
-/* 새 판 알림(update.js): 본문 칸의 오른쪽 아래. 대화 칸과 여닫는 띠를 가리지 않고, 좁은 창에서 대화를 펴면 그 덮개 아래로 숨는다 */
-.update { position: fixed; z-index: 35; right: calc(var(--side) + 16px); bottom: 16px; width: min(320px, calc(100vw - var(--side) - 32px)); padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.5; }
+/* 새 판 알림(update.js): 본문 칸의 오른쪽 아래. 대화 칸을 가리지 않고, 좁은 창에서 대화를 펴면 그 덮개 아래로 숨는다.
+   구석의 둥근 단추가 보이는 동안(넓은 창에서 접었을 때, 좁은 창에서 대화 덮개를 닫았을 때)은 그 위로 올린다 */
+.update { position: fixed; z-index: 35; right: calc(var(--side) + 16px); bottom: 16px; width: min(320px, calc(100vw - var(--side) - 32px)); padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.5; }
 .update-title { font-weight: 600; color: var(--ink); }
 .update-change { margin-top: 2px; color: var(--ink-2); }
 .update-steps { margin-top: 4px; color: var(--muted); }
@@ -228,3 +261,9 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .update-btns a.btn { text-decoration: none; color: var(--ink-2); }
 /* 알림이 떠 있으면 잠깐 뜨는 글(토스트)은 그 위로 */
 body.update-on .toast { bottom: calc(var(--update-h, 0px) + 28px); }
+body.chat-folded .update { bottom: 88px; }
+body.chat-folded.update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+@media (max-width: 1079px) {
+  body:not(.chat-on) .update { bottom: 88px; }
+  body:not(.chat-on).update-on .toast { bottom: calc(var(--update-h, 0px) + 100px); }
+}

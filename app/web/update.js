@@ -32,11 +32,11 @@ const Update = (() => {
     const u = st;
     let body = null;
     if (restarting) {
-      body = [el('p', { class: 'update-title' }, say(`${ro(restarting)} 바꾸는 중`, `새 판 ${restarting}`)), steps(2)];
+      body = [el('p', { class: 'update-title' }, `새 판 ${restarting}`), steps(2)];
     } else if (u && u.phase) {
       const wait = u.phase === 'wait' && u.wait ? { cafe24: '재고를 다 가져오면', chat: '채팅 답이 끝나면', claude: 'Claude 로그인이 끝나면' }[u.wait] : null;
-      // 후보(tidy)에서는 아래 줄이 '바꾸는 중'을 말하므로 제목은 판 번호만
-      body = [el('p', { class: 'update-title' }, say(`${ro(u.to ?? u.latest ?? '')} 바꾸는 중`, `새 판 ${u.to ?? u.latest ?? ''}`)), steps(u.phase === 'get' ? 0 : 1, wait)];
+      // 아래 줄이 '바꾸는 중'을 말하므로 제목은 판 번호만
+      body = [el('p', { class: 'update-title' }, `새 판 ${u.to ?? u.latest ?? ''}`), steps(u.phase === 'get' ? 0 : 1, wait)];
     } else if (u && u.failed) {
       body = [el('p', { class: 'update-title' }, u.failed),
         el('div', { class: 'update-btns' }, u.can && u.latest ? btn('다시 하기', () => start(u)) : null, pageLink(u), btn('닫기', () => post('/api/update/seen'), 'ghost'))];

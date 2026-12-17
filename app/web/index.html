@@ -10,23 +10,31 @@
 <link rel="stylesheet" href="shell.css">
 </head>
 <body>
+<!-- 선 그림 아이콘(svg class="ic")은 Lucide의 것을 고치지 않고 옮겼다. 라이선스 글은 icons-LICENSE.txt -->
+<!-- 맨 위 줄: 이름과 연결 상태만. 탭과 자주 누르는 것은 본문 안의 탭 줄에 있다 -->
 <header class="top">
   <div class="top-row">
-    <div class="top-name">
-      <h1 id="title">매장 대시보드</h1>
-      <p id="subtitle" class="sub"></p>
-    </div>
+    <div class="top-name"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/></svg><h1 id="title">매장 대시보드</h1></div>
     <div id="status" class="status" aria-live="polite"></div>
   </div>
   <div id="job" class="job" role="status" hidden></div>
-  <nav class="tabs" role="tablist" aria-label="화면">
-    <a href="#overview" role="tab" data-tab="overview">개요</a>
-    <a href="#stock" role="tab" data-tab="stock">재고</a>
-    <a href="#records" role="tab" data-tab="records">기록</a>
-  </nav>
 </header>
 
 <main>
+  <!-- 본문 머리: 언제 재고인지, 마지막으로 확인한 때 -->
+  <div id="page-head" class="page-head">
+    <p id="subtitle" class="page-title"></p>
+    <p id="page-when" class="page-when" aria-live="polite"></p>
+  </div>
+  <!-- 탭 줄: 오른쪽 끝에 자동 스위치와 [재고 가져오기] -->
+  <div class="page-tabs">
+    <nav class="tabs" role="tablist" aria-label="화면">
+      <a href="#overview" role="tab" data-tab="overview"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>개요</a>
+      <a href="#stock" role="tab" data-tab="stock"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>재고</a>
+      <a href="#records" role="tab" data-tab="records"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>기록</a>
+    </nav>
+    <div id="page-acts" class="page-acts"></div>
+  </div>
   <div id="icon-hint" class="icon-hint" role="status" hidden></div>
   <section id="steps" class="steps" aria-label="처음 할 일" aria-live="polite" hidden></section>
   <!-- 개요: 위에서부터 급하고 중요한 것 → 급하지 않지만 중요한 것 → 급하지만 덜 중요한 것. 규칙은 docs/overview.md -->
@@ -34,17 +42,16 @@
     <div id="notice" class="notice" hidden></div>
     <div id="broken" class="broken" hidden></div>
 
-    <!-- A. 알림 -->
-    <section class="card alerts" id="alerts-card" aria-labelledby="alerts-title">
-      <div class="card-top"><h2 id="alerts-title">알림</h2><p class="card-note" id="alerts-note"></p></div>
+    <!-- A. 알림: 급한 것은 줄로, 나머지는 '그 밖에' 한 줄 -->
+    <section class="card" id="alerts-card" aria-labelledby="alerts-title">
+      <div class="card-top"><h2 id="alerts-title"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>알림</h2></div>
       <ul id="alerts" class="alert-list"></ul>
     </section>
-    <div id="tiles" class="tiles mini"></div>
 
     <!-- B. 수익 변화 -->
     <section class="card" id="profit-card">
       <div class="card-top">
-        <div><h2>수익 변화</h2><p class="card-note" id="profit-note"></p></div>
+        <div><h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>수익 변화</h2></div>
         <span class="tag" id="profit-tag">판매가 기준 어림</span>
       </div>
       <div id="profit-head" class="profit-head"></div>
@@ -52,11 +59,12 @@
       <div id="profit-legend" class="legend"></div>
       <p id="profit-foot" class="hint profit-foot"></p>
     </section>
+    <div id="tiles" class="tiles"></div>
 
     <!-- C. 판매 흐름 -->
     <section class="card" id="flow-card">
       <div class="card-top">
-        <div><h2>판매 흐름</h2><p class="card-note" id="chart-period"></p></div>
+        <div><h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></svg>판매 흐름</h2><p class="card-note" id="chart-period"></p></div>
         <div id="chart-controls" class="controls"></div>
       </div>
       <p id="start-line" class="hint start-line" hidden></p>
@@ -67,14 +75,12 @@
 
     <!-- D. 품목별 추이. 줄을 누르면 그 줄 아래에 '만든 것과 판매 추이'가 열린다 -->
     <section class="card" id="trend-card">
-      <div class="card-top">
-        <div><h2>품목별 추이</h2><p class="card-note" id="trend-note">최근 7일씩 팔린 수로 빨라지는지 느려지는지 봐요. 줄을 누르면 큰 그래프가 열려요</p></div>
-      </div>
+      <div class="card-top"><div><h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg>품목별 추이</h2></div></div>
       <div id="trend-filter" class="chips trend-filter"></div>
       <div id="trend-list" class="trend-list"></div>
       <section id="item-card" class="item-card" hidden>
         <div class="card-top">
-          <div><h3 id="item-title">만든 것과 판매 추이</h3><p class="card-note" id="item-note"></p></div>
+          <h3 id="item-title">만든 것과 판매 추이</h3>
           <div id="item-controls" class="controls"></div>
         </div>
         <div id="item-chart" class="chart-wrap"></div>
@@ -89,9 +95,8 @@
     <div id="stock-toolbar" class="toolbar"></div>
     <div id="stock-body"></div>
     <section class="card" id="burn-card">
-      <div class="card-top"><h2>소진율</h2><p class="card-note">만든 것 가운데 팔린 비율이에요. 지인 판매도 넣었어요</p></div>
+      <div class="card-top"><h2>소진율</h2><p class="card-note">지인 판매 포함</p></div>
       <div id="burn-legend" class="legend lg-top"></div>
-      <p class="tap-hint">막대를 누르면 장수가 나와요</p>
       <div id="burn" class="rows"></div>
     </section>
     <details class="hint"><summary>숫자 읽는 법</summary>
@@ -103,7 +108,7 @@
   <!-- 기록 -->
   <section id="view-records" class="view" role="tabpanel" hidden>
     <section class="card" id="add-card">
-      <div class="card-top"><h2>있었던 일 적기</h2><p class="card-note">카페24에 안 잡히는 일을 적어요. 채팅에 말로 해도 돼요</p></div>
+      <div class="card-top"><h2>있었던 일 적기</h2><p class="card-note">카페24에 안 잡히는 일만 적어요</p></div>
       <form id="add-form" class="add-form" autocomplete="off">
         <div class="f-item"><label>상품<select name="product" required></select></label><span id="form-thumb" class="thumb md missing"></span></div>
         <label class="f-color">색상<select name="color" required></select></label>
@@ -116,17 +121,25 @@
         <p id="type-help" class="type-help f-help"></p>
       </form>
     </section>
-    <p class="hint">판매와 환불은 재고를 가져올 때 자동으로 들어와요. 가져온 날짜로 적혀요.</p>
+    <p class="hint">판매와 환불은 재고를 가져올 때 자동으로 들어와요.</p>
     <div class="card-top"><h2>기록 <span id="rec-count" class="unit"></span></h2></div>
     <ul id="rec-list" class="rec-list"></ul>
   </section>
+
+  <!-- 본문 맨 아래 한 줄: 판 번호, 읽는 길 바꾸기, 끄기 -->
+  <footer id="page-foot" class="page-foot"><span id="page-ver">매장 대시보드</span><span id="page-foot-acts" class="page-foot-acts"></span></footer>
 </main>
 
-<aside id="chat" class="chat" aria-label="채팅">
+<!-- 대화 칸. 머리 왼쪽은 지금 대화의 이름(누르면 지난 대화 목록), 그 옆은 새 대화와 접기 -->
+<aside id="chat" class="chat" aria-label="Claude에게 말하기">
   <div class="chat-head">
-    <h2>Claude에게 말하기</h2>
+    <button type="button" id="chat-name" class="chat-name" aria-haspopup="listbox" aria-expanded="false" title="지난 대화"><span id="chat-name-text">새 대화</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <span class="chat-gap"></span>
+    <button type="button" id="chat-new" class="chat-btn" aria-label="새 대화" title="새 대화"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg></button>
+    <button type="button" id="chat-fold" class="chat-btn" aria-controls="chat" aria-label="대화 접기" title="대화 접기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></svg></button>
+    <div id="chat-list" class="chat-list" role="listbox" aria-label="지난 대화" hidden></div>
   </div>
-  <div id="chat-log" class="chat-log" aria-live="polite"></div>
+  <div id="chat-log" class="chat-log" aria-live="polite" aria-label="대화" tabindex="0"></div>
   <div class="chat-foot">
     <div id="chat-quick" class="chat-quick"></div>
     <form id="chat-form" class="chat-form">
@@ -136,15 +149,8 @@
   </div>
 </aside>
 <div id="chat-back" class="backdrop chat-back" hidden></div>
-<!-- 대화 칸을 여닫는 단추. 펴져 있을 때도 접혀 있을 때도 오른쪽 끝 같은 자리에 있다 -->
-<div id="chat-rail" class="chat-rail">
-  <button type="button" id="chat-toggle" class="chat-toggle" aria-controls="chat" aria-expanded="true" aria-label="대화 접기" title="대화 접기">
-    <svg class="ic-talk" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h9A3.5 3.5 0 0 1 20 6.5v6a3.5 3.5 0 0 1-3.5 3.5H11l-4.4 3.7A1 1 0 0 1 5 19v-3.2A3.5 3.5 0 0 1 4 12.5z"/></svg>
-    <svg class="ic-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
-    <span id="chat-new-mark" class="chat-new-mark" hidden></span>
-  </button>
-  <span class="chat-rail-label" aria-hidden="true"><span class="calm">대화</span><span class="loud">새 답</span></span>
-</div>
+<!-- 대화 칸을 접었을 때 오른쪽 아래 구석에 남는 단추. 접힌 동안 온 새 답의 수가 귀에 붙는다 -->
+<button type="button" id="chat-open" class="chat-open" aria-controls="chat" aria-label="대화 펴기" title="대화 펴기" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg><span id="chat-new-mark" class="chat-new-mark" hidden></span></button>
 <script src="dock.js"></script>
 
 <div id="sheet-backdrop" class="backdrop" hidden></div>
