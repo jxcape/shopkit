@@ -158,6 +158,8 @@ test('접힌 동안 새 답이 오면 구석 단추에 수가 붙고, [네] [아
   await page.locator('#chat-open').click();
   await page.locator('#chat-new-mark').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#chat-log').innerText(), /안녕하세요/);
+  // 답이 다 끝난 뒤에 다음 말을 보낸다(글이 보여도 끝나기 전에는 Enter가 [멈춤]이다)
+  await page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기');
 
   // 확인이 필요한 일: 접혀 있어도 저절로 펴서 [네] [아니요]를 보인다
   fs.writeFileSync(path.join(shop, '거래처.csv'), '가나,1\n');

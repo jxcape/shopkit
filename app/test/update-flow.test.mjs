@@ -206,13 +206,17 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   await page.locator('#chat-text').fill('안녕');
   await page.locator('#chat-send').click();
   await page.locator('.msg.claude', { hasText: '안녕하세요' }).waitFor();
-  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다. 답은 이 시험이 풀어 줄 때까지 붙잡아 둔다.
-  // (전에는 답을 8초 늦췄다. 받는 데 그보다 오래 걸린 느린 PC에서는 답이 먼저 끝나, 기다리는 모습 없이 바로 바뀌어 여기서 떨어졌다)
+  // 첫 답이 다 끝난 뒤에 다음 말을 보낸다. 답의 글이 보여도 답이 끝나기 전에는 같은 단추가 [멈춤]이라, 그때 누르면 다음 말은 가지 않고 첫 답만 멈춘다
+  // (느린 PC에서 그렇게 되어, 답하는 중인 채팅 없이 바로 바뀌고 아래에서 기다리다 떨어졌다)
+  const idle = () => page.waitForFunction(() => document.querySelector('#chat-send').textContent === '보내기' && typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.busy === false);
+  await idle();
+  // 채팅이 답하는 중에 누른다: 다 받은 뒤 답이 끝나기를 기다린다. 답은 이 시험이 풀어 줄 때까지 붙잡아 둔다(시간으로 늦추면 받는 것이 더 느린 PC에서 답이 먼저 끝난다)
   const hold = path.join(s.dir, 'hold');
   fs.writeFileSync(hold, '');
   await page.locator('#chat-text').fill('이번 주 뭐 팔렸어?');
   await page.locator('#chat-send').click();
-  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.busy === true);
+  await page.locator('#chat-log .msg.me', { hasText: '이번 주 뭐 팔렸어?' }).waitFor();
+  await page.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW?.busy === true && document.querySelector('#chat-send').textContent === '멈춤');
   const before = s.info();
   await card.getByRole('button', { name: '지금 업데이트' }).click();
   // 떨어지면 화면이 본 것과 서버가 한 일을 같이 남긴다(누른 것이 안 먹었는지, 받다 멈췄는지 가릴 수 있게)
