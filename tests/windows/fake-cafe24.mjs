@@ -25,6 +25,13 @@ const stockPage = (n) => {
   const rows = Array.from({ length: total }, (_, i) => row(i + 1)).slice((n - 1) * size, n * size);
   return `<!doctype html><meta charset="utf-8"><select class="fSelect" name="limit">${[10, 20, 30, 50, 100].map((v) => `<option value="${v}"${v === size ? ' selected="selected"' : ''}>${v}개씩보기</option>`).join('')}</select>${head}<tbody id="eStockManageTable">${rows.join('')}</tbody></table><p class="total">[상품 총 ${total}개 / 품목 총 ${total}개]</p>`;
 };
+/* 상품 목록: 재고에 있는 상품을 모두 한 쪽에(진짜 화면의 줄 하나를 본떠 상품만 바꾼다). 진짜 쇼핑몰처럼 재고와 상품 목록의 상품이 같아야
+   보통 시간의 가져오기가 '처음 보는 상품'이라며 상품 목록을 다시 읽지 않는다 */
+const GOODS_ROW = /<tr class="ec-product-manage-list"[\s\S]*?<\/tr>/.exec(GOODS)[0];
+const goodsPage = () => GOODS.replace(/<tbody class="center" id="product-list">[\s\S]*<\/tbody>/, `<tbody class="center" id="product-list">${Array.from({ length: total }, (_, k) => {
+  const code = `P${String(k + 1).padStart(7, '0')}`;
+  return GOODS_ROW.replaceAll('P000000J', code).replace('샘플상품 2', `상품${k + 1}`).replaceAll('product_no=10', `product_no=${k + 1}`);
+}).join('')}</tbody>`).replace(/총 <strong>\d+<\/strong>개/, `총 <strong>${total}</strong>개`);
 const monthlyPage = (rows) => MONTHLY.replace(/(<caption>월별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
 const MONTH = ['2026-11', '3', '3', '189,000', '3,000', '0', '0', '192,000', '0', '192,000'];
 /* 일별 매출: 월별의 2026-11 매출을 그달 3일과 15일에 나눠 둔다. 주소의 기간 안의 날만 줄로 낸다 */
@@ -42,7 +49,7 @@ const server = http.createServer((req, res) => {
     if (u.searchParams.get('limit')) size = Number(u.searchParams.get('limit'));
     return later(stockPage(Number(u.searchParams.get('page') || 1)));
   }
-  if (u.pathname.endsWith('/productmanage')) { counts.goods++; return later(GOODS); }
+  if (u.pathname.endsWith('/productmanage')) { counts.goods++; return later(goodsPage()); }
   if (u.pathname.endsWith('/DailyMonthly')) { counts.monthly++; return later(u.search ? monthlyPage([MONTH, ['합계', ...MONTH.slice(1)]]) : MONTHLY); }
   if (u.pathname.endsWith('/DailyList')) { counts.daily++; return later(u.search ? dailyPage(u.searchParams.get('sStartDate') ?? '', u.searchParams.get('sEndDate') ?? '') : DAILY); }
   counts.other++;
