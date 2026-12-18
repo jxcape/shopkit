@@ -211,6 +211,34 @@ each('상품 목록을 못 읽은 날은 다음 가져오기에서 다시 읽는
   assert.equal(m.saved().extras.ok, false);
 });
 
+each('그날 상품 목록을 읽은 뒤 재고에 처음 보는 상품이 나타나면 상품 목록만 다시 읽는다. 없으면 열지 않고, 못 읽어도 하루 세 번까지', async (t, b) => {
+  const m = await mall(t, b, { goods: 'ok' });
+  const asked = (what) => m.asked.filter((p) => p.endsWith(`/admin/${what}`)).length;
+  await m.c.fetchStock(); // 그날 처음: 상품 목록과 월별 매출을 읽는다
+  assert.equal(m.saved().extras.ok, true);
+  const [g0, mo0] = [asked('goods'), asked('monthly')];
+  // 재고의 상품이 모두 목록 파일에 있으면 열지 않는다
+  let known = new Set(['P0000101', 'P0000102', 'P0000103']);
+  m.c = m.make({ knownGoods: () => known });
+  assert.equal((await m.c.fetchStock()).goods, null);
+  assert.deepEqual([asked('goods'), asked('monthly')], [g0, mo0]);
+  // 목록 파일에 없는 상품이 있으면 상품 목록만 다시 읽는다
+  known = new Set(['P0000101', 'P0000102']);
+  const got = await m.c.fetchStock({ quiet: true });
+  assert.deepEqual(got.goods?.map((g) => g.code), ['P0000101', 'P0000102']);
+  assert.equal(got.monthly, null);
+  assert.equal(got.daily, null);
+  assert.ok(asked('goods') > g0);
+  assert.equal(asked('monthly'), mo0);
+  // 목록에 그 상품이 끝내 나오지 않아도 하루 세 번까지만 다시 읽는다
+  for (let i = 0; i < 4; i++) await m.c.fetchStock();
+  assert.equal(m.saved().extras.again, 3);
+  const g1 = asked('goods');
+  await m.c.fetchStock();
+  assert.equal(asked('goods'), g1);
+  assert.equal(asked('monthly'), mo0);
+});
+
 each('재고 화면의 N개씩보기를 바꾸지 않는다: 첫 쪽은 아무것도 붙이지 않고, 둘째 쪽부터 그 수 그대로', async (t, b) => {
   const m = await mall(t, b);
   for (const size of [2, 1, 100]) {

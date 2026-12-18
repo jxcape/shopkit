@@ -329,7 +329,7 @@ const Overview = (() => {
 
   // ---------- D. 품목별 추이 ----------
   let openItem = null;
-  const BADGE_ORDER = ['rising', 'slowing', 'steady', 'falling', 'stopped', 'gathering'];
+  const BADGE_ORDER = ['rising', 'slowing', 'steady', 'falling', 'stopped']; // 자료 부족(gathering)은 딱지도 탭도 없다
   const r0 = (x) => fmtInt(Math.round(x));
   function coverText(c) { return c < 1 ? '1주도 안 남음' : c >= 26 ? '반년 넘게' : `${Math.round(c)}주치`; }
   function sparkSvg(values, badge) {
@@ -355,7 +355,7 @@ const Overview = (() => {
     const open = openItem === x.item;
     const row = el('div', { class: 'trow' + (open ? ' open' : ''), role: 'button', tabindex: 0, 'aria-expanded': open ? 'true' : 'false', 'data-item': x.item,
       onclick: () => toggleItem(x.item), onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleItem(x.item); } } },
-    el('div', { class: 't-name' }, el('b', null, x.item), el('span', { class: 'tbadge ' + x.badge }, x.label)),
+    el('div', { class: 't-name' }, el('b', null, x.item), x.label ? el('span', { class: 'tbadge ' + x.badge }, x.label) : null),
     el('div', { class: 't-graph' }, sparkSvg(x.spark, x.badge)),
     el('div', { class: 't-speed' }, speed),
     el('div', { class: 't-left' }, left),
@@ -365,7 +365,7 @@ const Overview = (() => {
   }
   function renderTrends() {
     const { items } = calc(), ov = UI.overview;
-    if (ov.badge && !items.some((x) => x.badge === ov.badge)) ov.badge = '';
+    if (ov.badge && !(BADGE_ORDER.includes(ov.badge) && items.some((x) => x.badge === ov.badge))) ov.badge = '';
     const count = (b) => items.filter((x) => x.badge === b).length;
     $('#trend-filter').replaceChildren(...(items.length > 1 ? [['', `전체 ${items.length}`], ...BADGE_ORDER.filter(count).map((b) => [b, `${Insight.BADGES[b]} ${count(b)}`])] : []).map(([b, label]) =>
       el('button', { type: 'button', class: 'chip' + (b ? ' tb-' + b : ''), 'aria-pressed': (ov.badge || '') === b ? 'true' : 'false', onclick: () => { ov.badge = b; saveUI(); trendsOpen = false; renderTrends(); } }, label)));

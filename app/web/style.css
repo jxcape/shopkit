@@ -226,7 +226,6 @@ td.left-col { font-weight: 700; font-size: 14px; }
 .mlegend .sw.urgent { background: #d03b3b; border-color: #d03b3b; }
 .mlegend .sw.thin { background: #fab219; border-color: #fab219; }
 .mlegend .sw.ok { background: #fff; }
-.mlegend .sw.unknown { background: #f3f3f0; }
 .mlegend .sw.stale { background: #e3e2dc; border-color: #e3e2dc; }
 .mlegend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #141413; }
 /* 상태 알약 (표·카드·상세) */
@@ -236,7 +235,6 @@ td.left-col { font-weight: 700; font-size: 14px; }
 .pill.urgent { background: #fbeeec; color: #b32626; border-color: #efc9c4; }
 .pill.thin { background: #fff4d6; color: #8a5a00; border-color: #f1d18a; }
 .pill.ok { background: #fff; color: #55544f; border-color: var(--line-2); }
-.pill.unknown { background: #fff; color: #8a8984; border-color: var(--line); }
 .pill.stale { background: #ecebe6; color: #6b6a64; border-color: #d9d8d0; }
 td .pill { vertical-align: middle; }
 
@@ -442,7 +440,7 @@ td .pill { vertical-align: middle; }
 .tbadge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
 .tbadge.rising { background: #dbeddb; color: #1c3829; }
 .tbadge.slowing { background: #fdecc8; color: #402c1b; }
-.tbadge.steady, .tbadge.gathering { background: #f1f0ef; color: #50504d; }
+.tbadge.steady { background: #f1f0ef; color: #50504d; }
 .tbadge.falling { background: #ffe2dd; color: #5d1715; }
 .tbadge.stopped { background: #e3e2e0; color: #32302c; }
 .linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; cursor: pointer; }

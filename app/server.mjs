@@ -125,7 +125,7 @@ async function main() {
     wasReady = viaChrome();
   };
   const chrome = new ChromeLink({ dir: P.data, site: SITE, onChange: chromeChanged });
-  const cafe24 = preview?.cafe24({ linkFile: P.linkFile, onChange: mallChanged }) ?? new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), onChange: mallChanged });
+  const cafe24 = preview?.cafe24({ linkFile: P.linkFile, onChange: mallChanged }) ?? new Cafe24({ dir: P.data, linkFile: P.linkFile, lastMall: () => office.lastMall(), knownGoods: (m) => office.knownGoods(m), onChange: mallChanged });
   mall = mallNow();
   const icon = new Icon({ root: P.root, data: P.data, onChange: tellStatus });
   // 저절로 가져오기(quiet)는 크롬 탭을 열지 않고 늘 보이지 않는 창으로 읽는다

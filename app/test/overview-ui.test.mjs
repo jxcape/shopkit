@@ -280,7 +280,10 @@ test('알림: 급한 줄을 누르면 그 품목 줄을 열어 큰 그래프를 
   const quiet = await open(t, { fill: (shop) => writeStock(shop, { goods: goodsList(2), weeks: 0 }) });
   assert.equal(await quiet.page.locator('#alerts').innerText(), '지금 급한 것은 없어요');
   assert.match(await quiet.page.locator('#profit-head').innerText(), /그 사이 팔린 것이 쌓여요/);
-  assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), ['자료 부족', '자료 부족']);
+  // 처음 가져온 날: 자료 부족 딱지도 탭도 없고, 탭 줄에는 '전체 N'만 남는다
+  assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), []);
+  assert.deepEqual(await quiet.page.locator('#trend-filter .chip').allInnerTexts(), ['전체 2']);
+  assert.doesNotMatch(await quiet.page.locator('#trend-card').innerText(), /자료 부족/);
   assert.deepEqual(quiet.errors, []);
 });
 
@@ -315,7 +318,7 @@ test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제�
   const tip = page.locator('#help-tip');
   const box = (loc) => loc.evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; });
   const heads = page.locator('#view-stock th:has(.help)');
-  const texts = [/^품절 임박 리오더가 들어오기 전에 소진될 품목\s*판매 부진 .*12주보다 오래 걸릴 품목\s*판단 보류 .*리오더 기간이 없는 품목$/s, /^최근 4주 동안의 주당 판매 수량/, /^지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수$/, /^입고 수량 가운데 판매된 비율$/];
+  const texts = [/^품절 임박 리오더가 들어오기 전에 소진될 품목\s*판매 부진 .*12주보다 오래 걸릴 품목$/s, /^최근 4주 동안의 주당 판매 수량/, /^지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수$/, /^입고 수량 가운데 판매된 비율$/];
   for (let i = 0; i < 4; i++) {
     const icon = heads.nth(i).locator('.help');
     assert.equal(await icon.getAttribute('aria-label'), '설명');
@@ -331,7 +334,7 @@ test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제�
   }
   assert.equal(await page.locator('#help-tip b').count(), 0);
   await heads.nth(0).locator('.help').hover();
-  assert.deepEqual(await tip.locator('b').allInnerTexts(), ['품절 임박', '판매 부진', '판단 보류'], '굵게는 <b>');
+  assert.deepEqual(await tip.locator('b').allInnerTexts(), ['품절 임박', '판매 부진'], '굵게는 <b>');
   // Esc로 닫힌다
   await page.keyboard.press('Escape');
   assert.equal(await tip.isHidden(), true);
@@ -388,5 +391,47 @@ test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제�
   await tp.touchscreen.tap(8, 8);
   assert.equal(await tp.locator('#help-tip').isHidden(), true);
   await touch.close();
+  assert.deepEqual(errors, []);
+});
+
+test('재고 탭: 품목 상세에 null이 없고, 판단 보류는 딱지가 아니라 –이며, 분류 없는 상품은 소진율에서 분류 없음 하나로 모인다', { skip, timeout: 90000 }, async (t) => {
+  const goods = goodsList(4);
+  const { page, errors } = await open(t, { fill: (shop) => {
+    writeStock(shop, { goods, weeks: 0 });
+    writeGoods(shop, goods.map((g, i) => ({ code: g.code ?? `P${i + 1}`, name: g.name, price: g.price, supply: g.supply, category: i < 2 ? '상의' : '' })));
+  } });
+  await page.locator('.tabs a[data-tab="stock"]').click();
+  await page.locator('#view-stock tbody tr').first().waitFor();
+  const stock = await page.locator('#view-stock').innerText();
+  assert.ok(await page.evaluate(() => S.computed.options.some((o) => o.status === 'unknown')), '첫날이라 상태를 정하지 못한 품목이 있다');
+  assert.doesNotMatch(stock, /판단 보류/);
+  assert.equal(await page.locator('#view-stock .pill.unknown').count(), 0, '상태를 정하지 못한 품목은 딱지가 없다');
+  // 소진율 덩어리: 분류가 있는 둘은 '상의' 하나로, 없는 둘은 맨 아래 '분류 없음'으로
+  assert.deepEqual(await page.locator('#burn .brow2 .name').allInnerTexts(), ['상의', '분류 없음']);
+  // 실재고를 적지 않은 품목의 상세 팝업
+  await page.locator('#view-stock tbody tr').first().click();
+  const sheet = page.locator('#sheet');
+  await sheet.waitFor();
+  const text = await sheet.innerText();
+  assert.doesNotMatch(text, /null|있었던 일/);
+  assert.match(text, /기록 \d+건/);
+  assert.equal(await sheet.getByRole('button', { name: '기록 적기' }).count(), 1);
+  assert.equal(await sheet.locator('.count-line').innerText(), '확인일', '줄 안에 실재고 글자가 없다(제목에만)');
+  assert.match(await sheet.locator('.count-line input[type="date"]').getAttribute('aria-label'), / 확인일$/);
+  assert.deepEqual(errors, []);
+});
+
+test('작은 선 그래프: 점이 하나면 날짜 글자도 하나, 둘 이상이면 처음과 끝', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t);
+  const labels = (values, names) => page.evaluate(([v, n]) => {
+    const wrap = document.createElement('div');
+    document.body.append(wrap);
+    drawSpark(wrap, v, n);
+    const out = [...wrap.querySelectorAll('text:not(.end-label)')].map((x) => x.textContent);
+    wrap.remove();
+    return out;
+  }, [values, names]);
+  assert.deepEqual(await labels([3], ['12/14']), ['12/14']);
+  assert.deepEqual(await labels([3, 5], ['12/14', '12/21']), ['12/14', '12/21']);
   assert.deepEqual(errors, []);
 });

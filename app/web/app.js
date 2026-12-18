@@ -7,7 +7,7 @@ const PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300
 const TABS = ['overview', 'stock', 'records'];
 const STORE_KEY = 'shopkit.ui.v1';
 const SIMPLE_COLS = ['option', 'left', 'status', 'alert', 'rate4', 'weeks_left', 'sold_ratio'];
-// 상태 (소진 예상 기준, 계산 쪽이 판정). 색은 용어집 '컬러·사이즈 재고표 색'
+// 상태 (소진 예상 기준, 계산 쪽이 판정). 정하지 못한 품목(unknown)은 딱지 없이 –. 색은 용어집 '컬러·사이즈 재고표 색'
 const STATUS = {
   soldout: { label: '품절', hint: '재고 0' },
   urgent: { label: '품절 임박', hint: '리오더가 오기 전에 다 팔림' },
@@ -15,12 +15,11 @@ const STATUS = {
   ok: { label: '적정', hint: '' },
   stale: { label: '판매 부진', hint: '최근 4주에 안 팔렸거나, 다 팔리는 데 12주가 넘게 걸림' },
   gone: { label: '지금은 없음', hint: '' },
-  unknown: { label: '판단 보류', hint: '판매 자료가 1주 미만이거나 리오더 기간이 없음' },
 };
 
 // 제목 옆 ⓘ(helpIcon)에 올리면 보이는 설명. 표 머리의 것은 열 정의(columns)의 help
 const HELP = {
-  status: '**품절 임박** 리오더가 들어오기 전에 소진될 품목\n**판매 부진** 최근 4주 판매가 없거나, 소진까지 12주보다 오래 걸릴 품목\n**판단 보류** 판매 자료가 1주 미만이거나 리오더 기간이 없는 품목',
+  status: '**품절 임박** 리오더가 들어오기 전에 소진될 품목\n**판매 부진** 최근 4주 판매가 없거나, 소진까지 12주보다 오래 걸릴 품목',
   rate4: '최근 4주 동안의 주당 판매 수량. 자료가 4주보다 짧으면 있는 기간으로 계산',
   weeks_left: '지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수',
   sold_ratio: '입고 수량 가운데 판매된 비율',
@@ -305,6 +304,7 @@ function setThumb(box, o) {
   }
 }
 function statusPill(o) {
+  if (o.status === 'unknown') return el('span', { class: 'dim' }, '–');
   const st = STATUS[o.status] || STATUS.ok;
   return el('span', { class: 'pill ' + o.status, title: st.hint }, st.label);
 }
@@ -506,8 +506,12 @@ function drawSpark(wrap, values, labels) {
   const [lx, ly] = pts[n - 1];
   g.append(svg('circle', { cx: lx, cy: ly, r: 3.5, fill: PALETTE[0] }));
   g.append(svg('text', { x: lx + 6, y: ly, class: 'end-label', 'dominant-baseline': 'middle' }, fmtInt(values[n - 1])));
-  g.append(svg('text', { x: x(0), y: height - 3 }, labels[0]));
-  g.append(svg('text', { x: x(n - 1), y: height - 3, 'text-anchor': 'end' }, labels[n - 1]));
+  // 점이 하나면 날짜도 그 점 아래에 하나만
+  if (n === 1) g.append(svg('text', { x: x(0), y: height - 3, 'text-anchor': 'middle' }, labels[0]));
+  else {
+    g.append(svg('text', { x: x(0), y: height - 3 }, labels[0]));
+    g.append(svg('text', { x: x(n - 1), y: height - 3, 'text-anchor': 'end' }, labels[n - 1]));
+  }
   wrap.append(g);
 }
 
@@ -568,6 +572,10 @@ function renderBurn() {
     [['c-sold', it.sold, '판매'], it.out_other ? ['c-other', it.out_other, '씨딩·불량 등'] : null, ['c-left', it.left, '재고']],
     `${name} 소진율 ${fmtPct(it.sold_ratio)}: 만든 ${fmtInt(it.made)}장 중 ${fmtInt(it.sold)}장 판매, ${fmtInt(it.left)}장 남음${it.out_other ? `, 씨딩·불량 등 ${fmtInt(it.out_other)}장` : ''}`);
   };
+  // 분류가 없는 품목은 '분류 없음' 하나로 묶어 맨 아래에 둔다
+  const bare = c.options.filter((o) => !o.category);
+  const sumOf = (f) => bare.reduce((a, o) => a + o[f], 0);
+  const noCat = bare.length && hasCats ? { category: '분류 없음', made: sumOf('made'), sold: sumOf('sold'), left: sumOf('left'), out_other: sumOf('out_other'), sold_ratio: sumOf('made') > 0 ? sumOf('sold') / sumOf('made') : null } : null;
   const bySold = (list) => list.slice().sort((a, b) => (b.sold_ratio ?? -1) - (a.sold_ratio ?? -1));
   $('#burn-legend').replaceChildren(
     el('span', null, el('i', { class: 'box c-sold' }), '판매'),
@@ -577,7 +585,7 @@ function renderBurn() {
   const more = (label, list) => el('details', { class: 'subrows' }, el('summary', null, label), el('div', { class: 'rows' }, ...rows(list, 'item')));
   const sorted = bySold(c.items);
   $('#burn').replaceChildren(...(!sorted.length ? [el('p', { class: 'empty' }, '품목이 없어요.')]
-    : hasCats ? rows(bySold(c.categories), 'category')
+    : hasCats ? rows([...bySold(c.categories), noCat].filter(Boolean), 'category')
       : sorted.length > 12 ? [...rows(sorted.slice(0, 10), 'item'), more(`나머지 ${sorted.length - 10}개 보기`, sorted.slice(10))]
         : rows(sorted, 'item')));
 }
@@ -879,7 +887,7 @@ function countInput(o, dateInput) {
   });
 }
 function countDateInput(o) {
-  return el('input', { type: 'date', value: todayStr(), 'aria-label': `${optLabel(o)} 센 날`, onclick: (ev) => ev.stopPropagation() });
+  return el('input', { type: 'date', value: todayStr(), 'aria-label': `${optLabel(o)} 확인일`, onclick: (ev) => ev.stopPropagation() });
 }
 // 카페24에서 없어진 품목은 지난 판매에만 남고 재고 목록에는 보이지 않는다
 function allRows() { return S.computed.options.map((o, idx) => ({ ...o, idx })).filter((o) => !o.gone); }
@@ -982,7 +990,7 @@ function renderStockToolbar() {
   const refreshFilterBtn = () => {
     const btn = filterAnchor.querySelector('button.btn');
     btn.className = 'btn' + (filterCount() ? ' on' : '');
-    btn.replaceChildren('필터', filterCount() ? el('span', { class: 'count' }, filterCount()) : null);
+    btn.replaceChildren('필터', filterCount() ? el('span', { class: 'count' }, filterCount()) : '');
   };
   const viewSeg = seg(VIEWS.map((v) => [v.id, v.label]), st.view, (id) => { applyView(id); renderStock(); }, 'views scroll');
   const modeSeg = seg([['table', '표'], ['cards', '카드'], ['matrix', '색상·사이즈']], mode, (m) => { st.mode = m; rerender(); });
@@ -1062,13 +1070,13 @@ function renderMatrix(rows) {
           const o = find(c, s);
           if (!o) return el('td', null, el('span', { class: 'mcell empty' }, '·'));
           const st = STATUS[o.status] || STATUS.ok;
-          const desc = `${optLabel(o)} · 재고 ${o.left}장 · 소진 예상 ${weeksText(o.weeks_left)} · ${st.label}${o.diff ? ' · 차이 ' + diffText(o) : ''}${o.alert ? ' · ' + o.alert : ''}`;
+          const desc = `${optLabel(o)} · 재고 ${o.left}장 · 소진 예상 ${weeksText(o.weeks_left)} ${o.status === 'unknown' ? '' : ' · ' + st.label}${o.diff ? ' · 차이 ' + diffText(o) : ''}${o.alert ? ' · ' + o.alert : ''}`;
           return el('td', null, el('button', { type: 'button', class: 'mcell ' + o.status + (o.diff ? ' dot' : ''), title: desc, 'aria-label': desc, onclick: () => openDetail(o.idx) },
-            el('b', null, fmtInt(o.left)), el('small', null, o.status === 'soldout' ? '품절' : !o.known ? '판단 보류' : o.weeks_left == null ? '최근 판매 없음' : fmt1(o.weeks_left) + '주')));
+            el('b', null, fmtInt(o.left)), el('small', null, o.status === 'soldout' ? '품절' : !o.known ? '–' : o.weeks_left == null ? '최근 판매 없음' : fmt1(o.weeks_left) + '주')));
         }))))));
   });
   const sw = (k) => el('span', null, el('i', { class: 'sw ' + k }), STATUS[k].label);
-  const legend = el('div', { class: 'mlegend' }, ...['soldout', 'urgent', 'thin', 'ok', 'stale', 'unknown'].filter((k) => rows.some((o) => o.status === k)).map(sw),
+  const legend = el('div', { class: 'mlegend' }, ...['soldout', 'urgent', 'thin', 'ok', 'stale'].filter((k) => rows.some((o) => o.status === k)).map(sw),
     el('span', null, el('i', { class: 'dot' }), ' 재고 불일치'));
   return el('div', null, el('div', { class: 'matrix-grid' }, ...cards), legend);
 }
@@ -1086,16 +1094,16 @@ function openDetail(idx) {
       el('div', null, el('h3', null, optLabel(o)), el('p', { class: 'sub' }, [o.category, hasPrice() ? `판매가 ${fmtWon(o.price)} · 매출 ${fmtWon(o.revenue)}` : '', `리오더 ${reorderText(o.reorders)}`].filter(Boolean).join(' · '))),
       el('button', { type: 'button', class: 'close', 'aria-label': '닫기', onclick: closeDetail }, '✕')),
     o.image ? thumb(o, 'lg') : '',
-    el('div', { class: 'pills', style: 'margin-top:10px' }, statusPill(o), o.alert ? alertBadge(o) : null),
+    o.status === 'unknown' && !o.alert ? '' : el('div', { class: 'pills', style: 'margin-top:10px' }, o.status === 'unknown' ? null : statusPill(o), o.alert ? alertBadge(o) : null), // 정하지 못한 상태는 팝업에 대시를 따로 두지 않는다
     el('dl', { class: 'kv' }, kv('재고', fmtInt(o.left) + '장', o.left < 0 ? 'neg' : ''), kv('주평균 판매', rateText(o)), kv('소진 예상', weeksText(o.weeks_left)), kv('소진율', soldStack(o))),
     el('p', { class: 'plain', style: 'margin-top:6px;font-size:13px' }, `만든 ${fmtInt(o.made)}장 중 ${fmtInt(o.sold)}장 판매`),
     el('h4', null, '주별 판매 (장)'), spark,
     el('p', { class: 'plain', style: 'margin-top:10px;font-size:13px' }, ...c.types.filter((t) => o.totals[t]).flatMap((t, i) => [i ? ' · ' : '', `${t === '초도' && hist.some((r) => r.src === 'base') ? '시작점까지 만든 것' : t} `, el('b', null, fmtInt(o.totals[t]))])),
-    S.example ? '' : el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn primary', onclick: () => openRecordForm(idx) }, '이 품목에 있었던 일 적기')),
+    S.example ? '' : el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn primary', onclick: () => openRecordForm(idx) }, '기록 적기')),
     el('h4', null, '실재고'),
-    (() => { const d = countDateInput({ ...o, idx }); return el('div', { class: 'count-line' }, '실재고 ', countInput({ ...o, idx }, d), '확인일 ', d); })(),
-    o.counted == null ? null : el('p', { class: 'plain', style: 'font-size:12.5px;margin-top:6px' }, `${DATE_KO(o.counted_date)}에 ${fmtInt(o.counted)}장. 그날 여기 재고는 ${fmtInt(o.left_at_count)}장이었어요.`),
-    el('h4', null, `있었던 일 ${hist.length}건`),
+    (() => { const d = countDateInput({ ...o, idx }); return el('div', { class: 'count-line' }, countInput({ ...o, idx }, d), '확인일 ', d); })(),
+    o.counted == null ? '' : el('p', { class: 'plain', style: 'font-size:12.5px;margin-top:6px' }, `${DATE_KO(o.counted_date)}에 ${fmtInt(o.counted)}장. 그날 여기 재고는 ${fmtInt(o.left_at_count)}장이었어요.`),
+    el('h4', null, `기록 ${hist.length}건`),
     el('ul', { class: 'hist' }, ...hist.map((r) => el('li', null, el('span', { class: 'd' }, r.date),
       el('span', { class: 'num' + (signOf(r) > 0 ? ' plus' : '') }, `${r.src === 'base' ? (r.type === '초도' ? '시작점까지 만든 것' : '시작점까지 판매') : r.type} ${signText(signOf(r))}${fmtInt(r.qty)}`), el('span', { class: 'm' }, memoText(r))))),
   );
@@ -1178,7 +1186,7 @@ function applyPendingForm() {
   form.scrollIntoView({ block: 'start' });
   form.elements.qty.focus();
 }
-/* 상세 시트의 '이 품목에 있었던 일 적기': 그 품목이 골라진 폼으로 간다 */
+/* 상세 시트의 '기록 적기': 그 품목이 골라진 폼으로 간다 */
 function openRecordForm(idx, type, qty) {
   closeDetail();
   PENDING_FORM = { idx, type, qty };

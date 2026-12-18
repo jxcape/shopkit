@@ -193,7 +193,7 @@ test('품목별 추이: 판단은 리오더 기간과 남은 재고 ÷ 속도로
   const unknown = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [7, 7, 7, 7] } }, { reorderDays: null }));
   assert.equal(unknown[0].decisionText, '리오더 기간을 알려 주세요');
   const day1 = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [] } }));
-  assert.deepEqual([day1[0].label, day1[0].decisionText, day1[0].v], ['자료 부족', '자료 부족', []]);
+  assert.deepEqual([day1[0].label, day1[0].decisionText, day1[0].v], ['', '–', []]);
 });
 
 test('둥근 선: 점을 모두 지나고, 두 점 사이를 넘치지 않으며, 0 아래로 내려가지 않는다', () => {

@@ -127,12 +127,13 @@ export class Cafe24 {
      dir: 브라우저들의 전용 자리를 두는 곳
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
      lastMall: 연결 정보가 없을 때 지난번 쇼핑몰을 알려 주는 것
+     knownGoods(mall): 가장 최근 상품 목록 파일에 있는 상품코드들의 Set. 파일이 없거나 모르면 null
      headless: 앱이 붙는 창을 화면 없이 띄우나. 같은 전용 자리를 쓰므로 보통 창에서 한 로그인이 그대로 쓰인다
      hiddenMs: 창은 없는데 브라우저가 뒤에서 돌 때 끝내기까지 기다리는 시간. 로그인이 파일에 적히는 데 30초쯤 걸린다
      freeMs: 로그인 창을 띄우기 전에, 우리가 띄웠던 브라우저가 그 자리에서 나가기를 더 기다리는 시간. 넘으면 끝낸다
      holders: 그 자리를 쓰는 브라우저 본체의 프로세스 번호들 */
-  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = true, plain = openPlain, lastMall = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000, freeMs = 30000, holders: holding = holders }) {
-    Object.assign(this, { dir, linkFile, site, browsers, headless, plain, lastMall, onChange, loginTimeout, hiddenMs, freeMs, holding, job: null });
+  constructor({ dir, linkFile, site = SITE, browsers = listBrowsers, headless = true, plain = openPlain, lastMall = () => null, knownGoods = () => null, onChange = () => {}, loginTimeout = 10 * 60 * 1000, hiddenMs = 35000, freeMs = 30000, holders: holding = holders }) {
+    Object.assign(this, { dir, linkFile, site, browsers, headless, plain, lastMall, knownGoods, onChange, loginTimeout, hiddenMs, freeMs, holding, job: null });
     /* 남기는 것: mall 쇼핑몰, out 로그인이 풀렸나, exe 로그인한 브라우저, kept '이전 세션의 탭 열기'를 켜 둔 브라우저들 */
     this.link = readJson(linkFile, {}) ?? {};
   }
@@ -195,7 +196,14 @@ export class Cafe24 {
           // 상품 목록과 월별 매출은 하루에 한 번 읽는다(바뀌는 일이 드물고, 화면을 여럿 열어 가져오기가 길어진다). 못 읽은 것은 null.
           // 못 읽었으면 그날 다음 가져오기에서 다시 읽되 하루 세 번까지(화면이 바뀌어 늘 못 읽을 때 가져오기마다 길어지지 않게)
           const today = localDate(), was = this.link.extras?.on === today ? this.link.extras : { tries: 0 };
-          if (was.ok || was.tries >= EXTRA_TRIES) return { mall, rows, goods: null, monthly: null, daily: null };
+          if (was.ok || was.tries >= EXTRA_TRIES) {
+            // 재고에 상품 목록 파일에 없는 상품이 있으면(그날 읽은 뒤에 등록한 상품) 상품 목록만 다시 읽는다. 못 읽어도 하루 세 번까지
+            const known = this.site.goods ? this.knownGoods(mall) : null, again = was.again ?? 0;
+            if (!known || again >= EXTRA_TRIES || rows.every((r) => known.has(r.code))) return { mall, rows, goods: null, monthly: null, daily: null };
+            const goods = await this.#goods(mall);
+            this.#save({ extras: { ...was, on: today, again: again + 1 } });
+            return { mall, rows, goods, monthly: null, daily: null };
+          }
           const goods = await this.#goods(mall), monthly = await this.#monthly(mall), daily = await this.#daily(mall, monthly, dailyHave(mall));
           this.#save({ extras: { on: today, ok: (goods !== null || !this.site.goods) && (monthly !== null || !this.site.monthly) && (daily !== null || !this.site.daily), tries: was.tries + 1 } });
           return { mall, rows, goods, monthly, daily };

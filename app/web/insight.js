@@ -29,7 +29,7 @@
     minDays: 7,            // 이보다 짧으면 '쌓이는 중'
   };
   const BADGES = {
-    rising: '판매 증가', slowing: '증가세 둔화', steady: '판매 유지', falling: '판매 감소', stopped: '판매 없음', gathering: '자료 부족',
+    rising: '판매 증가', slowing: '증가세 둔화', steady: '판매 유지', falling: '판매 감소', stopped: '판매 없음', gathering: '', // 자료가 모자라면 딱지를 달지 않는다
   };
   // 판단 한 줄. rank가 작을수록 위로
   const DECISIONS = {
@@ -38,7 +38,7 @@
     soon: { text: '2주 안에 리오더 고민', rank: 2 },
     askReorder: { text: '리오더 기간을 알려 주세요', rank: 3 },
     watch: { text: '지켜보기', rank: 4 },
-    wait: { text: '자료 부족', rank: 5 },
+    wait: { text: '–', rank: 5 },
     stop: { text: '더 만들지 않기', rank: 6 },
     soldout: { text: '품절', rank: 7 },
   };
