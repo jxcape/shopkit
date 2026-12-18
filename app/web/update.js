@@ -28,15 +28,18 @@ const Update = (() => {
     ]).filter(Boolean));
   }
 
+  /* 진행 막대. 설치가 받은 양을 알려 주지 않으므로 단계마다 정해 둔 구간을 천천히 채운다(어림). 같은 단계면 같은 모양이라 다시 그려도 처음부터 차지 않는다 */
+  const bar = (phase) => el('div', { class: 'update-bar', role: 'progressbar', 'aria-label': '새 판으로 바꾸는 중' }, el('i', { class: `p-${phase}` }));
+
   function draw() {
     const u = st;
     let body = null;
     if (restarting) {
-      body = [el('p', { class: 'update-title' }, `새 판 ${restarting}`), steps(2)];
+      body = [el('p', { class: 'update-title' }, `새 판 ${restarting}`), bar('restart'), steps(2)];
     } else if (u && u.phase) {
       const wait = u.phase === 'wait' && u.wait ? { cafe24: '재고를 다 가져오면', chat: '채팅 답이 끝나면', claude: 'Claude 로그인이 끝나면' }[u.wait] : null;
       // 아래 줄이 '바꾸는 중'을 말하므로 제목은 판 번호만
-      body = [el('p', { class: 'update-title' }, `새 판 ${u.to ?? u.latest ?? ''}`), steps(u.phase === 'get' ? 0 : 1, wait)];
+      body = [el('p', { class: 'update-title' }, `새 판 ${u.to ?? u.latest ?? ''}`), bar(u.phase), steps(u.phase === 'get' ? 0 : 1, wait)];
     } else if (u && u.failed) {
       body = [el('p', { class: 'update-title' }, u.failed),
         el('div', { class: 'update-btns' }, u.can && u.latest ? btn('다시 하기', () => start(u)) : null, pageLink(u), btn('닫기', () => post('/api/update/seen'), 'ghost'))];

@@ -105,7 +105,7 @@
   /* 새 판 알림의 단추를 눌렀을 때. 미리 보기는 받지도 바꾸지도 않지만 쓰는 사람이 보는 차례를 그대로 보인다:
      [지금 업데이트] → 받는 중 → 바꾸는 중 → 다시 켜는 중 → 화면이 새로 읽힘 → "<판>으로 바뀌었어요" → 사라짐. [나중에] → 사라짐.
      그리는 것은 진짜 update.js다. 여기서는 서버에 가는 물음만 붙잡아 상태를 차례로 덧씌운다. 단계마다 머무는 동안은 어림이다(진짜는 받는 데 인터넷만큼 걸린다) */
-  const PLAY = { get: 1800, swap: 1200, restart: 2200 };
+  const PLAY = { get: 6000, swap: 2500, restart: 2500 }; // 진행 막대가 차는 모습이 보이게
   const showUpdate = (more) => { over = (s) => ({ update: upd(s, more) }); started = true; setStatus(STATUS_NOW); };
   function playUpdate() {
     showUpdate({ phase: 'get' });

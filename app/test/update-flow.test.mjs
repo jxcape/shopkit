@@ -227,6 +227,11 @@ test('[지금 업데이트]: 받는 중 → (채팅 답이 끝나기를 기다�
   assert.equal(await card.locator('.update-title').textContent(), `새 판 ${NEXT}`); // 아래 줄이 어디까지 왔는지 말한다
   assert.equal(await card.locator('.update-steps').textContent(), '받는 중›바꾸는 중 (채팅 답이 끝나면)›다시 켜는 중');
   assert.equal(await card.locator('.update-steps .now').textContent(), '바꾸는 중 (채팅 답이 끝나면)');
+  // 진행 막대는 기다리는 구간에 있고, 다시 그려져도(상태가 또 와도) 같은 막대라 처음부터 차지 않는다
+  const barNow = await card.locator('.update-bar i').elementHandle();
+  assert.equal(await card.locator('.update-bar i').getAttribute('class'), 'p-wait');
+  await page.evaluate(() => setStatus(STATUS_NOW));
+  assert.equal(await barNow.evaluate((n) => n.isConnected), true);
   await clear(page);
   await shot(page, '6-progress-waiting');
   await page.setViewportSize(NARROW);

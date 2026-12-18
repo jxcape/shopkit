@@ -248,6 +248,21 @@ textarea { font: inherit; }
 .update-title { font-weight: 600; color: var(--ink); }
 .update-change { margin-top: 2px; color: var(--ink-2); }
 .update-steps { margin-top: 4px; color: var(--muted); }
+/* 진행 막대(어림): 받는 중 → 기다림 → 바꾸는 중 → 다시 켜는 중마다 정해 둔 구간을 천천히 채운다. 끝까지 차지 않고 다음 단계에서 이어 간다 */
+.update-bar { height: 4px; margin-top: 8px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.update-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; animation-timing-function: cubic-bezier(.2, .6, .3, 1); animation-fill-mode: forwards; }
+.update-bar .p-get { animation-name: update-get; animation-duration: 45s; }
+.update-bar .p-wait { animation-name: update-wait; animation-duration: 30s; }
+.update-bar .p-swap { animation-name: update-swap; animation-duration: 12s; }
+.update-bar .p-restart { animation-name: update-restart; animation-duration: 25s; }
+@keyframes update-get { from { width: 3%; } to { width: 60%; } }
+@keyframes update-wait { from { width: 60%; } to { width: 70%; } }
+@keyframes update-swap { from { width: 70%; } to { width: 88%; } }
+@keyframes update-restart { from { width: 88%; } to { width: 97%; } }
+@media (prefers-reduced-motion: reduce) {
+  .update-bar i { animation: none; }
+  .update-bar .p-get { width: 30%; } .update-bar .p-wait { width: 65%; } .update-bar .p-swap { width: 80%; } .update-bar .p-restart { width: 95%; }
+}
 .update-steps .past { color: var(--ink-2); }
 .update-steps .now { color: var(--ink); font-weight: 600; }
 .update-arrow { margin: 0 6px; }
