@@ -18,12 +18,24 @@ const STATUS = {
   unknown: { label: '판단 보류', hint: '판매 자료가 1주 미만이거나 리오더 기간이 없음' },
 };
 
+// 제목 옆 ⓘ(helpIcon)에 올리면 보이는 설명. 표 머리의 것은 열 정의(columns)의 help
+const HELP = {
+  status: '**품절 임박** 리오더가 들어오기 전에 소진될 품목\n**판매 부진** 최근 4주 판매가 없거나, 소진까지 12주보다 오래 걸릴 품목\n**판단 보류** 판매 자료가 1주 미만이거나 리오더 기간이 없는 품목',
+  rate4: '최근 4주 동안의 주당 판매 수량. 자료가 4주보다 짧으면 있는 기간으로 계산',
+  weeks_left: '지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수',
+  sold_ratio: '입고 수량 가운데 판매된 비율',
+  records: '판매와 환불은 재고를 가져올 때 자동으로 기록됩니다',
+};
+
 /* 흐름 후보(<html data-flow>, 미리 보기에서만): 1 그래프 아래 설명과 해 볼 것, 2 대화 칸이 먼저 꺼내는 말 */
 const FLOW = (n) => (document.documentElement.dataset.flow || '').includes(String(n));
 let S = null;  // 전체 상태 (서버가 준 것 + ledger.js의 계산)
 let UI = loadUI();
 const $ = (sel) => document.querySelector(sel);
 const nf = new Intl.NumberFormat('ko-KR');
+// 바뀌지 않는 제목 옆의 ⓘ는 한 번만 붙인다
+$('#burn-card h2').append(helpIcon(HELP.sold_ratio));
+$('#rec-count').after(helpIcon(HELP.records));
 
 // ---------- 작은 도우미 ----------
 function el(tag, attrs, ...children) {
@@ -167,10 +179,11 @@ window.addEventListener('hashchange', () => { showTab(); window.scrollTo(0, 0); 
 const hasPrice = () => S.options.some((o) => o.price != null);
 const DATE_KO = (d) => { const [y, m, day] = d.split('-').map(Number); return `${y === new Date().getFullYear() ? '' : y + '년 '}${m}월 ${day}일`; };
 function renderHeader() {
-  const c = S.computed;
-  document.title = S.settings.title === '매장' ? '매장 대시보드' : S.settings.title;
-  $('#title').textContent = S.settings.title === '매장' ? '매장 대시보드' : S.settings.title;
-  $('#subtitle').textContent = S.example ? '예시 숫자' : `${DATE_KO(c.end_date)} 재고 · 품목 ${fmtInt(liveOptions().length)}개`;
+  // 제목은 가게 이름. 정하지 않았으면(기본 '매장') 카페24 쇼핑몰 아이디
+  const name = S.settings.title !== '매장' ? S.settings.title : S.mall || '매장';
+  document.title = name;
+  $('#subtitle').textContent = name;
+  $('#page-count').textContent = S.example ? ' · 예시 숫자' : ` · 품목 ${fmtInt(liveOptions().length)}개`;
   document.body.classList.toggle('no-img', !S.options.some((o) => o.image));
   if (!hasPrice() && UI.overview.metric !== 'sales') UI.overview.metric = 'sales';
 }
@@ -836,11 +849,11 @@ function columns() {
   return [
     { key: 'option', label: '품목', left: true, sticky: true, always: true, val: (o) => o.idx, render: (o) => optionCell(o) },
     { key: 'left', label: '재고', val: (o) => o.left, render: (o) => fmtInt(o.left), cls: (o) => 'left-col' + (o.left < 0 ? ' neg' : '') },
-    { key: 'status', label: '상태', left: true, val: (o) => srank[o.status], render: (o) => statusPill(o) },
+    { key: 'status', label: '상태', help: HELP.status, left: true, val: (o) => srank[o.status], render: (o) => statusPill(o) },
     { key: 'alert', label: '알림', left: true, val: (o) => rank[o.alert_kind], render: (o) => alertBadge(o) },
-    { key: 'rate4', label: '주평균 판매', val: (o) => (o.known ? o.rate4 : null), render: (o) => rateText(o) },
-    { key: 'weeks_left', label: '소진 예상', val: (o) => o.weeks_left, render: (o) => weeksText(o.weeks_left) },
-    { key: 'sold_ratio', label: '소진율', val: (o) => o.sold_ratio, render: (o) => soldText(o) },
+    { key: 'rate4', label: '주평균 판매', help: HELP.rate4, val: (o) => (o.known ? o.rate4 : null), render: (o) => rateText(o) },
+    { key: 'weeks_left', label: '소진 예상', help: HELP.weeks_left, val: (o) => o.weeks_left, render: (o) => weeksText(o.weeks_left) },
+    { key: 'sold_ratio', label: '소진율', help: HELP.sold_ratio, val: (o) => o.sold_ratio, render: (o) => soldText(o) },
     { key: 'counted', label: '실재고', val: (o) => o.counted, render: (o) => countInput(o) },
     { key: 'diff', label: '차이', val: (o) => o.diff, render: (o) => diffText(o), cls: (o) => (o.diff ? 'neg' : 'dim') },
     { key: 'reorders', label: '리오더 횟수', val: (o) => o.reorders, render: (o) => reorderText(o.reorders) },
@@ -1014,7 +1027,7 @@ function renderTable(rows) {
     const sorted = st.sort.key === c.key;
     return el('th', { class: ['sortable', c.left ? 'l' : '', c.sticky ? 'sticky' : '', sorted ? 'sorted' : ''].join(' ').trim(),
       onclick: () => { st.sort = { key: c.key, dir: sorted && st.sort.dir === 'asc' ? 'desc' : 'asc' }; saveUI(); renderStock(); } },
-      c.label, sorted ? el('span', { class: 'arrow' }, st.sort.dir === 'asc' ? '▲' : '▼') : null);
+      c.label, sorted ? el('span', { class: 'arrow' }, st.sort.dir === 'asc' ? '▲' : '▼') : null, c.help ? helpIcon(c.help) : null);
   }));
   const tr = (o) => el('tr', { class: 'row' + (o.alert ? ' has-alert' : ''), onclick: () => openDetail(o.idx) },
     ...cols.map((c) => el('td', { class: [c.left ? 'l' : '', c.sticky ? 'sticky' : '', c.cls ? c.cls(o) : ''].join(' ').trim() }, c.render(o))));

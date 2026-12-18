@@ -1,5 +1,5 @@
 // 메인 화면(개요)을 실제로 띄워 본다: 네 덩어리의 순서, 판매 흐름의 점 숨김과 올렸을 때·눌렀을 때의 표시, 범례로 선 끄기와 기억,
-// 상품이 많을 때의 '그 밖', 알림에서 품목 줄로 가기와 채팅 입력칸 채우기, 자료를 받기 전의 창 크기 바뀜. Claude Code는 가짜(fake-claude.mjs)다.
+// 상품이 많을 때의 '그 밖', 알림에서 품목 줄로 가기와 채팅 입력칸 채우기, 자료를 받기 전의 창 크기 바뀜, 설명 ⓘ와 말풍선. Claude Code는 가짜(fake-claude.mjs)다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -73,6 +73,11 @@ test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 
   const order = await page.evaluate(() => [...document.querySelectorAll('#view-overview > section.card, #view-overview > .tiles')].map((n) => n.id));
   assert.deepEqual(order, ['alerts-card', 'profit-card', 'tiles', 'flow-card', 'trend-card']);
   assert.equal(await page.locator('#view-stock #burn-card').count(), 1);
+  // 머리: 큰 제목은 가게 이름, 그 아래 회색 줄에 확인한 때와 품목 수(예시 숫자일 때는 '예시 숫자'). 맨 위 줄은 없다
+  assert.equal(await page.locator('.top').count(), 0);
+  assert.equal(await page.locator('#subtitle').innerText(), '매장');
+  assert.equal(await page.title(), '매장');
+  assert.equal(await page.locator('#page-count').textContent(), ' · 예시 숫자');
   assert.match(await page.locator('#alerts').innerText(), /비니 밤색 품절/);
   assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 어림[\s\S]*진행 중/);
   // 예시는 일곱 달이다. 그달 1일부터 판매를 다 센 달은 판매가 기준 어림, 그 앞 달들은 카페24 월별 매출(회색 막대).
@@ -296,5 +301,92 @@ test('알림: 까닭 없이 늘어난 재고는 그 줄을 눌러 까닭 단추�
   await row.getByRole('button', { name: '리오더' }).click();
   await page.locator('#alerts .alert-row[data-kind="unexplained"]').waitFor({ state: 'detached' });
   assert.match(fs.readFileSync(path.join(shop, '장부', '기록.csv'), 'utf8'), /울 코트,검정\/M,리오더,30,/);
+  assert.deepEqual(errors, []);
+});
+
+test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제목에 있고, 올리면 ⓘ 아래에 작은 말풍선이 뜬다. 누르면 정렬이 바뀌지 않고, Esc와 벗어남으로 닫힌다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t);
+  await page.locator('.tabs a[data-tab="stock"]').click();
+  await page.locator('#view-stock th .help').first().waitFor();
+  assert.equal(await page.locator('details.hint, #view-records p.hint').count(), 0, "'숫자 읽는 법'과 기록 탭 안내 줄은 없다");
+  assert.equal(await page.locator('#view-stock th .help').count(), 4);
+  assert.equal(await page.locator('#burn-card .help').count(), 1);
+  assert.equal(await page.locator('#help-tip').getAttribute('role'), 'tooltip');
+  const tip = page.locator('#help-tip');
+  const box = (loc) => loc.evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; });
+  const heads = page.locator('#view-stock th:has(.help)');
+  const texts = [/^품절 임박 리오더가 들어오기 전에 소진될 품목\s*판매 부진 .*12주보다 오래 걸릴 품목\s*판단 보류 .*리오더 기간이 없는 품목$/s, /^최근 4주 동안의 주당 판매 수량/, /^지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수$/, /^입고 수량 가운데 판매된 비율$/];
+  for (let i = 0; i < 4; i++) {
+    const icon = heads.nth(i).locator('.help');
+    assert.equal(await icon.getAttribute('aria-label'), '설명');
+    assert.equal(await icon.getAttribute('aria-describedby'), 'help-tip');
+    await icon.hover();
+    await tip.waitFor();
+    assert.match(await tip.innerText(), texts[i]);
+    const a = await box(icon), b = await box(tip);
+    assert.ok(b.width <= 220 && b.right <= WIDE.width, `말풍선은 최대 220px이고 창 안에 있다 ${JSON.stringify(b)}`);
+    assert.ok(Math.abs(b.top - (a.bottom + 6)) <= 1 && Math.abs(b.left - a.left) <= 1, `ⓘ 아래 6px, 왼쪽 끝을 맞춘다 ${JSON.stringify([a, b])}`);
+    await page.mouse.move(2, 2);
+    assert.equal(await tip.isHidden(), true, '내리면 사라진다');
+  }
+  assert.equal(await page.locator('#help-tip b').count(), 0);
+  await heads.nth(0).locator('.help').hover();
+  assert.deepEqual(await tip.locator('b').allInnerTexts(), ['품절 임박', '판매 부진', '판단 보류'], '굵게는 <b>');
+  // Esc로 닫힌다
+  await page.keyboard.press('Escape');
+  assert.equal(await tip.isHidden(), true);
+  // 표 머리의 ⓘ를 눌러도 그 칸 정렬이 바뀌지 않는다
+  const sortBefore = await page.evaluate(() => JSON.stringify(UI.stock.sort));
+  await heads.nth(2).locator('.help').click();
+  assert.equal(await page.evaluate(() => JSON.stringify(UI.stock.sort)), sortBefore);
+  await page.mouse.move(2, 2);
+  // 키보드로 가면 뜨고 벗어나면 사라진다
+  await page.locator('#view-stock th:has(.help) .help').first().evaluate((n) => n.blur());
+  await page.keyboard.press('Tab');
+  while (await page.evaluate(() => !document.activeElement.classList.contains('help'))) await page.keyboard.press('Tab');
+  await tip.waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.querySelector('#help-tip').hidden !== document.activeElement.classList.contains('help')), true, '다른 ⓘ로 가면 그 말풍선, 아니면 닫힌다');
+  await page.evaluate(() => document.activeElement.blur());
+  assert.equal(await tip.isHidden(), true);
+
+  // 소진율 덩어리 제목 옆, 기록 목록 제목 옆
+  await page.locator('#burn-card .help').hover();
+  assert.equal(await tip.innerText(), '입고 수량 가운데 판매된 비율');
+  await page.locator('.tabs a[data-tab="records"]').click();
+  await page.locator('#view-records:not([hidden])').waitFor();
+  await page.locator('#view-records .card-top h2 .help').hover();
+  assert.equal(await tip.innerText(), '판매와 환불은 재고를 가져올 때 자동으로 기록됩니다');
+  await page.mouse.move(2, 2);
+
+  // 창 아래에 자리가 없으면 위로 뜬다. 오른쪽 끝에 닿으면 왼쪽으로 밀려 창 안에 있다
+  await page.locator('.tabs a[data-tab="stock"]').click();
+  await page.setViewportSize({ width: 1100, height: 380 });
+  await sleep(500); // 창이 바뀌면 표를 다시 그린다
+  const last = page.locator('#view-stock th:has(.help)').last().locator('.help');
+  await last.scrollIntoViewIfNeeded();
+  await last.hover();
+  const a = await box(last), b = await box(tip);
+  assert.ok(b.right <= 1100 - 8 + 1 && b.left >= 0, `오른쪽 끝에서 창 안으로 민다 ${JSON.stringify(b)}`);
+  assert.ok(b.top >= 0 && b.bottom <= 380 && (b.top >= a.bottom || b.bottom <= a.top), `아래든 위든 창 안에 있고 ⓘ를 가리지 않는다 ${JSON.stringify([a, b])}`);
+  await page.setViewportSize(WIDE);
+
+  // 터치: 누르면 뜨고, 다른 곳을 누르면 사라진다
+  const touch = await page.context().browser().newContext({ viewport: WIDE, hasTouch: true });
+  await touch.addCookies(await page.context().cookies());
+  const tp = await touch.newPage();
+  await tp.goto(page.url().split('#')[0]);
+  await tp.waitForFunction(() => typeof STATUS_NOW !== 'undefined' && STATUS_NOW !== null && STATUS_NOW.claude === 'in');
+  await tp.locator('#first-use').getByRole('button', { name: '나중에 하기' }).click();
+  await tp.locator('#first-use').waitFor({ state: 'hidden' });
+  await tp.evaluate(() => { document.querySelector('#steps').style.setProperty('display', 'none', 'important'); });
+  await tp.locator('.tabs a[data-tab="stock"]').tap();
+  await tp.locator('#view-stock th .help').first().waitFor();
+  await tp.locator('#view-stock th .help').nth(1).tap();
+  await tp.locator('#help-tip').waitFor();
+  assert.match(await tp.locator('#help-tip').innerText(), /^최근 4주 동안의 주당 판매 수량/);
+  await tp.touchscreen.tap(8, 8);
+  assert.equal(await tp.locator('#help-tip').isHidden(), true);
+  await touch.close();
   assert.deepEqual(errors, []);
 });

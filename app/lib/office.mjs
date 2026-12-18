@@ -49,14 +49,14 @@ export class Office {
     const goods = mall ? readGoods(this.shop, mall) : new Map();
     const st = build({ snapshots, book: book.rows, counts: counts.rows, info: shopInfo(this.shop), goods, monthly: mall ? readMonthlyFile(this.shop, mall) : null, daily: mall ? readDailyFile(this.shop, mall) : null });
     const note = { uncounted, skipped: book.skipped + counts.skipped + (mall ? readGoodsBook(this.shop, mall).skipped : 0) };
-    const out = { st: st && { ...st, ...note }, mall, snapshots, others, note, goods };
+    const out = { st: st && { ...st, ...note, mall: mall ?? null }, mall, snapshots, others, note, goods }; // mall: 가게 이름을 정하지 않은 PC의 제목
     this.#made = { key, out };
     return out;
   }
   state() {
-    const { st, others, note } = this.#build();
+    const { st, others, note, mall } = this.#build();
     if (st) return st;
-    const ex = { ...example(localDate()), ...note };
+    const ex = { ...example(localDate()), ...note, mall: mall ?? null };
     if (others) ex.settings.notice = '쇼핑몰을 바꿨어요. [재고 가져오기]를 누르면 이 쇼핑몰의 숫자가 나와요. 지금 보이는 숫자는 모두 예시예요.';
     return ex;
   }

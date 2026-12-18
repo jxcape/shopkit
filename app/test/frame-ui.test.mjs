@@ -1,5 +1,5 @@
-// 화면의 틀: 맨 위 한 줄(이름과 연결 상태), 본문 머리(언제 재고인지와 확인한 때), 탭 줄(탭 셋, 오른쪽 끝에 자동 스위치와 [재고 가져오기]),
-// 본문 맨 아래 한 줄(판 번호, 끄기), 본문의 좌우 여백. 연결 상태는 모두 이어져 있으면 하나로 줄고, 할 일이 있으면 줄지 않는다.
+// 화면의 틀: 본문 머리(가게 이름, 그 아래 확인한 때와 품목 수), 탭 줄(탭 셋, 오른쪽 끝에 연결 상태와 자동 스위치와 [재고 가져오기]),
+// 본문 맨 아래 한 줄(판 번호, 끄기), 본문의 좌우 여백. 맨 위 줄은 없다. 연결 상태는 모두 이어져 있으면 하나로 줄고, 할 일이 있으면 줄지 않는다.
 // 미리 보기 서버(지어낸 자료, 가짜 카페24)로 본다. 대화 칸의 여닫기와 대화 목록은 chat-ui.test.mjs.
 // SHOPKIT_SHOTS에 폴더를 주면 화면을 찍어 둔다.
 import assert from 'node:assert/strict';
@@ -59,36 +59,41 @@ async function start(t) {
   };
 }
 
-/* 화면의 틀을 잰다: 조각이 어느 자리에 있는지와 맨 위 줄·본문의 자리 */
+/* 화면의 틀을 잰다: 조각이 어느 자리에 있는지와 본문의 자리 */
 const measure = (page) => page.evaluate(() => {
   const box = (q) => { const n = document.querySelector(q); if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
   const texts = (q) => [...document.querySelectorAll(q)].filter((n) => n.getClientRects().length).map((n) => n.textContent.trim());
   return {
-    top: box('.top'), main: box('main'), head: box('#page-head'), tabs: box('.tabs'), acts: box('#page-acts'), foot: box('#page-foot'), bar: box('#pv-bar'), title: box('#subtitle'),
-    inTop: texts('.top-row > * > *, .top-row > .status > *'), status: texts('#status > *'), when: texts('#page-when > *'), acts2: texts('#page-acts > *'), footActs: texts('#page-foot-acts > *'),
-    ver: document.querySelector('#page-ver').textContent, subtitle: document.querySelector('#subtitle').textContent,
-    icons: { name: document.querySelectorAll('.top-name > .ic').length, tabs: document.querySelectorAll('.tabs a > .ic').length, blocks: document.querySelectorAll('#view-overview .card-top h2 > .ic').length },
+    main: box('main'), head: box('#page-head'), tabs: box('.tabs'), acts: box('#page-acts'), side: box('.page-side'), stat: box('#status'), foot: box('#page-foot'), bar: box('#pv-bar'), title: box('#subtitle'), sub: box('.page-sub'),
+    status: texts('#status > *'), when: texts('#page-when > *'), count: document.querySelector('#page-count').textContent, acts2: texts('#page-acts > *'), footActs: texts('#page-foot-acts > *'),
+    ver: document.querySelector('#page-ver').textContent, subtitle: document.querySelector('#subtitle').textContent, docTitle: document.title, tops: document.querySelectorAll('.top, .top-name, #title').length, overflow: document.documentElement.scrollWidth - innerWidth,
+    icons: { tabs: document.querySelectorAll('.tabs a > .ic').length, blocks: document.querySelectorAll('#view-overview .card-top h2 > .ic').length },
     bg: getComputedStyle(document.body).backgroundColor,
   };
 });
 
-test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 누르는 것은 본문의 탭 줄에, 판 번호와 끄기는 맨 아래 한 줄에 있다', { skip, timeout: 180000 }, async (t) => {
+test('틀: 맨 위 줄은 없고 본문이 맨 위부터 시작한다. 큰 제목은 가게 이름, 연결 상태와 자주 누르는 것은 탭 줄 오른쪽에, 판 번호와 끄기는 맨 아래 한 줄에 있다', { skip, timeout: 180000 }, async (t) => {
   const open = await start(t);
   const { ctx, page, errors } = await open('now', WIDE);
   const m = await measure(page);
-  assert.ok(m.top.h === 44 && m.top.w > 600 && m.top.y === m.bar.y + m.bar.h, `맨 위 줄은 44px 한 줄 ${JSON.stringify(m.top)}`);
+  assert.equal(m.tops, 0, '맨 위 줄(이름 줄)은 없다');
+  assert.equal(m.main.y, m.bar.y + m.bar.h, `본문은 (미리 보기 줄 아래) 맨 위부터 ${JSON.stringify(m.main)}`);
   assert.deepEqual(m.status, ['연결됨'], '모두 이어져 있으면 하나로 줄인다');
   assert.equal(await page.locator('#status .st.all').getAttribute('title'), 'Claude 연결됨 · 카페24 연결됨 · 구글 연결됨', '올리면 하나씩 보인다');
-  assert.equal(await page.locator('.top .tabs, .top .btn.fetch, .top .auto-sw').count(), 0, '탭, [재고 가져오기], 자동 스위치는 맨 위 줄에 없다');
-  assert.match(m.subtitle, /재고 · 품목 \d+개/, '언제 재고인지');
+  assert.equal(await page.locator('#status').evaluate((n) => Boolean(n.closest('.page-tabs')) && !n.closest('#page-acts')), true, '연결 상태는 탭 줄에 있고 #page-acts 안은 아니다');
+  assert.equal(m.subtitle, m.docTitle, '큰 제목과 브라우저 탭 제목은 같은 가게 이름');
+  assert.doesNotMatch(m.subtitle, /매장 대시보드|재고 · 품목/);
   assert.match(m.when.join(' '), /확인$/, '마지막으로 확인한 때');
+  assert.match(m.count, /^ · 품목 \d+개$/, '그 뒤에 품목 수');
+  assert.ok(m.sub.y >= m.title.y + m.title.h - 1 && m.head.y + m.head.h >= m.sub.y + m.sub.h - 1, '확인한 때와 품목 수는 큰 제목 아래 한 줄');
   assert.ok(m.tabs.y >= m.head.y + m.head.h - 1 && Math.abs(m.acts.y + m.acts.h / 2 - (m.tabs.y + m.tabs.h / 2)) <= 2 && m.acts.x > m.tabs.x + m.tabs.w, `탭은 본문 머리 아래, 자주 누르는 것은 그 줄의 오른쪽: ${JSON.stringify([m.head, m.tabs, m.acts])}`);
   assert.deepEqual(m.acts2, ['자동', '재고 가져오기']);
+  assert.ok(Math.abs(m.stat.y + m.stat.h / 2 - (m.acts.y + m.acts.h / 2)) <= 2 && m.stat.x + m.stat.w <= m.acts.x, `연결 상태는 같은 줄, [자동] 앞 ${JSON.stringify([m.stat, m.acts])}`);
   assert.match(m.ver, /^매장 대시보드 \d+\.\d+\.\d+$/, '판 번호');
   assert.deepEqual(m.footActs, ['끄기']);
   // 본문의 좌우 여백: 넓은 창 96px. 본문이 880px보다 좁아지면 줄인다(이 창에서는 대화 칸 옆 본문 칸이 966px이라 43px)
   assert.equal(m.title.x - m.main.x, 43 + 2, `좌우 여백 ${m.title.x - m.main.x}px`);
-  assert.deepEqual(m.icons, { name: 1, tabs: 3, blocks: 4 }, '아이콘: 가게 이름, 탭 셋, 개요의 덩어리 제목 넷');
+  assert.deepEqual(m.icons, { tabs: 3, blocks: 4 }, '아이콘: 탭 셋, 개요의 덩어리 제목 넷');
   assert.equal(m.bg, 'rgb(255, 255, 255)');
   // 파랑으로 채운 단추는 개요의 본문에 하나다
   const blue = await page.evaluate(() => {
@@ -126,11 +131,11 @@ test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 �
   await page.locator('#page-acts .auto-sw').click();
   await page.locator('#page-acts .auto-sw[aria-checked="true"]').waitFor();
 
-  // [재고 가져오기]: 누르면 하는 일 안내가 맨 위 줄 아래에 뜨고, 끝나면 사라진다
+  // [재고 가져오기]: 누르면 하는 일 안내가 창 맨 위에 뜨고(본문은 그 아래로 밀린다), 끝나면 사라진다
   await page.locator('#page-acts .btn.fetch').click();
   await page.locator('#job:not([hidden])').waitFor();
-  const job = await page.evaluate(() => { const j = document.querySelector('#job'), r = j.getBoundingClientRect(); return { w: Math.round(r.width), inTop: Boolean(j.closest('.top')) }; });
-  assert.ok(job.inTop && job.w > 400, JSON.stringify(job));
+  const job = await page.evaluate(() => { const j = document.querySelector('#job'), r = j.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return { w: Math.round(r.width), above: r.bottom <= m.top }; });
+  assert.ok(job.above && job.w > 400, JSON.stringify(job));
   await page.locator('#job').waitFor({ state: 'hidden', timeout: 20000 });
   assert.equal(await page.locator('#page-acts .btn.fetch').isEnabled(), true);
   assert.deepEqual(errors, []);
@@ -158,16 +163,23 @@ test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 �
     await lost.ctx.close();
   }
 
-  // 좁은 창: 맨 위 줄은 그대로 한 줄, 본문 머리와 탭 줄은 그 아래, 아래 한 줄은 본문 끝에 있다
+  // 좁은 창: 본문 머리와 탭 줄이 맨 위부터, 연결 상태와 자동 스위치는 줄이 바뀌어도 본문 칸 안에 있고, 아래 한 줄은 본문 끝에 있다
   {
     const narrow = await open('now', NARROW);
     const n = await measure(narrow.page);
-    assert.ok(n.top.w > 300 && n.top.h === 44, `좁은 창의 맨 위 줄: ${JSON.stringify(n.top)}`);
-    assert.ok(n.head.y >= n.top.y + n.top.h && n.tabs.y >= n.head.y + n.head.h - 1, '본문 머리는 맨 위 줄 아래, 탭은 그 아래');
+    assert.ok(n.tabs.y >= n.head.y + n.head.h - 1 && n.side.x >= n.main.x && n.side.x + n.side.w <= n.main.x + n.main.w && n.overflow <= 0, `좁은 창: ${JSON.stringify([n.head, n.tabs, n.side, n.main, n.overflow])}`);
     assert.equal(n.title.x - n.main.x, 20 + 2, '좁은 창의 좌우 여백 20px');
     assert.equal(await narrow.page.evaluate(() => document.querySelector('#page-foot').parentElement.tagName), 'MAIN');
     if (SHOTS) await narrow.page.screenshot({ path: path.join(SHOTS, 'frame-narrow.png') });
     assert.deepEqual(narrow.errors, [], 'narrow');
+    await narrow.ctx.close();
+  }
+  {
+    const narrow = await open('lostQuiet', NARROW);
+    const n = await measure(narrow.page);
+    assert.ok(n.side.x >= n.main.x && n.side.x + n.side.w <= n.main.x + n.main.w && n.overflow <= 0, `좁은 창에서 할 일이 있는 연결 상태: ${JSON.stringify([n.side, n.main, n.overflow])}`);
+    assert.deepEqual(n.status, ['Claude 연결됨', '카페24 다시 연결', '구글 연결됨']);
+    assert.deepEqual(narrow.errors, [], 'narrow lost');
     await narrow.ctx.close();
   }
 });

@@ -139,7 +139,7 @@ export function openDefault(url) {
 const isGoogle = (s, what) => typeof s?.name === 'string' && s.name.endsWith(` Google ${what}`) && ['claudeai', 'dynamic'].includes(s.source ?? s.scope);
 const toolName = (server, tool) => `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__${tool}`;
 /* 채팅이 주인에게 전할 말(구글이 안 이어졌을 때) */
-export const HOW_TO_LINK = '대시보드 위쪽의 [Claude에서 구글 시트 켜기]를 누르면 켜는 법이 나온다. Google Sheets를 켜야 시트를 읽고 고칠 수 있고, Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 켜고 나서 다시 부탁하면 된다';
+export const HOW_TO_LINK = '대시보드 탭 줄 오른쪽의 [Claude에서 구글 시트 켜기]를 누르면 켜는 법이 나온다. Google Sheets를 켜야 시트를 읽고 고칠 수 있고, Google Drive도 켜면 이름으로 찾기와 새 시트 만들기가 된다. 켜고 나서 다시 부탁하면 된다';
 
 export class Sheets {
   #spawn;

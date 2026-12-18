@@ -19,7 +19,6 @@
 .pill.unknown::before { display: none; }
 /* 카드로 볼 때와 색상·사이즈로 볼 때의 상자는 옅은 선 하나 */
 .ocard, .mcard { border-color: var(--line); }
-#view-stock details.hint { margin-top: 18px; }
 
 /* 기록: 첫 덩어리 위에는 선을 긋지 않는다(개요의 알림과 같게). 입력 칸과 [적기]는 같은 높이 */
 #add-card { border-top: 0; padding-top: 6px; }

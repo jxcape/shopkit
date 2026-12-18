@@ -63,7 +63,7 @@ async function open(t, files = {}) {
     const tab = document.querySelector('.tabs a'), r = tab.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     const bg = getComputedStyle(document.querySelector('#first-use')).backgroundColor;
-    return { inert: ['main', 'header', '#chat', '#chat-open'].every((q) => document.querySelector(q).inert), hit: Boolean(hit?.closest('#first-use')), opaque: !/rgba\(.*,\s*0?\.\d+\)$/.test(bg) && bg !== 'transparent' };
+    return { inert: ['main', '#job', '#chat', '#chat-open'].every((q) => document.querySelector(q).inert), hit: Boolean(hit?.closest('#first-use')), opaque: !/rgba\(.*,\s*0?\.\d+\)$/.test(bg) && bg !== 'transparent' };
   });
   return { page, set, press, toastIs, text, shown, errors, blocked, dir };
 }

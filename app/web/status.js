@@ -1,4 +1,4 @@
-/* 서버가 알려 주는 상태를 화면의 자리마다 그린다: 맨 위 줄의 연결 상태, 본문 머리의 확인한 때, 탭 줄 오른쪽의 자동 스위치와 [재고 가져오기],
+/* 서버가 알려 주는 상태를 화면의 자리마다 그린다: 탭 줄 오른쪽의 연결 상태와 자동 스위치와 [재고 가져오기], 본문 머리의 확인한 때,
    맨 아래 한 줄의 판 번호·읽는 길·끄기, 하는 일 안내. 서버가 알려 주는 것(바뀐 자료, 끝난 일, 꺼짐)도 여기서 받는다 */
 'use strict';
 let STATUS_NOW = null;
@@ -56,7 +56,7 @@ function setStatus(st) {
         : c === 'missing' ? el('span', { class: 'st' }, 'Claude 없음 ', stBtn('다시 찾기', () => act('/api/claude/check')))
           : c === 'unknown' ? el('span', { class: 'st' }, 'Claude 확인 못 함 ', stBtn('다시 확인', () => act('/api/claude/check')))
             : stBtn('Claude 연결', () => act('/api/claude/login'), 'on');
-  // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 맨 위 줄의 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
+  // 처음 쓰는 동안에는 단계(팝업이나 띠)가 이끈다. 탭 줄의 단추는 그대로 두되 단계의 단추만 눈에 띄게 한다
   const guided = Steps.stepOf(st) !== 0;
   const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = busy;
@@ -64,7 +64,7 @@ function setStatus(st) {
   const how = f === 'in' && !guided && st.chrome?.use ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: '따로 창을 띄우지 않고 안 보이게 읽어요', onclick: () => Steps.choose(false) }, '기본 창으로 읽기') : null;
   const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
   // 아래 자리들은 그릴 것이 지금 것과 같으면 그대로 둔다(putSame). 단추의 할 일은 보이는 글과 속성이 같으면 같다
-  // 맨 위 줄: 연결 상태만. 모두 이어져 있으면 '연결됨' 하나로 줄이고(올리면 하나씩 보인다), 하나라도 할 일이 있으면 줄이지 않는다
+  // 탭 줄 오른쪽(#page-acts 옆): 연결 상태. 모두 이어져 있으면 '연결됨' 하나로 줄이고(올리면 하나씩 보인다), 하나라도 할 일이 있으면 줄이지 않는다
   const links = [claude, cafe, google].filter(Boolean);
   const allOk = links.every((n) => n.matches('.st.ok'));
   putSame($('#status'), allOk ? [el('span', { class: 'st ok all', title: links.map((n) => n.textContent).join(' · ') }, el('i'), '연결됨')] : links);

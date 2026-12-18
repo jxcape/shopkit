@@ -13,16 +13,10 @@
 <body class="parts">
 <!-- 부품 모음(미리 보기에서만). 화면의 부품을 진짜 스타일(style.css, shell.css)로 하나씩 놓는다. 새 조각을 짓기 전에 여기서 고른다.
      눌러도 아무 일도 하지 않는다. 규칙은 docs/ui/README.md -->
-<header class="top">
-  <div class="top-row">
-    <div class="top-name"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/></svg><h1>부품 모음</h1></div>
-    <div class="status"><span class="st ok all"><i></i>연결됨</span></div>
-  </div>
-</header>
 <main>
   <div class="page-head">
     <p class="page-title">부품 모음</p>
-    <p class="page-when"><span class="st last">화면의 부품을 진짜 스타일로 하나씩 놓았다. 이름은 클래스다</span></p>
+    <div class="page-sub"><p class="page-when"><span class="st last">화면의 부품을 진짜 스타일로 하나씩 놓았다. 이름은 클래스다</span></p></div>
   </div>
 
   <section class="card part"><div class="card-top"><div><h2>단추</h2></div></div>
@@ -56,6 +50,14 @@
       <figure><div class="vtabs" role="group" aria-label="보기"><button type="button" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></svg>그래프</button><button type="button" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>표</button></div><figcaption>.vtabs · 보기 고르기</figcaption></figure>
       <figure><select class="sel" aria-label="나누기"><option>분류별</option><option>상품별</option></select><figcaption>select.sel</figcaption></figure>
     </div>
+  </section>
+
+  <section class="card part"><div class="card-top"><div><h2>설명</h2></div></div>
+    <div class="part-row">
+      <figure><span>소진율<button type="button" class="help" aria-label="설명" aria-describedby="help-tip" data-help="입고 수량 가운데 판매된 비율"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></span><figcaption>.help · 칸 이름과 제목 옆</figcaption></figure>
+      <figure><span>상태<button type="button" class="help" aria-label="설명" aria-describedby="help-tip" data-help="**판단 보류** 판매 자료가 1주 미만이거나 리오더 기간이 없는 품목"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></span><figcaption>**굵게**는 말풍선에서 굵게</figcaption></figure>
+    </div>
+    <p class="part-note">.help · 올리거나 키보드로 가면 아래에 #help-tip(.help-tip)이 뜬다. 만들 때는 helpIcon(글)</p>
   </section>
 
   <section class="card part"><div class="card-top"><div><h2>딱지</h2></div></div>
@@ -109,7 +111,7 @@
     <div class="notice">지금 보이는 상품과 숫자는 모두 예시예요.</div>
     <p class="part-note">.notice · 꼭 읽어야 하는 것 하나</p>
     <div class="job"><span>카페24 재고를 읽는 중이에요 (2쪽).</span><span class="btns"><button type="button" class="btn">그만두기</button></span></div>
-    <p class="part-note">.job · 지금 하는 일과 그만두기. 맨 위 줄 아래에 뜬다</p>
+    <p class="part-note">.job · 지금 하는 일과 그만두기. 창 맨 위에 뜬다</p>
     <div class="ask"><p class="ask-q">울 코트 검정 M 원가를 74,000원으로 적을까요?</p><div class="ask-btns"><button type="button" class="btn primary">네</button><button type="button" class="btn">아니요</button></div></div>
     <p class="part-note">.ask · 바꾸기 전에 받는 확인</p>
   </section>
@@ -149,5 +151,6 @@
 
   <footer class="page-foot"><span>부품 모음 · 미리 보기에서만</span><span class="page-foot-acts"><a href="./">대시보드로</a></span></footer>
 </main>
+<script src="help.js"></script>
 </body>
 </html>
