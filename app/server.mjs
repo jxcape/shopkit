@@ -334,7 +334,7 @@ async function main() {
   if (daily) { console.log(`예약 작업: ${auto.daily()}`); dailyOnly = true; }
   // 설치가 켜지는지만 볼 때(--open 없음)는 Claude 앱 안이라 만들지 않는다. 새 판으로 바뀌어 켜졌으면 열려 있던 화면이 스스로 다시 이어진다
   if (wantOpen) { if (!resumed) openPage(me); icon.start(); }
-  setInterval(() => { if (live.size) updater.tick(); }, 10 * 60 * 1000).unref();
+  setInterval(() => { if (live.size) updater.tick(); }, 60 * 1000).unref(); // 볼 때인지만 본다(묻는 것은 EVERY마다)
 }
 
 main().catch((e) => { console.error('켜지 못했습니다:', e?.stack || e); process.exit(1); });

@@ -22,8 +22,10 @@ export const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 export const ASSET = 'shopkit-win-x64.zip';
 export const INSTALL_PAGE = 'https://jxcape.github.io/shopkit/';
 const MIN = 60 * 1000, HOUR = 60 * MIN;
-export const EVERY = 6 * HOUR;        // 새 판을 이만큼마다 본다. 새 판이 올라온 그날 안에 알고, 요청은 하루 네 번까지
-export const RETRY = HOUR;            // 보지 못했으면(인터넷 등) 이만큼 뒤에
+// 새 판을 이만큼마다 본다. 못 봤을 때(인터넷 등)도 이만큼 뒤에 다시 본다. PC 한 대가 한 시간에 12번 묻는 셈이고,
+// GitHub는 로그인 없는 요청을 같은 인터넷 주소에서 한 시간에 60번까지 받는다(같은 사무실 PC 다섯 대까지)
+export const EVERY = 5 * MIN;
+export const RETRY = EVERY;
 export const LATER = 3 * 24 * HOUR;   // [나중에]를 누른 판은 이만큼 다시 알리지 않는다. 더 새 판은 바로 알린다
 export const WAIT_IDLE = 30 * MIN;    // 다 받은 뒤 하던 일이 끝나기를 이만큼까지 기다린다
 export const START_LIMIT = MIN;       // 설치가 첫 낱말을 이만큼 안에 남기지 않으면 켜지지 못한 것이다

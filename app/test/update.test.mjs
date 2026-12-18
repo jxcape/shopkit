@@ -116,7 +116,7 @@ test('새 판이 있으면 알린다. 같은 판이나 옛 판이면 알리지 �
   }
 });
 
-test('대답이 없거나 실패하면 조용히 넘어가고 1시간 뒤에 다시 본다. 본 뒤에는 6시간 뒤에', async (t) => {
+test('대답이 없거나 실패하면 조용히 넘어가고 RETRY 뒤에 다시 본다. 본 뒤에는 EVERY 뒤에', async (t) => {
   const r = await releases(t);
   const clock = { t: Date.now() };
   const { u } = updater(t, { url: r.url, clock });
