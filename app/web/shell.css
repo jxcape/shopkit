@@ -101,12 +101,9 @@ textarea { font: inherit; }
 /* 처음 준비를 끝내기 전에는 뒤의 대시보드가 비치지 않는다 */
 .first-use-block .first-use { background: var(--bg); }
 .first-use-block .first-use-box { box-shadow: 0 2px 16px rgba(20, 20, 19, .08); border: 1px solid var(--line); }
-/* 대화의 첫 말과 설치할 때 나눈 말 */
+/* 대화의 첫 말과 설치할 때 나눈 대화로 가는 줄 */
 .welcome { display: flex; flex-direction: column; gap: 8px; }
-.install-said { font-size: 13px; color: var(--ink-2); }
 .install-see { align-self: flex-start; font-size: 13px; }
-.install-said summary { cursor: pointer; color: var(--muted); }
-.install-said p { margin-top: 6px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; }
 .first-use-btns .btn { width: 100%; justify-content: center; min-height: 52px; font-size: 18px; font-weight: 700; background: var(--accent); border-color: var(--accent); color: #fff; }
 .first-use-more { margin-top: 10px; text-align: center; }
 .first-use-job { margin: 22px 0 6px; display: flex; flex-direction: column; gap: 14px; font-size: 17px; font-weight: 700; line-height: 1.55; }

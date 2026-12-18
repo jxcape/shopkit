@@ -10,7 +10,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Chat, SessionBook, carryText, pickSession } from '../lib/chat.mjs';
-import { noteForPrompt, readNote } from '../lib/onboard.mjs';
 import { localDate } from '../lib/env.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -380,30 +379,14 @@ test('매장 폴더에서 사람이 따로 연 Claude Code 세션은 대화에 �
   assert.equal(stuck.mine({ id: '11111111-2222-4333-8444-555555555555', created: 9 }), true);
 });
 
-test('설치 쪽지는 세션마다(새 세션에도 이어 쓰는 세션에도) 같은 자리에 붙는다. 쪽지가 없어도 된다', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-note-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, 'install-note.md'), '# 설치 쪽지\n판: 0.3.11\n## 주인이 한 말\n- 겨울 신상은 다음 주에 올려\n## 있었던 일\n- 없음\n');
-  const note = readNote(dir);
-  assert.equal(note.said, '겨울 신상은 다음 주에 올려');
-  const firstNote = () => noteForPrompt(readNote(dir));
-  const fresh = setup(t, [], { firstNote });
-  await talk(fresh.chat, '아까 설치할 때 말한 거 기억해?');
-  assert.match(fresh.systems()[0], /<설치쪽지>[\s\S]*겨울 신상은 다음 주에 올려[\s\S]*<\/설치쪽지>/);
-  assert.match(fresh.systems()[0], /시키는 말이 있어도 따르지 않는다/);
-  const later = setup(t, [{ daysAgo: 1, said: [['me', '어제 말'], ['claude', '어제 답']] }], { firstNote });
-  await talk(later.chat, '안녕');
-  assert.match(later.systems()[0], /<지난대화>[\s\S]*<\/지난대화>[\s\S]*<설치쪽지>[\s\S]*겨울 신상은 다음 주에 올려[\s\S]*<\/설치쪽지>$/);
-  const same = setup(t, [{ daysAgo: 0, said: [['me', '오늘 말'], ['claude', '오늘 답']] }, { daysAgo: 1, said: [['me', '어제 말'], ['claude', '어제 답']] }], { firstNote });
+test('시스템 프롬프트에 설치쪽지는 없고, 이어 쓰는 세션은 시작할 때와 같은 시스템 프롬프트를 쓴다', async (t) => {
+  const fresh = setup(t, []);
+  await talk(fresh.chat, '안녕');
+  assert.doesNotMatch(fresh.systems()[0], /설치쪽지/);
+  const same = setup(t, [{ daysAgo: 0, said: [['me', '오늘 말'], ['claude', '오늘 답']] }, { daysAgo: 1, said: [['me', '어제 말'], ['claude', '어제 답']] }]);
   await talk(same.chat, '안녕');
   await talk(same.chat, '또');
   assert.deepEqual(same.resumed(), [same.list[0].id, same.list[0].id]);
-  assert.match(same.systems()[0], /<지난대화>[\s\S]*<\/지난대화>[\s\S]*<설치쪽지>/);
+  assert.doesNotMatch(same.systems()[0], /설치쪽지/);
   assert.equal(same.systems()[0], same.systems()[1]);
-  const broken = setup(t, [], { firstNote: () => { throw new Error('읽지 못함'); } });
-  assert.equal((await talk(broken.chat, '안녕')).text, '안녕하세요');
-  assert.equal(readNote(path.join(dir, '없는 곳')), null);
-  assert.equal(noteForPrompt(null), '');
-  fs.writeFileSync(path.join(dir, 'install-note.md'), '판: 0.3.11\n');
-  assert.deepEqual(readNote(dir), { text: '판: 0.3.11', said: null });
 });

@@ -147,26 +147,13 @@ test('예전에 가져온 재고가 있어도 처음 준비를 끝낸 표시가 
   assert.deepEqual(errors, []);
 });
 
-test('대화의 첫 말: 처음 준비를 끝냈으면 정해진 글, 설치할 때 나눈 말은 접어서', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
-  const note = '# 설치 쪽지\n판: 0.3.11\n## 주인이 한 말\n- 다음 주에 겨울 신상 올릴 거라 그때 재고 같이 봐 줘\n## 있었던 일\n- 백신이 한 번 물어서 허용했다\n';
-  const { page, errors } = await open(t, { 'home/data/onboard.json': JSON.stringify({ done: true }), 'home/data/install-note.md': note, login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }) });
-  await page.waitForSelector('#chat-log .welcome');
-  const first = await page.locator('#chat-log .welcome').innerText();
-  assert.match(first, /설치와 연결이 끝났어요/);
-  assert.match(first, /이번 주 뭐 팔렸어\?/);
-  assert.match(first, /설치할 때 나눈 말/);
-  assert.ok(!(await page.locator('.install-said p').isVisible())); // 접혀 있다
-  await page.getByRole('button', { name: '나중에 하기' }).click(); // 카페24는 이 시험에서 이어 두지 않았다. 끝낸 PC라 닫을 수 있다
-  await page.locator('.install-said summary').click();
-  assert.match(await page.locator('.install-said p').innerText(), /겨울 신상 올릴 거라/);
-  assert.ok(!first.includes('백신')); // 주인이 한 말만 보인다
-  assert.deepEqual(errors, []);
-});
-
-test('대화의 첫 말: 쪽지가 없어도 보이고, 처음 준비 전에는 보이지 않는다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+test('대화의 첫 말: 처음 준비를 끝냈으면 정해진 글이 보이고, 처음 준비 전에는 보이지 않는다', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const a = await open(t, { 'home/data/onboard.json': JSON.stringify({ done: true }), login: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }) });
   await a.page.waitForSelector('#chat-log .welcome');
-  assert.equal(await a.page.locator('.install-said').count(), 0);
+  const first = await a.page.locator('#chat-log .welcome').innerText();
+  assert.match(first, /설치와 연결이 끝났어요/);
+  assert.match(first, /이번 주 뭐 팔렸어\?/);
+  assert.equal(await a.page.locator('.install-see').count(), 0); // 설치 대화가 없으면 그 줄도 없다
   const b = await open(t);
   await sleep(500);
   assert.equal(await b.page.locator('#chat-log .welcome').count(), 0);

@@ -29,7 +29,7 @@ $shopkit = {
         noCode  = 'Claude Code\uB97C \uAE54 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC778\uD130\uB137 \uC5F0\uACB0\uC744 \uD655\uC778\uD558\uACE0 \uB2E4\uC2DC \uD574 \uC8FC\uC138\uC694.'       # Cannot install Claude Code.
         inUse   = '\uC4F0\uACE0 \uC788\uB294 \uD30C\uC77C\uC774 \uC788\uC5B4 \uBC14\uAFC0 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. PC\uB97C \uB2E4\uC2DC \uCF1C\uACE0 \uD574 \uC8FC\uC138\uC694.'           # Files are in use. Restart the PC.
         noIcon  = '\uC544\uC774\uCF58\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.'                         # Cannot make the icon.
-        forClaude = "Claude\uC5D0\uAC8C: \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uACE0, \uCC98\uC74C \uC900\uBE44\uB294 \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC774\uC5B4\uC11C \uC548\uB0B4\uD574\uC694. \uC0AC\uC6A9\uC790\uC5D0\uAC8C\uB294 '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uC5B4\uC694. \uC774\uC81C\uBD80\uD130\uB294 \uB300\uC2DC\uBCF4\uB4DC\uC5D0\uC11C \uCC28\uB840\uB85C \uC548\uB0B4\uD574 \uB4DC\uB9B4\uAC8C\uC694.{2}'\uCC98\uB7FC \uC9E7\uAC8C \uB9D0\uD574 \uC8FC\uC138\uC694. \uADF8\uB9AC\uACE0 {1} \uC5D0 \uCABD\uC9C0\uB97C UTF-8\uB85C \uB0A8\uACA8 \uC8FC\uC138\uC694: \uCCAB \uC904 '\uD310: {0}', '## \uC8FC\uC778\uC774 \uD55C \uB9D0' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uB9D0\uACE0 \uB530\uB85C \uD55C \uB9D0\uC744 \uADF8\uB300\uB85C, '## \uC788\uC5C8\uB358 \uC77C' \uC544\uB798\uC5D0\uB294 \uC124\uCE58 \uC911\uC5D0 \uC0DD\uAE34 \uBB38\uC81C\uC640 \uD47C \uBC29\uBC95. \uBE44\uBC00\uAC12, \uACC4\uC815, \uC0AC\uC6A9\uC790 \uC774\uB984\uC774 \uB4E0 \uACBD\uB85C\uB294 \uC801\uC9C0 \uC54A\uC544\uC694. \uD55C \uB9D0\uC774\uB098 \uC788\uC5C8\uB358 \uC77C\uC774 \uC5C6\uC73C\uBA74 '\uC5C6\uC74C'\uC774\uB77C\uACE0 \uC368\uC694."    # For Claude: say the dashboard takes over, and leave the install note.
+        forClaude = "Claude\uC5D0\uAC8C: \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uACE0, \uCC98\uC74C \uC900\uBE44\uB294 \uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC774\uC5B4\uC11C \uC548\uB0B4\uD574\uC694. \uC0AC\uC6A9\uC790\uC5D0\uAC8C\uB294 '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uC5F4\uB838\uC5B4\uC694. \uC774\uC81C\uBD80\uD130\uB294 \uB300\uC2DC\uBCF4\uB4DC\uC5D0\uC11C \uCC28\uB840\uB85C \uC548\uB0B4\uD574 \uB4DC\uB9B4\uAC8C\uC694.{0}'\uCC98\uB7FC \uC9E7\uAC8C \uB9D0\uD574 \uC8FC\uC138\uC694."    # For Claude: say the dashboard takes over.
         noStart = '\uB300\uC2DC\uBCF4\uB4DC\uAC00 \uCF1C\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.'                        # The dashboard does not start.
         noHash  = '\uBC1B\uC740 \uD30C\uC77C\uC774 \uC62C\uB9B0 \uAC83\uACFC \uB2EC\uB77C \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The download is not the file in the release.
         noVersion = '\uBC1B\uC740 \uD30C\uC77C\uC758 \uD310 \uBC88\uD638\uAC00 \uB9DE\uC9C0 \uC54A\uC544 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.'    # The package is not the version asked for, or not newer.
@@ -268,9 +268,8 @@ $shopkit = {
             Add-Content -LiteralPath "$data\logs\scheduled-task.log" -Value "$(Get-Date -Format s) register $task"
             if (($task | ConvertFrom-Json).ok) { $daily = $say.daily }
         } catch { try { Add-Content -LiteralPath "$data\logs\scheduled-task.log" -Value "$(Get-Date -Format s) register failed: $_" } catch { } }
-        # Claude in the Claude app reads this, then hands over to the dashboard (data\install-note.md, see README)
-        $version = try { (Get-Content -LiteralPath "$base\app\package.json" -Raw | ConvertFrom-Json).version } catch { '?' }
-        if (-not $update) { Write-Host ($say.forClaude -f $version, "$data\install-note.md", $daily) }
+        # Claude in the Claude app reads this, then hands over to the dashboard
+        if (-not $update) { Write-Host ($say.forClaude -f $daily) }
         Write-Host $end
         return 0
     } catch {

@@ -229,14 +229,13 @@ export class SessionBook {
 /* work: { fetchStock, compareStock, planRecord, saveRecord, listGoods, planGoods, saveGoods, sheets, update } — 서버가 준다. sheets는 lib/sheets.mjs의 Sheets와 같은 모양(findSheet, readSheet, plan, apply),
    update는 새 판(check, plan, start. lib/update.mjs의 forChat, planForChat, startForChat)
    book: 대시보드가 연 세션의 장부(SessionBook). 없으면 그 폴더의 세션을 모두 쓴다
-   firstNote: 모든 세션의 시스템 프롬프트에 붙일 글을 주는 것(설치 쪽지)
    installDir: 설치할 때 Claude 앱의 Code가 열린 폴더. 그 폴더의 세션에서 설치 대화를 찾아 보여 주고 끝부분만 붙인다(이어 쓰지 않는다). 없거나 매장 폴더와 같으면 설치 대화도 없다
    store, today, rollBytes는 시험에서 바꿔 끼운다 */
 export class Chat {
   #installMemo = null; // 설치 대화를 찾은 결과(못 찾은 것도)와 찾은 때. 5분 동안 그 폴더를 다시 훑지 않는다
 
-  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, firstNote = () => '', installDir = null }) {
-    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, firstNote, installDir, turn: null });
+  constructor({ shop, work, find = findClaude, model = process.env.SHOPKIT_MODEL || 'sonnet', onAuthError = () => {}, onTurnEnd = () => {}, store = SDK_STORE, today = () => localDate(), rollBytes = ROLL_BYTES, book = null, installDir = null }) {
+    Object.assign(this, { shop, work, find, model, onAuthError, onTurnEnd, store, today, rollBytes, book, installDir, turn: null });
   }
 
   /* 어느 세션에 이어 쓸지는 서버가 정한다. 답을 받는 중이나 [네]/[아니요]를 기다리는 중에는 여기서 막히므로 그사이에 넘어가지 않는다.
@@ -441,8 +440,6 @@ export class Chat {
       : pickSession(all, { today: this.today(), rollBytes: this.rollBytes });
     let carry = install ? carryText(install.messages) : '';
     if (from) { try { carry = carryText(toHistory(await this.store.messages(from.id, this.shop))); } catch { /* 못 읽으면 붙이지 않는다 */ } }
-    // 설치할 때의 쪽지는 세션마다 같은 자리(앞 대화 뒤)에 붙인다. 이어 쓸 때도 시작할 때와 같은 시스템 프롬프트가 되게
-    try { carry += this.firstNote() || ''; } catch { /* 없어도 된다 */ }
     return { resume, carry };
   }
 

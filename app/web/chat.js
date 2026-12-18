@@ -193,7 +193,7 @@ const Chat = (() => {
   function putPin() { if (pinned && !log.contains(pinned)) log.append(pinned); }
   function pin(node) { pinned?.remove(); pinned = node; if (node && log.children.length) { log.append(node); toBottom(); } }
   /* 대시보드에서 나눈 대화가 하나도 없는 빈 화면: 처음 준비를 끝냈으면 Claude의 첫 말(정해진 글, 모델을 부르지 않는다).
-     그 위에 설치할 때 나눈 대화로 가는 줄을 둔다. 그 대화를 못 찾았고 쪽지에 주인이 따로 한 말이 있으면 그 말을 접어서 */
+     그 위에 설치할 때 나눈 대화로 가는 줄을 둔다 */
   async function top() {
     let w = null;
     try { w = await api('GET', '/api/chats/welcome'); } catch (e) { return; }
@@ -202,8 +202,7 @@ const Chat = (() => {
     const hello = log.querySelector('.chat-hello');
     if (hello) hello.remove();
     const talk = items.find((x) => x.install);
-    const said = talk ? el('button', { type: 'button', class: 'linkish install-see', onclick: () => open(talk.id) }, '설치할 때 나눈 대화 보기')
-      : w.said ? el('details', { class: 'install-said' }, el('summary', null, '설치할 때 나눈 말'), el('p', null, w.said)) : null;
+    const said = talk ? el('button', { type: 'button', class: 'linkish install-see', onclick: () => open(talk.id) }, '설치할 때 나눈 대화 보기') : null;
     const first = bubbleClaude(`설치와 연결이 끝났어요.${w.items ? ` 카페24에서 재고 품목 ${w.items}개를 가져왔어요.` : ''} 이렇게 말해 보세요.\n- 이번 주 뭐 팔렸어?\n- 숫자 안 맞는 거 있어?\n- 비니 검정 한 장 지인한테 팔았어`);
     log.prepend(el('div', { class: 'welcome' }, said, first));
   }

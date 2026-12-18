@@ -215,10 +215,8 @@ test('크롬과 이어져 있어도 기본은 보통 창의 길이다. 크롬 �
   // Claude 연결, 카페24 로그인, 재고 한 번 가져오기가 모두 됐으니 처음 준비를 끝낸 것으로 적는다
   assert.equal((await s.status()).onboarded, true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'home/data/onboard.json'), 'utf8')).done, true);
-  // 대화 칸 맨 위의 첫 말에 쓸 것. 쪽지가 생기면 주인이 따로 한 말도
-  assert.deepEqual((await s.get('/api/chats/welcome')).json(), { onboarded: true, items: 2, said: null });
-  fs.writeFileSync(path.join(s.dir, 'home/data/install-note.md'), '## 주인이 한 말\n- 리오더는 3주 걸려\n');
-  assert.equal((await s.get('/api/chats/welcome')).json().said, '리오더는 3주 걸려');
+  // 대화 칸 맨 위의 첫 말에 쓸 것
+  assert.deepEqual((await s.get('/api/chats/welcome')).json(), { onboarded: true, items: 2 });
 
   // 되돌리면 위쪽은 보통 창의 길 기준으로 돌아오고, 가져오기도 크롬 탭을 열지 않는다
   const back = (await s.post('/api/chrome/use', { on: false })).json();
