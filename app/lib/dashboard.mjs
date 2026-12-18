@@ -1,5 +1,5 @@
 // 받은 재고 파일들과 장부를 화면이 쓰는 모양(상품·품목·기록·물어볼 것)으로 바꾼다. 계산은 web/ledger.js가 한다.
-import { KINDS } from './book.mjs';
+import { KINDS, kindOf } from './book.mjs';
 import { isOrderBased, isUnused, readNumbers, toInt } from './stockfile.mjs';
 
 const DAY = 86400000;
@@ -12,7 +12,7 @@ const MIN_DAYS = 5;        // 이만큼 지나야 주평균 판매를 셈한다
 export const TYPES = [
   { name: '초도', sign: 1, source: 'cafe24', desc: '처음 만들어 들어온 수량' },
   { name: '리오더', sign: 1, desc: '추가로 만들어 들어온 수량' },
-  { name: '판매', sign: -1, source: 'cafe24', desc: '쇼핑몰에서 팔린 수량(환불은 뺐어요)' },
+  { name: '판매', sign: -1, source: 'cafe24', desc: '쇼핑몰에서 판매된 수량(환불은 뺐어요)' },
   { name: '환불', sign: 1, source: 'cafe24', desc: '팔린 것보다 돌아온 것이 더 많았던 수량' },
   { name: '지인 판매', sign: -1, desc: '쇼핑몰 밖에서 직접 판 수량' },
   { name: '씨딩', sign: -1, desc: '인플루언서 등에게 보낸 수량' },
@@ -20,7 +20,7 @@ export const TYPES = [
   { name: '반품(판매 불가)', sign: -1, desc: '돌아왔지만 다시 팔 수 없어 재고에서 뺀 수량' },
   { name: '불량', sign: -1, desc: '보관하다 오염되거나 망가진 수량' },
   { name: '기타', sign: 0, source: 'other', desc: '' },
-  { name: '모름', sign: 0, source: 'other', desc: '' },
+  { name: '미확인', sign: 0, source: 'other', desc: '' },
   { name: '빠짐', sign: 0, source: 'other', desc: '카페24 목록에서 없어진 품목의 남은 재고' },
 ];
 const SIGN = Object.fromEntries(TYPES.map((t) => [t.name, t.sign]));
@@ -148,7 +148,7 @@ export function build({ snapshots, book = [], counts = [], info = {}, goods = ne
   for (const code of [...here, ...gone]) {
     const c = chains.get(code), { row } = c, isGone = gone.has(code);
     const name = row.상품명 || row.상품코드;
-    const item = name + (!isGone && products.get(row.상품명).size > 1 ? ` (${row.상품코드})` : '') + (alive.has(row.상품코드) ? '' : ' (지금은 없음)');
+    const item = name + (!isGone && products.get(row.상품명).size > 1 ? ` (${row.상품코드})` : '') + (alive.has(row.상품코드) ? '' : ' (삭제된 품목)');
     let [color, size] = splitOption(row.품목명);
     const taken = () => used.has([item, color, size].join('\u0001'));
     if (taken()) [color, size] = [row.품목명, 'FREE'];
@@ -170,11 +170,11 @@ export function build({ snapshots, book = [], counts = [], info = {}, goods = ne
 
     for (const r of settle(c.periods, bookBy.get(code) ?? [], c.start)) {
       const { cells, ...row } = r;
-      push(code, r.날짜, r.종류 in KINDS ? r.종류 : '기타', Math.abs(r.수량), 'book', { sign: Math.sign(r.수량), memo: r.메모, row });
+      push(code, r.날짜, kindOf(r.종류) in KINDS ? kindOf(r.종류) : '기타', Math.abs(r.수량), 'book', { sign: Math.sign(r.수량), memo: r.메모, row });
     }
     for (const p of c.periods) {
       if (!p.left) continue;
-      push(code, p.toDate, '모름', Math.abs(p.left), 'open', { sign: Math.sign(p.left) });
+      push(code, p.toDate, '미확인', Math.abs(p.left), 'open', { sign: Math.sign(p.left) });
       if (!isGone) cards.push({ code, label: labelOf(o), qty: p.left, from: p.from, to: p.to, orderBased: p.orderBased, justRead: p.to === last.id && p.left < 0 && p.left >= -2 });
     }
     // 없어진 품목의 재고는 없어진 날 0으로 만든다

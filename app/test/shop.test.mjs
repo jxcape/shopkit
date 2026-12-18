@@ -60,9 +60,12 @@ test('장부에 적기: 적기 전 판이 지난판에 남는다', (t) => {
   addRecord(shop, { ...record, kind: '지인 판매', qty: -1, memo: '=1+1' });
   assert.equal(old(shop).length, 1);
   assert.deepEqual(fs.readFileSync(path.join(shop, '장부/지난판', old(shop)[0])), before);
-  addRecord(shop, { ...record, kind: '모름', qty: -2 });
+  addRecord(shop, { ...record, kind: '미확인', qty: -2 });
   assert.equal(old(shop).length, 2);
-  assert.deepEqual(readBook(shop).map((r) => [r.종류, r.수량, r.메모]), [['리오더', 30, '2026-03-02~2026-03-09'], ['지인 판매', -1, "'=1+1"], ['모름', -2, '2026-03-02~2026-03-09']]);
+  assert.deepEqual(readBook(shop).map((r) => [r.종류, r.수량, r.메모]), [['리오더', 30, '2026-03-02~2026-03-09'], ['지인 판매', -1, "'=1+1"], ['미확인', -2, '2026-03-02~2026-03-09']]);
+  // 예전에 모름으로 적힌 줄은 미확인으로 읽고, 줄을 지울 때도 같은 줄로 찾는다
+  fs.appendFileSync(book(shop), '2026-03-09,P001,"코트, 겨울",검정/M,모름,-3,,P001A,mall\r\n');
+  assert.deepEqual(readBook(shop).at(-1).종류, '미확인');
 });
 
 test('장부: 틀린 것은 적지 않는다', (t) => {

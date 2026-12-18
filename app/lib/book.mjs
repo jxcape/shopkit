@@ -27,7 +27,10 @@ const dated = (row) => {
   row.날짜 = readDate(row.날짜);
   return row.날짜 && row.수량 !== null && row.품목코드 && row.몰아이디 ? row : null;
 };
-export const BOOK = { name: '기록', columns: ['날짜', '상품코드', '상품명', '품목명', '종류', '수량', '메모', '품목코드', '몰아이디'], keep: dated };
+// 예전에 '모름'으로 적은 줄은 읽을 때 '미확인'과 같은 종류로 본다. 새로 적는 것은 '미확인'
+export const kindOf = (kind) => (kind === '모름' ? '미확인' : kind);
+const kindNow = (row) => { row.종류 = kindOf(row.종류); return dated(row); };
+export const BOOK = { name: '기록', columns: ['날짜', '상품코드', '상품명', '품목명', '종류', '수량', '메모', '품목코드', '몰아이디'], keep: kindNow };
 export const COUNT = { name: '실재고', columns: ['날짜', '상품코드', '상품명', '품목명', '수량', '품목코드', '몰아이디'], keep: dated };
 /* 상품마다 판매가·원가·분류. 주인이 채팅으로 알려 준 것을 적는다. 줄마다 알려 준 칸만 차 있고, 같은 상품은 뒤에 적은 것이 이긴다 */
 export const GOODS = {
@@ -42,7 +45,7 @@ export const GOODS = {
 };
 const CODES = ['품목코드', '몰아이디'];
 /* 종류마다 재고를 늘리는지(+1) 줄이는지(-1). 0은 그때그때 다르다 */
-export const KINDS = { 리오더: 1, 반품: 1, '지인 판매': -1, 씨딩: -1, 불량: -1, '반품(판매 불가)': -1, 기타: 0, 모름: 0 };
+export const KINDS = { 리오더: 1, 반품: 1, '지인 판매': -1, 씨딩: -1, 불량: -1, '반품(판매 불가)': -1, 기타: 0, 미확인: 0 };
 
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY']);
 const busy = (e, name) => (BUSY.has(e.code) ? new Say(`${name} 파일이 다른 곳에서 열려 있어요. 엑셀을 닫고 다시 해 주세요.`, 409) : e);

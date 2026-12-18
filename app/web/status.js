@@ -13,7 +13,7 @@ const hm = (d) => `${d.getHours() < 12 ? '오전' : '오후'} ${d.getHours() % 1
 const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /* 마지막으로 카페24를 확인한 때. 숫자가 같아서 새 파일을 만들지 않은 확인도 들어간다 */
 function lastText(last) {
-  if (!last) return '아직 가져온 적 없음';
+  if (!last) return '가져온 기록 없음';
   const d = new Date(last.at), day = dayOf(d);
   return `${day === todayStr() ? '오늘' : DATE_KO(day)} ${hm(d)} 확인`;
 }
@@ -31,13 +31,13 @@ function autoPart(st) {
   const a = st.auto, when = el('span', { class: 'st last' }, lastText(st.last));
   if (!a || a.why === 'first') return { when: [when], sw: null };
   let note = null;
-  if (a.running) when.replaceChildren(el('i', { class: 'spin' }), '카페24 확인하는 중');
-  else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인이 풀려 쉬는 중');
-  else if (a.on && a.why === 'chrome') note = el('span', { class: 'st auto-note' }, '크롬 탭으로 읽을 때는 쉬어요');
-  else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '카페24를 읽지 못했어요. 이어서 실패하면 다음까지 더 오래 기다려요' }, `못 가져옴 · ${hm(new Date(a.next))}에 다시`);
+  if (a.running) when.replaceChildren(el('i', { class: 'spin' }), '카페24 확인 중');
+  else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인 만료 · 자동 가져오기 중지');
+  else if (a.on && a.why === 'chrome') note = el('span', { class: 'st auto-note' }, '크롬 탭으로 읽는 동안 자동 가져오기 중지');
+  else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '가져오기 실패 · 연속 실패 시 재시도 간격 증가' }, `가져오기 실패 · ${hm(new Date(a.next))} 재시도`);
   // 예약 작업을 이 PC에 등록하지 못했거나 누가 지웠다(윈도우에서만 안다)
-  else if (a.on && st.daily === 'off') note = el('span', { class: 'st auto-note', title: '이 PC에 자동으로 가져오는 작업을 두지 못했어요. 설치를 다시 하면 다시 해 봐요' }, '켜 둔 동안만 가져와요');
-  const how = '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요.' + (st.daily === 'off' ? '' : ` ${CLOSED_TEXT}`) + ' 창은 뜨지 않아요';
+  else if (a.on && st.daily === 'off') note = el('span', { class: 'st auto-note', title: '이 PC에 자동으로 가져오는 작업을 두지 못했어요. 설치를 다시 하면 다시 해 봐요' }, '대시보드가 켜져 있을 때만 자동 가져오기');
+  const how = '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요.' + (st.daily === 'off' ? '' : ` ${CLOSED_TEXT}`) + ' 창 없이 가져오기';
   const sw = el('button', {
     type: 'button', class: 'auto-sw', role: 'switch', 'aria-checked': a.on ? 'true' : 'false',
     title: a.on ? how : `누르면 다시 자동으로 가져와요. ${how}`,

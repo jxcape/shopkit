@@ -3,7 +3,7 @@
    칸을 여닫는 것은 dock.js */
 'use strict';
 const Chat = (() => {
-  const QUICK = ['이번 주 뭐 팔렸어?', '숫자 안 맞는 거 있어?', '리오더 볼 거 있어?'];
+  const QUICK = ['이번 주 뭐 팔렸어?', '숫자 안 맞는 거 있어?', '리오더 대상 있어?'];
   let running = false;  // 답을 받는 중
   let claude = 'checking';
   let lastText = '';

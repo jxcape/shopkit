@@ -158,7 +158,7 @@ test('틀: 맨 위 줄은 없고 본문이 맨 위부터 시작한다. 큰 제�
     const lost = await open('lostQuiet', WIDE);
     const s = await measure(lost.page);
     assert.deepEqual(s.status, ['Claude 연결됨', '카페24 다시 연결', '구글 연결됨']);
-    assert.match(s.when.join(' '), /로그인이 풀려 쉬는 중/);
+    assert.match(s.when.join(' '), /로그인 만료 · 자동 가져오기 중지/);
     assert.deepEqual(lost.errors, [], 'lost');
     await lost.ctx.close();
   }

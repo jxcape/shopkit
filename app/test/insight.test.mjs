@@ -58,23 +58,23 @@ test('알림: 품절은 최근에 팔렸거나 자료가 짧을 때만', () => {
   assert.ok(kinds(day1).includes('soldout'));
 });
 
-test('알림: 리오더 전에 바닥은 리오더 기간을 알고, 최근 4주에 2장 넘게 팔린 품목만', () => {
+test('알림: 입고 전 품절 예상은 리오더 기간을 알고, 최근 4주에 2장 넘게 팔린 품목만', () => {
   const fast = shop({ P1: { name: '비니', first: 40, sold: [8, 8, 8, 8] } });
-  assert.match(alert(fast, 'runout').text, /비니 M 리오더가 오기 전에 바닥나요 · 8장 남음, 한 주에 8장 팔림/);
+  assert.match(alert(fast, 'runout').text, /비니 M 입고 전 품절 예상 · 재고 8장 · 주평균 판매 8장/);
   assert.ok(!kinds(shop({ P1: { name: '비니', first: 40, sold: [8, 8, 8, 8] } }, { reorderDays: null })).includes('runout'), '리오더 기간을 모르면 울리지 않는다');
   assert.ok(kinds(shop({ P1: { name: '비니', first: 40, sold: [8, 8, 8, 8] } }, { reorderDays: null })).includes('noreorder'), '대신 리오더 기간을 묻는다');
   // 한 장 팔리고 한 장 남은 것은 속도를 믿지 않는다
   assert.ok(!kinds(shop({ P1: { name: '머플러', first: 2, sold: [0, 0, 0, 1] } })).includes('runout'));
 });
 
-test('알림: 안전재고 아래', () => {
-  assert.match(alert(shop({ P1: { name: '셔츠', first: 50, safe: 30, sold: [5, 5, 5, 5] } }, { reorderDays: 7 }), 'safe').text, /셔츠 M 안전재고 아래예요 · 30장 남음, 안전재고 30장/);
+test('알림: 안전재고 미달', () => {
+  assert.match(alert(shop({ P1: { name: '셔츠', first: 50, safe: 30, sold: [5, 5, 5, 5] } }, { reorderDays: 7 }), 'safe').text, /셔츠 M 안전재고 미달 · 재고 30장 · 안전재고 30장/);
   assert.ok(!kinds(shop({ P1: { name: '셔츠', first: 50, safe: 0, sold: [5, 5, 5, 5] } }, { reorderDays: 7 })).includes('safe'), '안전재고 0은 정하지 않은 것');
 });
 
 test('알림: 판매 증감은 30% 넘게 그리고 5장 넘게 달라야 울린다', () => {
   const two = (a, b) => shop({ P1: { name: '코트', first: 500, sold: [b, a] } });
-  assert.match(alert(two(4, 12), 'down').text, /최근 7일 판매가 그 전 7일보다 줄었어요 · 팔린 수 12장 → 4장 \(-67%\)/);
+  assert.match(alert(two(4, 12), 'down').text, /최근 7일 판매 감소 \(직전 7일 대비\) · 판매량 12장 → 4장 \(-67%\)/);
   assert.equal(alert(two(18, 12), 'up').kind, 'up');
   assert.ok(!kinds(two(1, 3)).some((k) => k === 'down' || k === 'up'), '작은 가게의 한두 장(−67%)은 울리지 않는다');
   assert.ok(!kinds(two(7, 12)).includes('down'), '5장 차이는 아직이다');
@@ -90,31 +90,38 @@ test('알림: 매출·마진 증감은 두 7일에 10장 이상 팔렸을 때만
   const a = alert(S, 'down');
   assert.match(a.text, /매출 1,240,000원 → 290,000원 \(-77%\).*마진/);
   const small = shop({ P1: { name: '코트', first: 500, sold: [3, 1] }, P2: { name: '양말', first: 500, sold: [2, 3] } }, { goods });
-  assert.ok(!kinds(small).includes('down'), '9장으로는 매출을 견주지 않는다');
+  assert.ok(!kinds(small).includes('down'), '9장으로는 매출을 비교하지 않는다');
 });
 
 test('알림: 급상승 품목은 그 전 주들 평균의 두 배, 5장 이상, 4장 넘게 늘어야', () => {
-  assert.match(alert(shop({ P1: { name: '비니', first: 500, sold: [3, 3, 3, 9] } }), 'jump').text, /비니 판매가 갑자기 늘었어요 · 최근 7일 9장 \(그 전 2주 평균 3장\)/);
+  assert.match(alert(shop({ P1: { name: '비니', first: 500, sold: [3, 3, 3, 9] } }), 'jump').text, /비니 판매 급증 · 최근 7일 9장 \(직전 2주 평균 3장\)/);
   assert.ok(!kinds(shop({ P1: { name: '비니', first: 500, sold: [1, 1, 1, 4] } })).includes('jump'), '4장은 적다');
   assert.ok(!kinds(shop({ P1: { name: '비니', first: 500, sold: [5, 5, 5, 9] } })).includes('jump'), '두 배가 안 된다');
 });
 
-test('알림: 이력에 문제가 될 것 — 오래됨, 까닭 없는 차이, 판매가·원가 모름, 재고관리 안 씀', () => {
+test('알림: 이력에 문제가 될 것 — 재고 갱신 지연, 사유 미확인, 판매가·원가 미등록, 재고관리 미사용', () => {
   const S = shop({ P1: { name: '코트', first: 100, sold: [5, 5] } });
   assert.ok(!kinds(S, '2026-12-21').includes('stale'), '7일은 아직');
-  assert.match(alert(S, 'stale', '2026-12-22').text, /재고를 가져온 지 8일 됐어요/);
+  assert.match(alert(S, 'stale', '2026-12-22').text, /마지막 재고 가져오기 8일 전/);
   assert.equal(alert(S, 'stale', '2026-12-22').action.type, 'fetch');
   assert.ok(!kinds({ ...S, example: true }, '2027-01-30').includes('stale'), '예시 숫자에서는 울리지 않는다');
-  assert.equal(alert(S, 'noprice').text, '판매가를 모르는 상품 1개는 매출에 넣지 못했어요');
+  assert.equal(alert(S, 'noprice').text, '판매가 미등록 상품 1개 · 매출에서 제외');
   const priced = shop({ P1: { name: '코트', first: 100, sold: [5, 5] } }, { goods: new Map([['P1', { price: 100000, cost: null }]]) });
-  assert.deepEqual([kinds(priced).includes('noprice'), alert(priced, 'nocost').text], [false, '원가를 모르는 상품 1개는 마진에 넣지 못했어요']);
+  assert.deepEqual([kinds(priced).includes('noprice'), alert(priced, 'nocost').text], [false, '원가 미등록 상품 1개 · 마진에서 제외']);
   const cards = { ...S, cards: [{ code: 'P1:M', label: '코트 M', qty: 30, from: '2026-11-30', to: '2026-12-07' }], unused: 2, unusedNames: ['샘플 1', '샘플 2'] };
-  assert.equal(alert(cards, 'unexplained').text, '코트 M 30장이 까닭 없이 늘었어요');
+  assert.equal(alert(cards, 'unexplained').text, '코트 M 재고 30장 증가 · 사유 미확인');
   assert.equal(alert(cards, 'unexplained').action.type, 'ask');
-  assert.equal(alert(cards, 'unused').text, '재고관리를 안 쓰는 품목 2개는 셈에서 뺐어요 · 샘플 1, 샘플 2');
+  assert.equal(alert(cards, 'unused').text, '재고관리 미사용 품목 2개 · 계산에서 제외 · 샘플 1, 샘플 2');  // 실재고가 카페24와 다르거나 재고가 0보다 적은 품목은 '재고 불일치' 보기로 가는 알림 하나
+  assert.ok(!kinds(S).includes('mismatch'));
+  const marked = (kind, gone = false) => ({ ...S, computed: { ...S.computed, options: S.computed.options.map((o) => ({ ...o, alert_kind: kind, gone })) } });
+  const n = S.computed.options.length;
+  assert.equal(alert(marked('count'), 'mismatch').text, `재고 불일치 품목 ${n}개`);
+  assert.equal(alert(marked('negative'), 'mismatch').text, `재고 불일치 품목 ${n}개`);
+  assert.deepEqual(alert(marked('count'), 'mismatch').action, { type: 'view', view: 'check' });
+  assert.ok(!kinds(marked('count', true)).includes('mismatch'), '카페24에서 없어진 품목은 세지 않는다');
 });
 
-test('알림은 급한 순: 품절 > 바닥 > 안전재고 > 판매 감소 > 급상승 > 판매 증가 > 까닭 없는 차이 > 판매가·원가 모름. 없으면 빈 목록', () => {
+test('알림은 급한 순: 품절 > 입고 전 품절 예상 > 안전재고 > 판매 감소 > 판매 급증 > 판매 증가 > 사유 미확인 > 판매가·원가 미등록. 없으면 빈 목록', () => {
   const S = shop({
     P1: { name: '코트', first: 20, sold: [5, 5, 5, 5] }, P2: { name: '비니', first: 60, sold: [3, 3, 3, 30] },
     P3: { name: '셔츠', first: 300, safe: 297, sold: [1, 1, 1, 1] },
@@ -184,14 +191,14 @@ test('품목별 추이: 판단은 리오더 기간과 남은 재고 ÷ 속도로
   });
   const items = Insight.items(S);
   assert.deepEqual(Object.fromEntries(items.map((x) => [x.item, x.decisionText])), {
-    셔츠: '지금 리오더', 조끼: '품절 · 리오더 고민', 비니: '2주 안에 리오더 고민', 코트: '지켜보기', 양말: '더 만들지 않기', 니트: '더 만들지 않기',
+    셔츠: '리오더 필요', 조끼: '품절 · 리오더 검토', 비니: '2주 내 리오더 검토', 코트: '추이 관찰', 양말: '리오더 중단', 니트: '리오더 중단',
   });
   assert.deepEqual(items.slice(0, 4).map((x) => x.item), ['셔츠', '조끼', '비니', '코트']);
   const shirt = items.find((x) => x.item === '셔츠');
   assert.deepEqual([shirt.v.slice(0, 4), shirt.left, Math.round(shirt.cover * 10) / 10, shirt.label], [[7, 7, 7, 7], 12, 1.7, '판매 유지']);
   assert.equal(items.find((x) => x.item === '니트').label, '판매 감소');
   const unknown = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [7, 7, 7, 7] } }, { reorderDays: null }));
-  assert.equal(unknown[0].decisionText, '리오더 기간을 알려 주세요');
+  assert.equal(unknown[0].decisionText, '리오더 기간 미입력');
   const day1 = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [] } }));
   assert.deepEqual([day1[0].label, day1[0].decisionText, day1[0].v], ['', '–', []]);
 });

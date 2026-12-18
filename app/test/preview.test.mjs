@@ -123,7 +123,7 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
   for (let i = 0; i < 100 && stockFiles() < 2; i++) await sleep(100);
   assert.equal(stockFiles(), 2);
   // 채팅(가짜 Claude): 정해 둔 답
-  assert.equal((await c.post('/api/chat', { text: '리오더 볼 거 있어?' })).status, 200);
+  assert.equal((await c.post('/api/chat', { text: '리오더 대상 있어?' })).status, 200);
   let feed = '';
   for (let i = 0; i < 100 && !feed.includes('리오더를 볼 품목은'); i++) { await sleep(150); if (JSON.parse((await c.get('/api/chat/now')).text).turn === null) feed = (await c.get('/api/chats/feed')).text; }
   assert.match(feed, /리오더를 볼 품목은/);
@@ -149,12 +149,12 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await p.locator('#first-use').waitFor({ state: 'hidden' });
     await p.selectOption('#pv-bar select[aria-label="막대 → 일별"]', 'click');
     assert.equal(await p.evaluate(() => Overview.drillHow()), 'click');
-    // 후보를 고르지 않으면 <html>에 표시가 없다. 알림이 많은 자료: 급한 것은 세 줄까지 줄로, 나머지는 '그 밖에' 한 줄
+    // 후보를 고르지 않으면 <html>에 표시가 없다. 알림이 많은 자료: 급한 것은 세 줄까지 줄로, 나머지는 '기타' 한 줄
     assert.deepEqual(await p.evaluate(() => ({ ...document.documentElement.dataset })), {});
     await Promise.all([p.waitForResponse((r) => r.url().endsWith('/api/preview/data')), p.selectOption('#pv-bar select[aria-label="자료"]', 'alerts')]);
     const why = async () => JSON.stringify({ alerts: await p.locator('#alerts').innerText().catch(() => null), info: (await c.get('/api/preview/info')).text });
     await p.waitForFunction(() => document.querySelectorAll('#alerts > .alert-row').length === 3 && document.querySelectorAll('#alerts .todo').length > 3, null, { timeout: 15000 }).catch(async () => assert.fail(`알림 많음 자료: ${await why()}`));
-    assert.match(await p.locator('#alerts .todo-line').innerText(), /^그 밖에/);
+    assert.match(await p.locator('#alerts .todo-line').innerText(), /^기타/);
     // 구글 단계의 상태: 누른 뒤에는 처음 준비 팝업에 두 줄과 걸음이 보인다
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'g2')]);
     await p.locator('#first-use .g-rows').waitFor();
@@ -191,13 +191,13 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     assert.deepEqual((await c.post('/api/update/start')).status, 409, '서버는 받지 않았다');
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'uChat')]);
     await p.locator('#chat-log .chat-ask').getByText(/바꿀까요\?/).waitFor();
-    // 흐름 1: 수익 그래프 아래 설명. 흐름 2: 대화 칸 맨 아래의 오늘 먼저 볼 것
+    // 흐름 1: 수익 그래프 아래 설명. 흐름 2: 대화 칸 맨 아래의 오늘의 알림
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="화면"]', 'now')]);
     await Promise.all([p.waitForEvent('load'), p.selectOption('#pv-bar select[aria-label="흐름"]', '12')]);
     await p.locator('#profit-explain').waitFor();
     assert.match(await p.locator('#profit-explain').innerText(), /매출/);
     await p.locator('#chat-log .chat-first').waitFor();
-    assert.match(await p.locator('#chat-log .chat-first').innerText(), /오늘 먼저 볼 것/);
+    assert.match(await p.locator('#chat-log .chat-first').innerText(), /오늘의 알림/);
     assert.deepEqual(errors, []);
   }
 

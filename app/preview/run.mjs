@@ -32,7 +32,7 @@ export function prepare(root, scene = 'weeks', { turns = 2 } = {}) {
   writeScene(shop, scene);
   const cwd = fs.realpathSync.native(shop), sid = crypto.randomUUID(), file = sessionFile(user, cwd, sid);
   let parent = null;
-  const asks = ['이번 주 뭐 팔렸어?', '리오더 볼 거 있어?', '원가 모르는 상품 있어?', '재고 시트 열어 줘'];
+  const asks = ['이번 주 뭐 팔렸어?', '리오더 대상 있어?', '원가 모르는 상품 있어?', '재고 시트 열어 줘'];
   for (const q of Array.from({ length: turns }, (_, i) => asks[i % asks.length])) {
     parent = keepLine(file, sid, cwd, 'user', { role: 'user', content: q }, parent);
     parent = keepLine(file, sid, cwd, 'assistant', { id: crypto.randomUUID(), role: 'assistant', model: 'preview', content: [{ type: 'text', text: answerFor(q) }] }, parent);

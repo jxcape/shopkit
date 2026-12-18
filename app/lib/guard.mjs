@@ -46,7 +46,7 @@ export function shopPath(shop, p) {
 /* 매장 폴더 기준 자리 (한글은 모은 글자로): '장부/기록.csv' */
 const relative = (shop, real) => nfc(path.relative(fs.realpathSync.native(shop), real)).split(path.sep).join('/');
 
-/* 도구를 써도 되는지. { deny: 까닭 } 또는 { input: 고친 입력, write?: 적으려는 자리 } */
+/* 도구를 써도 되는지. { deny: 사유 } 또는 { input: 고친 입력, write?: 적으려는 자리 } */
 export function checkTool(shop, tool, input = {}) {
   if (SHOP_TOOLS.includes(tool)) return { input };
   if (!FILE_TOOLS.includes(tool)) return { deny: '이 앱에서는 쓸 수 없는 도구다. 명령 실행과 웹은 막혀 있다.' };
@@ -66,7 +66,7 @@ export function checkTool(shop, tool, input = {}) {
   const low = rel.toLowerCase();
   if (low.split('/').some((s) => s.startsWith('.'))) return { deny: '설정 파일은 고칠 수 없다.' };
   if (low.startsWith('받은파일/')) return { deny: '받은 파일은 고치지 않는다.' };
-  if (low.startsWith('장부/')) return { deny: '장부는 write_record(재고가 바뀐 까닭)와 write_goods(판매가·원가·분류) 도구로만 적는다.' };
+  if (low.startsWith('장부/')) return { deny: '장부는 write_record(재고가 바뀐 사유)와 write_goods(판매가·원가·분류) 도구로만 적는다.' };
   if (!/\.(md|txt|csv)$/.test(low)) return { deny: '글 파일(md, txt, csv)만 적을 수 있다.' };
   return { input: next, write: rel, file: real };
 }

@@ -1,4 +1,4 @@
-// 화면과 채팅이 함께 쓰는 가게 일: 재고 가져오기, 견주기, 장부 적기, 화면 자료 만들기.
+// 화면과 채팅이 함께 쓰는 가게 일: 재고 가져오기, 비교하기, 장부 적기, 화면 자료 만들기.
 import path from 'node:path';
 import '../web/ledger.js';
 import { addCount, addGoods, addRecord, KINDS, readBook, readCounts, readGoodsBook, removeRecord } from './book.mjs';
@@ -135,7 +135,7 @@ export class Office {
   }
 
   /* 채팅 도구가 쓰는 글. get: 가져오는 일(저절로 가져오는 중이면 그 일에 얹는다) */
-  async fetchStockForChat(get = () => this.fetchStock()) { const n = await get(); return `${clock(Date.now())}에 품목 ${n}개를 새로 가져왔다. 견준 결과는 compare_stock으로 본다.`; }
+  async fetchStockForChat(get = () => this.fetchStock()) { const n = await get(); return `${clock(Date.now())}에 품목 ${n}개를 새로 가져왔다. 비교한 결과는 compare_stock으로 본다.`; }
 
   /* since: last=지난번(다른 날), week=일주일 전쯤, month=4주 전쯤 */
   compareForChat(since) {
@@ -147,7 +147,7 @@ export class Office {
       리오더기간: st.settings.reorder_weeks ? `${Math.round(st.settings.reorder_weeks * 7)}일` : '모름', 재고관리를안쓰는품목수: st.unused,
     };
     const past = pastDays(snapshots);
-    if (!past.length) return { 알림: `${st.start}에 처음 가져온 재고가 시작점이다. 다른 날 또 가져와야 그 사이 팔린 수를 알 수 있다.`, ...common };
+    if (!past.length) return { 알림: `${st.start}에 처음 가져온 재고가 기초다. 다른 날 또 가져와야 그 사이 판매량을 알 수 있다.`, ...common };
     const days = { week: 7, month: 28 }[since];
     const off = (s) => Math.abs(Date.parse(st.last.date) - days * DAY - Date.parse(s.date));
     const from = days ? past.reduce((a, b) => (off(b) <= off(a) ? b : a)) : past.at(-1);
@@ -164,7 +164,7 @@ export class Office {
     };
   }
 
-  /* 채팅의 list_goods: 상품마다 판매가·원가·분류와 어디서 왔는지, 최근 4주에 팔린 수 */
+  /* 채팅의 list_goods: 상품마다 판매가·원가·분류와 어디서 왔는지, 최근 4주 판매량 */
   goodsForChat() {
     const { st, goods } = this.#build();
     if (!st) return '아직 가져온 재고가 없다. 화면에는 예시 숫자가 보이고 있다. 주인에게 위의 [재고 가져오기]를 눌러 달라고 한다.';

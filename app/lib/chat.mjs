@@ -66,7 +66,7 @@ const systemPrompt = (shop) => `너는 패션 쇼핑몰 주인을 돕는다. 주
 - 판매가, 원가, 분류는 list_goods로 보고 write_goods로 적는다. 주인이 "코트 원가는 12,000원"처럼 말하면 그 상품을 list_goods에서 찾아 write_goods를 부른다. 여러 상품이면 한 번에 준다. 화면이 확인을 받으므로 부르기 전에 다시 묻지 않는다.
 - 분류가 없는 상품이 있으면 상품 이름을 보고 분류(아우터, 상의, 하의, 원피스, 잡화처럼 짧게)를 제안하고, 주인이 좋다고 하면 write_goods에 category로 준다. 이미 있는 분류 이름을 먼저 쓴다.
 - 원가표가 구글 시트에 있다고 하면 find_sheet와 read_sheet로 그 표를 읽고, list_goods의 상품과 이름으로 맞춘 뒤 write_goods에 한 번에 준다. 맞는 상품을 못 찾은 줄은 적지 않고 따로 알려 준다.
-- 수익은 판매가 × 팔린 수로 어림한 것이다. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있다고 말한다.
+- 수익은 판매가 × 판매량으로 추정한 것이다. 할인, 쿠폰, 취소, 반품 때문에 실제 매출과 다를 수 있다고 말한다.
 - 주인이 [아니요]를 누르면 적지 않고, 무엇이 다른지 묻는다.
 - 주인이 업데이트나 새 판을 말하면 check_update로 본다. 새 판이 있으면 update_app을 부른다. 화면이 [네]를 받으므로 부르기 전에 다시 묻지 않는다. 없으면 지금이 최신이라고 한 줄로 말한다. update_app이 바꾸기 시작했다고 하면 한 문장으로 말하고 끝낸다.
 - 매장 폴더 밖과 컴퓨터 명령, 인터넷은 쓸 수 없다. 부탁받으면 할 수 없다고 한 줄로 말한다.
@@ -86,7 +86,7 @@ ${rules(shop)}`;
 /* 도구를 쓰는 동안 보일 한 줄 */
 function doing(name, input = {}) {
   if (name === GET_STOCK) return '카페24에서 재고를 가져오는 중';
-  if (name === COMPARE) return '지난번 재고와 견주는 중';
+  if (name === COMPARE) return '지난번 재고와 비교하는 중';
   if (name === WRITE_RECORD) return '장부에 적는 중';
   if (name === LIST_GOODS) return '판매가와 원가를 보는 중';
   if (name === WRITE_GOODS) return '판매가와 원가를 적는 중';
@@ -280,9 +280,9 @@ export class Chat {
       name: 'shop', alwaysLoad: true, timeout: 20 * 60 * 1000,
       tools: [
         tool('get_stock', '카페24에서 지금 재고를 새로 가져온다. 브라우저 창이 열리고 주인이 로그인해야 할 수도 있어 몇 분 걸릴 수 있다. 주인이 새로 가져오라고 했을 때만 쓴다.', {}, wrap(() => this.work.fetchStock())),
-        tool('compare_stock', '받아 둔 재고 두 개를 견주어 그 사이 팔린 품목, 물어볼 품목(숫자가 안 맞는 것), 리오더 볼 품목을 준다. since: last=바로 지난번, week=일주일 전쯤, month=4주 전쯤.',
+        tool('compare_stock', '받아 둔 재고 두 개를 비교해 그 사이 판매된 품목, 물어볼 품목(숫자가 안 맞는 것), 리오더 대상 품목을 준다. since: last=바로 지난번, week=일주일 전쯤, month=4주 전쯤.',
           { since: z.enum(['last', 'week', 'month']).default('last') }, wrap(({ since }) => this.work.compareStock(since)), { annotations: { readOnlyHint: true } }),
-        tool('write_record', '장부에 한 줄 적는다. 화면이 주인에게 확인을 받는다. quantity는 늘 양수다. 기타와 모름은 재고가 늘었는지(up) 줄었는지(down)를 direction으로 준다.', {
+        tool('write_record', '장부에 한 줄 적는다. 화면이 주인에게 확인을 받는다. quantity는 늘 양수다. 기타와 미확인은 재고가 늘었는지(up) 줄었는지(down)를 direction으로 준다.', {
           item_code: z.string().describe('품목코드. compare_stock이나 재고 파일에서 얻은 그대로'),
           kind: z.enum(Object.keys(KINDS)),
           quantity: z.number().int().positive(),
@@ -295,7 +295,7 @@ export class Chat {
           approved.splice(at, 1);
           return this.work.saveRecord(args);
         })),
-        tool('list_goods', '상품마다 판매가, 원가, 분류와 그 값이 어디서 왔는지(카페24 상품 목록 또는 주인), 최근 4주에 팔린 수를 준다. 모르는 값은 "모름"이다.', {},
+        tool('list_goods', '상품마다 판매가, 원가, 분류와 그 값이 어디서 왔는지(카페24 상품 목록 또는 주인), 최근 4주 판매량을 준다. 모르는 값은 "모름"이다.', {},
           wrap(() => this.work.listGoods()), { annotations: { readOnlyHint: true } }),
         tool('write_goods', '상품의 판매가, 원가, 분류를 장부에 적는다. 화면이 주인에게 확인을 받는다. items는 [{product: list_goods의 상품코드나 상품 이름, price?: 판매가(원), cost?: 원가(원), category?: 분류}]. 알려 준 칸만 적고 나머지는 그대로 둔다.', {
           items: z.array(z.object({

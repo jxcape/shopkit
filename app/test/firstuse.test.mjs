@@ -171,17 +171,17 @@ test('본문 머리와 탭 줄: 마지막으로 확인한 때와 자동 스위�
   assert.match(await text('#page-when'), /오늘 오후 3:12 확인/);
   assert.doesNotMatch(await text('#page-when'), /저절로/);
   assert.equal(await sw.getAttribute('aria-checked'), 'true');
-  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창은 뜨지 않아요');
+  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창 없이 가져오기');
   await set({ ...READY, auto: { ...AUTO, on: false } });
   assert.equal(await sw.getAttribute('aria-checked'), 'false');
   await set({ ...READY, auto: { ...AUTO, running: 'every' }, job: { phase: 'read', page: 1, quiet: true } });
-  assert.match(await text('#page-when'), /카페24 확인하는 중/);
+  assert.match(await text('#page-when'), /카페24 확인 중/);
   assert.ok(!(await shown('#job')) && !(await shown('#first-use')));
   assert.ok(await page.getByRole('button', { name: '재고 가져오기' }).isEnabled()); // 누르면 그 일에 얹는다
   await set({ ...READY, auto: { ...AUTO, fails: 2, next: new Date().setHours(16, 40) } });
-  assert.match(await text('#page-when'), /못 가져옴 · 오후 4:40에 다시/);
+  assert.match(await text('#page-when'), /가져오기 실패 · 오후 4:40 재시도/);
   await set({ ...READY, chrome: { state: 'ready', use: true, had: true, browser: 'chrome' }, auto: { ...AUTO, why: 'chrome' } });
-  assert.match(await text('#page-when'), /크롬 탭으로 읽을 때는 쉬어요/);
+  assert.match(await text('#page-when'), /크롬 탭으로 읽는 동안 자동 가져오기 중지/);
   await set({ ...READY, onboarded: false, auto: { ...AUTO, why: 'first' } }); // 처음 준비 중에는 스위치를 보이지 않는다
   assert.equal(await sw.count(), 0);
   // 스위치를 누르면 서버에 남는다. 이 시험의 서버는 처음 준비 전이라 누른 뒤의 대답도 그 상태다. 준비가 끝난 상태로 넘어갈 때마다
@@ -205,7 +205,7 @@ test('켜 둔 동안 자동으로 가져오다 로그인이 풀린 것을 알면
   await set({ ...READY, cafe24: 'out', job: { phase: 'read', page: 1, quiet: true }, auto: { ...AUTO, why: 'out', running: 'every' } });
   await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
   assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
-  assert.match(await text('#page-when'), /로그인이 풀려 쉬는 중/);
+  assert.match(await text('#page-when'), /로그인 만료 · 자동 가져오기 중지/);
   assert.ok(await page.getByRole('button', { name: '카페24 다시 연결' }).isVisible());
   await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } }); // 다음 상태가 와도 그대로
   assert.ok(!(await shown('#first-use')));
@@ -232,21 +232,21 @@ test('켜 둔 동안 자동으로 가져오다 로그인이 풀린 것을 알면
   assert.deepEqual(errors, []);
 });
 
-test('예약 작업: 스위치 설명에 PC가 켜져 있으면 닫아 두어도 가져온다고 적고, 작업을 두지 못한 PC는 "켜 둔 동안만 가져와요"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
+test('예약 작업: 스위치 설명에 PC가 켜져 있으면 닫아 두어도 가져온다고 적고, 작업을 두지 못한 PC는 "대시보드가 켜져 있을 때만 자동 가져오기"', { skip: !exe && '브라우저가 없음', timeout: 60000 }, async (t) => {
   const { page, set, text, shown, errors } = await open(t);
   const sw = page.getByRole('switch', { name: '자동' });
   await set({ ...READY, daily: 'on' });
-  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창은 뜨지 않아요');
-  assert.doesNotMatch(await text('#page-when'), /켜 둔 동안만/);
+  assert.equal(await sw.getAttribute('title'), '켜 둔 동안 1시간마다 카페24 재고를 자동으로 가져와요. PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요. 창 없이 가져오기');
+  assert.doesNotMatch(await text('#page-when'), /켜져 있을 때만/);
   await set({ ...READY, daily: 'off' });
-  assert.match(await text('#page-when'), /켜 둔 동안만 가져와요/);
+  assert.match(await text('#page-when'), /대시보드가 켜져 있을 때만 자동 가져오기/);
   assert.doesNotMatch(await sw.getAttribute('title'), /닫아 두어도/);
   await set({ ...READY, daily: null }); // 윈도우가 아니거나 아직 모른다
-  assert.doesNotMatch(await text('#page-when'), /켜 둔 동안만/);
+  assert.doesNotMatch(await text('#page-when'), /켜져 있을 때만/);
   // 열어 둔 동안 예약 작업이 맡긴 가져오기에서 로그인이 풀린 것을 알았으면 팝업 없이 위쪽에만
   await set({ ...READY, daily: 'on' });
   await set({ ...READY, daily: 'on', cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'daily' } });
   assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
-  assert.match(await text('#page-when'), /로그인이 풀려 쉬는 중/);
+  assert.match(await text('#page-when'), /로그인 만료 · 자동 가져오기 중지/);
   assert.deepEqual(errors, []);
 });

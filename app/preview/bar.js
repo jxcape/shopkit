@@ -27,13 +27,13 @@
     ['c3r', '처음 준비 ③ 가져오는 중', () => first({ cafe24: 'in', job: job('read', { page: 2 }) })],
     ['c4', '처음 준비 ④ 구글(골라서)', (s) => ({ sheets: gsheets(s, 'none') }), [() => first({ cafe24: 'in' })]],
     ['lostOpen', '카페24 로그인 풀림(열 때 알림)', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'open' }) })],
-    ['lostQuiet', '로그인 풀려 쉬는 중', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'every' }) }), [(s) => s]],
+    ['lostQuiet', '로그인 만료 · 자동 가져오기 중지', (s) => ({ cafe24: 'out', auto: auto(s, { why: 'out', lost: 'every' }) }), [(s) => s]],
     ['plain', '카페24 로그인 창 열림', () => ({ cafe24: 'out', job: job('plain') })],
     ['fetch', '재고 가져오는 중', () => ({ job: job('read', { page: 2 }) })],
     ['daily', '일별 매출 읽는 중', () => ({ job: job('daily') })],
     ['quiet', '자동으로 확인하는 중', (s) => ({ job: job('read', { quiet: true }), auto: auto(s, { running: 'every' }) })],
-    ['fails', '못 가져옴', (s) => ({ auto: auto(s, { fails: 2, next: Date.now() + 40 * 60000 }) })],
-    ['noDaily', '켜 둔 동안만 가져와요', () => ({ daily: 'off' })],
+    ['fails', '가져오기 실패', (s) => ({ auto: auto(s, { fails: 2, next: Date.now() + 40 * 60000 }) })],
+    ['noDaily', '대시보드가 켜져 있을 때만 자동 가져오기', () => ({ daily: 'off' })],
     ['autoOff', '자동 꺼짐', (s) => ({ auto: auto(s, { on: false }) })],
     ['noGoogle', '구글 연결 안 됨', (s) => ({ sheets: { ...s.sheets, state: 'none', later: true } })],
     ['claudeUnknown', 'Claude 확인 못 함', () => ({ claude: 'unknown' })],
@@ -104,7 +104,7 @@
 
   /* 새 판 알림의 단추를 눌렀을 때. 미리 보기는 받지도 바꾸지도 않지만 쓰는 사람이 보는 차례를 그대로 보인다:
      [지금 업데이트] → 받는 중 → 바꾸는 중 → 다시 켜는 중 → 화면이 새로 읽힘 → "<판>으로 바뀌었어요" → 사라짐. [나중에] → 사라짐.
-     그리는 것은 진짜 update.js다. 여기서는 서버에 가는 물음만 붙잡아 상태를 차례로 덧씌운다. 단계마다 머무는 동안은 어림이다(진짜는 받는 데 인터넷만큼 걸린다) */
+     그리는 것은 진짜 update.js다. 여기서는 서버에 가는 물음만 붙잡아 상태를 차례로 덧씌운다. 단계마다 머무는 동안은 추정이다(진짜는 받는 데 인터넷만큼 걸린다) */
   const PLAY = { get: 6000, swap: 2500, restart: 2500 }; // 진행 막대가 차는 모습이 보이게
   const showUpdate = (more) => { over = (s) => ({ update: upd(s, more) }); started = true; setStatus(STATUS_NOW); };
   function playUpdate() {

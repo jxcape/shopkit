@@ -45,7 +45,7 @@ test('처음 쓰는 날 두 번 가져와 재고가 바뀌었으면 묻는다', 
   const { put, office } = make(t);
   assert.match(office.compareForChat('last'), /아직 가져온 재고가 없다/);
   put('2026-03-16_재고', ['P1M', 8, 92]);
-  assert.match(office.compareForChat('last').알림, /시작점/);
+  assert.match(office.compareForChat('last').알림, /기초/);
   put('2026-03-16_재고_1530', ['P1M', 38, 92]);
   const r = office.compareForChat('week');
   assert.deepEqual([r.물어볼품목수, r.물어볼품목[0].어떻게, r.팔린수합계], [1, '30장 더 있음', undefined]);

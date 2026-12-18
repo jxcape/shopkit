@@ -338,7 +338,7 @@ const H = '몰아이디,품목코드,상품코드,상품명,품목명,재고관�
 const stock = (s, name, rows) => fs.writeFileSync(path.join(s.dir, '매장/받은파일', name), '\ufeff' + H + rows);
 const book = (s) => fs.readFileSync(path.join(s.dir, '매장/장부/기록.csv'), 'utf8');
 
-test('예시 → 시작점 → 견주기 → 카드 → 장부', async (t) => {
+test('예시 → 기초 → 비교 → 카드 → 장부', async (t) => {
   const s = await start(t);
   const state = async () => (await s.get('/api/state')).json();
   assert.equal((await state()).example, true);

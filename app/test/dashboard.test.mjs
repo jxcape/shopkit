@@ -19,7 +19,7 @@ const A = '2026-03-02', B = '2026-03-09', C = '2026-03-16';
 
 test('자료가 없으면 아무것도 만들지 않는다', () => assert.equal(run([]), null));
 
-test('첫 자료는 시작점: 숫자는 나오고 판매 흐름에는 들어가지 않는다', () => {
+test('첫 자료는 기초: 숫자는 나오고 판매 흐름에는 들어가지 않는다', () => {
   const s = run([snap(A, { 'P1 M': [10, 40] })]);
   const o = s.computed.options[0];
   assert.deepEqual([o.made, o.sold, o.left, o.sold_ratio], [50, 40, 10, 0.8]);
@@ -28,7 +28,7 @@ test('첫 자료는 시작점: 숫자는 나오고 판매 흐름에는 들어가
   assert.equal(s.computed.weekly.weeks.flatMap((w) => w.options.map((x) => x.sales)).reduce((a, b) => a + b, 0), 0);
   assert.equal(Ledger.daily(s.settings, s.options, s.records).options[0].sales.reduce((a, b) => a + b, 0), 0);
   const f = Ledger.itemFlow(s.settings, s.options, s.records, '코트');
-  assert.deepEqual([f.sold, f.cum, f.stock, f.steps.map((x) => x.kind)], [[0], [40], [10], ['시작점']]);
+  assert.deepEqual([f.sold, f.cum, f.stock, f.steps.map((x) => x.kind)], [[0], [40], [10], ['기초']]);
   assert.deepEqual([s.start, s.prev, s.lastSold, s.cards], [A, null, null, []]);
 });
 
@@ -83,8 +83,14 @@ test('말로 먼저 적은 것은 다시 묻지 않는다', () => {
   // 다음 주에 고쳤으면 그때 맞춰진다
   const later = run([snap(A, { 'P1 M': [10, 40] }), snap(B, { 'P1 M': [10, 40] }), snap(C, { 'P1 M': [9, 40] })], told);
   assert.deepEqual([later.cards, later.computed.options[0].left], [[], 9]);
-  // 시작점보다 앞의 일은 시작점 재고에 이미 들어 있다
+  // 기초보다 앞의 일은 기초 재고에 이미 들어 있다
   assert.equal(run([snap(B, { 'P1 M': [10, 40] })], told).computed.options[0].left, 10);
+});
+
+test('예전에 모름으로 적은 줄은 미확인 종류로 셈에 들어간다', () => {
+  const told = [line(B, '모름', 5, `${A}~${B}`)];
+  const s = run([snap(A, { 'P1 M': [10, 40] }), snap(B, { 'P1 M': [15, 40] })], told);
+  assert.deepEqual([s.cards, s.computed.options[0].left, s.records.filter((r) => r.src === 'book').map((r) => [r.type, r.qty])], [[], 15, [['미확인', 5]]]);
 });
 
 test('사이에 있던 재고 파일을 지워도 이미 적은 것을 다시 묻지 않는다', () => {
@@ -119,14 +125,14 @@ test('지운 상품의 지난 판매는 사라지지 않는다', () => {
   const snaps = [snap(A, { 'P1 M': [10, 40], 'P2 -': [20, 5] }), snap(B, { 'P1 M': [8, 42], 'P2 -': [12, 11] }), snap(C, { 'P1 M': [7, 43] })];
   const s = run(snaps, told);
   const [coat, beanie] = s.computed.options;
-  assert.deepEqual([beanie.item, beanie.gone, beanie.left, beanie.sold, beanie.made, beanie.status, beanie.alert], ['비니 (지금은 없음)', true, 0, 11, 25, 'gone', '']);
+  assert.deepEqual([beanie.item, beanie.gone, beanie.left, beanie.sold, beanie.made, beanie.status, beanie.alert], ['비니 (삭제된 품목)', true, 0, 11, 25, 'gone', '']);
   assert.deepEqual([coat.gone, coat.left], [false, 7]);
   assert.deepEqual(s.computed.weekly.weeks.map((w) => w.options[1].sales), [0, 6, 0]);
   assert.ok(s.records.some((r) => r.src === 'book' && r.code === 'P2:-'));
   assert.deepEqual([...soldSince(s.records, A)], [['P1:M', 3], ['P2:-', 6]]); // 4주 전과 견줄 때도 들어간다
   assert.equal(s.lastSold, 1);
   assert.deepEqual(s.cards, []); // 없어진 것은 묻지 않는다
-  const f = Ledger.itemFlow(s.settings, s.options, s.records, '비니 (지금은 없음)');
+  const f = Ledger.itemFlow(s.settings, s.options, s.records, '비니 (삭제된 품목)');
   assert.deepEqual([f.cum.at(-1), f.stock.at(-1)], [11, 0]);
   // 다시 나타나면 이어서 센다
   const back = run([...snaps, snap('2026-03-23', { 'P1 M': [7, 43], 'P2 -': [10, 13] })], told);

@@ -79,12 +79,12 @@ test('네 덩어리가 알림 → 수익 → 판매 흐름 → 품목별 추이 
   assert.equal(await page.title(), '매장');
   assert.equal(await page.locator('#page-count').textContent(), ' · 예시 숫자');
   assert.match(await page.locator('#alerts').innerText(), /비니 밤색 품절/);
-  assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 어림[\s\S]*진행 중/);
-  // 예시는 일곱 달이다. 그달 1일부터 판매를 다 센 달은 판매가 기준 어림, 그 앞 달들은 카페24 월별 매출(회색 막대).
-  // 예시 판매는 77일 전에 가져온 재고의 다음 날부터 세므로, 몇 달이 어림인지는 오늘 날짜에 따라 둘이나 셋이다
+  assert.match(await page.locator('#profit-card').innerText(), /판매가 기준 추정[\s\S]*진행 중/);
+  // 예시는 일곱 달이다. 그달 1일부터 판매를 다 센 달은 판매가 기준 추정, 그 앞 달들은 카페24 월별 매출(회색 막대).
+  // 예시 판매는 77일 전에 가져온 재고의 다음 날부터 세므로, 몇 달이 추정인지는 오늘 날짜에 따라 둘이나 셋이다
   const now = new Date(), first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 77 + 1);
   const own = (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + (first.getDate() === 1 ? 1 : 0);
-  assert.ok(own === 2 || own === 3, `어림인 달 ${own}`);
+  assert.ok(own === 2 || own === 3, `추정인 달 ${own}`);
   assert.equal(await page.locator('#profit-chart rect.p-rev.ext').count(), 7 - own);
   assert.equal(await page.locator('#profit-chart rect.p-rev:not(.ext)').count(), own);
   assert.match(await page.locator('#profit-legend').innerText(), /카페24 집계\(순매출\)/);
@@ -103,7 +103,7 @@ test('판매 흐름: 점은 평소에 숨기고, 올린 날짜에서만 모든 �
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
   const b = await flow(page);
   assert.deepEqual([b.marks, b.marksShown, b.tip], [3, 'visible', true], '그날의 점 셋과 말풍선');
-  assert.match(await page.locator('#big-chart .tip').innerText(), /\d{4}-\d{2}-\d{2} 주 · 판매 수량\(장\)[\s\S]*아우터[\s\S]*상의[\s\S]*잡화/);
+  assert.match(await page.locator('#big-chart .tip').innerText(), /\d{4}-\d{2}-\d{2} 주 · 판매량\(장\)[\s\S]*아우터[\s\S]*상의[\s\S]*잡화/);
   await page.mouse.move(box.x + box.width * 0.6, box.y - 60);
   assert.equal((await flow(page)).tip, false, '벗어나면 닫힌다');
   // 상의를 끈다
@@ -259,27 +259,27 @@ test('알림: 급한 줄을 누르면 그 품목 줄을 열어 큰 그래프를 
   const goods = goodsList(3).map((g, i) => ({ ...g, first: i === 0 ? 8 : 200, speed: 5 }));
   const { page, errors } = await open(t, { fill: (shop) => { writeStock(shop, { goods, weeks: 2 }); writeGoods(shop, goods.map((g, i) => ({ ...g, price: i < 2 ? 50000 : null }))); } });
   const rows = page.locator('#alerts .alert-row');
-  assert.match(await rows.first().innerText(), /울 코트 2개가 품절이에요/);
+  assert.match(await rows.first().innerText(), /울 코트 2개 품절/);
   assert.equal(await page.locator('#alerts .alert-row button').count(), 0, '줄마다 단추를 두지 않는다');
   await rows.first().click();
   const card = page.locator('#item-card');
   await card.waitFor();
   assert.equal(await page.evaluate(() => document.querySelector('#item-card').previousElementSibling.dataset.item), '울 코트');
-  assert.match(await page.locator('#item-title').innerText(), /울 코트 · 만든 것과 판매 추이/);
+  assert.match(await page.locator('#item-title').innerText(), /울 코트 · 입고·판매 추이/);
   assert.ok(await page.locator('#item-chart svg').count());
   await page.locator('#trend-list .trow[data-item="울 코트"]').click();
   await card.waitFor({ state: 'hidden' });
-  // 급하지 않은 것은 '그 밖에' 한 줄에 종류의 이름과 수만 있다. 이름을 누르면 그 종류의 줄이 펼쳐진다
-  const ask = page.locator('#alerts .alert-row', { hasText: '판매가를 모르는 상품 1개' });
+  // 급하지 않은 것은 '기타' 한 줄에 종류의 이름과 수만 있다. 이름을 누르면 그 종류의 줄이 펼쳐진다
+  const ask = page.locator('#alerts .alert-row', { hasText: '판매가 미등록 상품 1개' });
   assert.equal(await ask.count(), 0);
-  assert.match(await page.locator('#alerts .todo-line').innerText(), /그 밖에[\s\S]*판매가 모름\s*1/);
+  assert.match(await page.locator('#alerts .todo-line').innerText(), /기타[\s\S]*판매가 미등록\s*1/);
   await page.locator('#alerts .todo[data-kind="noprice"]').click();
   await ask.click();
   assert.equal(await page.locator('#chat-text').inputValue(), '판매가를 모르는 상품 알려 줘');
   assert.deepEqual(errors, []);
   const quiet = await open(t, { fill: (shop) => writeStock(shop, { goods: goodsList(2), weeks: 0 }) });
-  assert.equal(await quiet.page.locator('#alerts').innerText(), '지금 급한 것은 없어요');
-  assert.match(await quiet.page.locator('#profit-head').innerText(), /그 사이 팔린 것이 쌓여요/);
+  assert.equal(await quiet.page.locator('#alerts').innerText(), '확인할 알림 없음');
+  assert.match(await quiet.page.locator('#profit-head').innerText(), /재고를 한 번 더 가져오면 표시/);
   // 처음 가져온 날: 자료 부족 딱지도 탭도 없고, 탭 줄에는 '전체 N'만 남는다
   assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), []);
   assert.deepEqual(await quiet.page.locator('#trend-filter .chip').allInnerTexts(), ['전체 2']);
@@ -287,7 +287,7 @@ test('알림: 급한 줄을 누르면 그 품목 줄을 열어 큰 그래프를 
   assert.deepEqual(quiet.errors, []);
 });
 
-test('알림: 까닭 없이 늘어난 재고는 그 줄을 눌러 까닭 단추를 펴고, 고르면 장부에 적고 알림이 사라진다', { skip, timeout: 90000 }, async (t) => {
+test('알림: 사유 미확인 재고는 그 줄을 눌러 사유 단추를 펴고, 고르면 장부에 적고 알림이 사라진다', { skip, timeout: 90000 }, async (t) => {
   const goods = goodsList(1);
   const { page, errors, shop } = await open(t, { fill: (s) => {
     writeStock(s, { goods, weeks: 1 });
@@ -298,9 +298,11 @@ test('알림: 까닭 없이 늘어난 재고는 그 줄을 눌러 까닭 단추�
   } });
   const row = page.locator('#alerts .alert-row[data-kind="unexplained"]');
   if (!(await row.count())) await page.locator('#alerts .todo[data-kind="unexplained"]').click(); // 급한 정도가 낮으면 '그 밖에'에 접혀 있다
-  assert.equal(await row.locator('.alert-text').innerText(), '울 코트 검정 M 30장이 까닭 없이 늘었어요');
+  assert.equal(await row.locator('.alert-text').innerText(), '울 코트 검정 M 재고 30장 증가 · 사유 미확인');
   await row.locator('.alert-text').click();
-  assert.match(await row.locator('.ask-hint').innerText(), /사이에 늘었어요/);
+  assert.match(await row.locator('.ask-hint').innerText(), /^증가 사유 \(\d+월 \d+일(~\d+월 \d+일)?\)/);
+  assert.doesNotMatch(await row.locator('.ask-hint').innerText(), /(\d+월 \d+일)~\1/, '같은 날이면 한 번만 쓴다');
+  assert.deepEqual(await row.locator('.ask-btns button').allInnerTexts(), ['리오더', '반품', '미확인']);
   await row.getByRole('button', { name: '리오더' }).click();
   await page.locator('#alerts .alert-row[data-kind="unexplained"]').waitFor({ state: 'detached' });
   assert.match(fs.readFileSync(path.join(shop, '장부', '기록.csv'), 'utf8'), /울 코트,검정\/M,리오더,30,/);
@@ -318,7 +320,7 @@ test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제�
   const tip = page.locator('#help-tip');
   const box = (loc) => loc.evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; });
   const heads = page.locator('#view-stock th:has(.help)');
-  const texts = [/^품절 임박 리오더가 들어오기 전에 소진될 품목\s*판매 부진 .*12주보다 오래 걸릴 품목$/s, /^최근 4주 동안의 주당 판매 수량/, /^지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수$/, /^입고 수량 가운데 판매된 비율$/];
+  const texts = [/^품절 임박 리오더 입고 전 소진 예상\s*판매 부진 최근 4주 판매 없음 또는 소진까지 12주 초과$/s, /^최근 4주 동안의 주당 판매량/, /^지금 판매 속도로 재고가 모두 팔리기까지 걸리는 주 수$/, /^입고 수량 가운데 판매된 비율$/];
   for (let i = 0; i < 4; i++) {
     const icon = heads.nth(i).locator('.help');
     assert.equal(await icon.getAttribute('aria-label'), '설명');
@@ -387,7 +389,7 @@ test('설명 ⓘ: 재고 표 머리 넷, 소진율 덩어리, 기록 목록 제�
   await tp.locator('#view-stock th .help').first().waitFor();
   await tp.locator('#view-stock th .help').nth(1).tap();
   await tp.locator('#help-tip').waitFor();
-  assert.match(await tp.locator('#help-tip').innerText(), /^최근 4주 동안의 주당 판매 수량/);
+  assert.match(await tp.locator('#help-tip').innerText(), /^최근 4주 동안의 주당 판매량/);
   await tp.touchscreen.tap(8, 8);
   assert.equal(await tp.locator('#help-tip').isHidden(), true);
   await touch.close();

@@ -21,7 +21,7 @@
 
   <section class="card part"><div class="card-top"><div><h2>단추</h2></div></div>
     <div class="part-row">
-      <figure><button type="button" class="btn">원가 알려 주기</button><figcaption>.btn</figcaption></figure>
+      <figure><button type="button" class="btn">원가 입력</button><figcaption>.btn</figcaption></figure>
       <figure><button type="button" class="btn fetch">재고 가져오기</button><figcaption>.btn.fetch · 본문에 하나</figcaption></figure>
       <figure><button type="button" class="btn primary">적기</button><figcaption>.btn.primary</figcaption></figure>
       <figure><button type="button" class="btn ghost">끄기</button><figcaption>.btn.ghost</figcaption></figure>
@@ -38,7 +38,7 @@
       <figure><span class="st ok"><i></i>카페24 연결됨</span><figcaption>.st.ok</figcaption></figure>
       <figure><span class="st"><i></i>Claude 확인 중</span><figcaption>.st</figcaption></figure>
       <figure><span class="st last">오늘 오후 3:12 확인</span><figcaption>.st.last</figcaption></figure>
-      <figure><span class="st auto-note warn">로그인이 풀려 쉬는 중</span><figcaption>.auto-note.warn</figcaption></figure>
+      <figure><span class="st auto-note warn">로그인 만료 · 자동 가져오기 중지</span><figcaption>.auto-note.warn</figcaption></figure>
     </div>
   </section>
 
@@ -55,14 +55,14 @@
   <section class="card part"><div class="card-top"><div><h2>설명</h2></div></div>
     <div class="part-row">
       <figure><span>소진율<button type="button" class="help" aria-label="설명" aria-describedby="help-tip" data-help="입고 수량 가운데 판매된 비율"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></span><figcaption>.help · 칸 이름과 제목 옆</figcaption></figure>
-      <figure><span>상태<button type="button" class="help" aria-label="설명" aria-describedby="help-tip" data-help="**품절 임박** 리오더가 들어오기 전에 소진될 품목"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></span><figcaption>**굵게**는 말풍선에서 굵게</figcaption></figure>
+      <figure><span>상태<button type="button" class="help" aria-label="설명" aria-describedby="help-tip" data-help="**품절 임박** 리오더 입고 전 소진 예상"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button></span><figcaption>**굵게**는 말풍선에서 굵게</figcaption></figure>
     </div>
     <p class="part-note">.help · 올리거나 키보드로 가면 아래에 #help-tip(.help-tip)이 뜬다. 만들 때는 helpIcon(글)</p>
   </section>
 
   <section class="card part"><div class="card-top"><div><h2>딱지</h2></div></div>
     <div class="part-row">
-      <figure><span class="tag" title="판매가 × 팔린 수로 어림했어요">판매가 기준 어림</span><figcaption>.tag · 풀이는 title</figcaption></figure>
+      <figure><span class="tag" title="판매가 × 판매량으로 추정했어요">판매가 기준 추정</span><figcaption>.tag · 풀이는 title</figcaption></figure>
       <figure><span class="tbadge rising">판매 증가</span><figcaption>.tbadge.rising</figcaption></figure>
       <figure><span class="tbadge slowing">증가세 둔화</span><figcaption>.slowing</figcaption></figure>
       <figure><span class="tbadge steady">판매 유지</span><figcaption>.steady</figcaption></figure>
@@ -72,7 +72,7 @@
     <div class="part-row">
       <figure><span class="pill soldout">품절</span><figcaption>.pill.soldout</figcaption></figure>
       <figure><span class="pill urgent">품절 임박</span><figcaption>.urgent</figcaption></figure>
-      <figure><span class="pill thin">재고 적음</span><figcaption>.thin</figcaption></figure>
+      <figure><span class="pill thin">재고 부족</span><figcaption>.thin</figcaption></figure>
       <figure><span class="pill ok">적정</span><figcaption>.ok</figcaption></figure>
       <figure><span class="pill stale">판매 부진</span><figcaption>.stale</figcaption></figure>
       <figure><span class="src">카페24</span><figcaption>.src</figcaption></figure>
@@ -82,25 +82,25 @@
   <section class="card part"><div class="card-top"><div><h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>알림</h2></div></div>
     <ul class="alert-list">
       <li class="alert-row hot act" role="button" tabindex="0"><i class="alert-dot" aria-hidden="true"></i><span class="alert-text">패딩 조끼 카키 M 품절</span></li>
-      <li class="todo-line"><span class="todo-label">그 밖에</span><button type="button" class="todo" aria-expanded="true">원가 모름<b>1</b></button><button type="button" class="todo" aria-expanded="false">리오더 기간 모름<b>1</b></button></li>
-      <li class="alert-row act" role="button" tabindex="0"><i class="alert-dot" aria-hidden="true"></i><span class="alert-text">원가를 모르는 상품 1개는 마진에 넣지 못했어요</span></li>
+      <li class="todo-line"><span class="todo-label">기타</span><button type="button" class="todo" aria-expanded="true">원가 미등록<b>1</b></button><button type="button" class="todo" aria-expanded="false">리오더 기간 미입력<b>1</b></button></li>
+      <li class="alert-row act" role="button" tabindex="0"><i class="alert-dot" aria-hidden="true"></i><span class="alert-text">원가 미등록 상품 1개 · 마진에서 제외</span></li>
     </ul>
-    <p class="part-note">.alert-row.hot.act · .todo-line · .todo · 급한 것은 줄로(세 줄까지), 나머지는 "그 밖에" 한 줄. 줄 자체를 누른다</p>
+    <p class="part-note">.alert-row.hot.act · .todo-line · .todo · 급한 것은 줄로(세 줄까지), 나머지는 "기타" 한 줄. 줄 자체를 누른다</p>
   </section>
 
-  <section class="card part"><div class="card-top"><div><h2>숫자</h2></div><span class="tag">판매가 기준 어림</span></div>
+  <section class="card part"><div class="card-top"><div><h2>숫자</h2></div><span class="tag">판매가 기준 추정</span></div>
     <div class="profit-head">
       <p class="pwhen">12월 (진행 중, 16일까지) 매출</p>
       <p class="pbig"><b>1,096만</b><small>원</small><span class="delta up">+12%</span></p>
       <p class="pprev">지난달 같은 기간 978만원</p>
-      <p class="pmore">마진 672만원 · 팔린 수 132장</p>
+      <p class="pmore">마진 672만원 · 판매량 132장</p>
     </div>
     <p class="part-note">.pwhen · .pbig · .pprev · .pmore · 덩어리마다 큰 숫자 하나</p>
     <div class="tiles">
       <button type="button" class="tile"><span class="label">판매량</span><span class="value">5<small>장</small></span><span class="foot">12월 15일 ~ 12월 16일</span></button>
-      <button type="button" class="tile"><span class="label">남은 재고</span><span class="value">132<small>장</small></span><span class="foot">품목 22개</span></button>
-      <button type="button" class="tile"><span class="label">소진율</span><span class="value">93%</span><span class="foot">만든 1,851장 중 1,719장 판매</span></button>
-      <button type="button" class="tile alert"><span class="label">리오더 볼 품목</span><span class="value">2<small>개</small></span><span class="foot"></span></button>
+      <button type="button" class="tile"><span class="label">현재 재고</span><span class="value">132<small>장</small></span><span class="foot">품목 22개</span></button>
+      <button type="button" class="tile"><span class="label">소진율</span><span class="value">93%</span><span class="foot">입고 1,851장 중 1,719장 판매</span></button>
+      <button type="button" class="tile alert"><span class="label">리오더 대상</span><span class="value">2<small>개</small></span><span class="foot"></span></button>
     </div>
     <p class="part-note">.tiles · .tile · 상자 없이 한 줄</p>
   </section>
@@ -113,7 +113,7 @@
     <div class="ask"><p class="ask-q">울 코트 검정 M 원가를 74,000원으로 적을까요?</p><div class="ask-btns"><button type="button" class="btn primary">네</button><button type="button" class="btn">아니요</button></div></div>
     <p class="part-note">.ask · 바꾸기 전에 받는 확인</p>
     <div class="update-bar" role="progressbar" aria-label="새 판으로 바꾸는 중"><i class="p-swap"></i></div>
-    <p class="part-note">.update-bar · 새 판으로 바꾸는 동안의 진행 막대(어림). 단계마다 .p-get, .p-wait, .p-swap, .p-restart</p>
+    <p class="part-note">.update-bar · 새 판으로 바꾸는 동안의 진행 막대(추정). 단계마다 .p-get, .p-wait, .p-swap, .p-restart</p>
   </section>
 
   <section class="card part"><div class="card-top"><div><h2>대화</h2></div></div>
@@ -131,7 +131,7 @@
         <div class="doing"><i></i><span>생각하는 중</span></div>
       </div>
       <div class="chat-foot">
-        <div class="chat-quick"><button type="button" class="chip">이번 주 뭐 팔렸어?</button><button type="button" class="chip">리오더 볼 거 있어?</button></div>
+        <div class="chat-quick"><button type="button" class="chip">이번 주 뭐 팔렸어?</button><button type="button" class="chip">리오더 대상 있어?</button></div>
         <div class="chat-form"><textarea rows="1" placeholder="궁금한 것을 적어 주세요" aria-label="할 말"></textarea><button type="button" id="chat-send" class="btn primary">보내기</button></div>
       </div>
     </div>

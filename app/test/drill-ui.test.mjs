@@ -180,6 +180,6 @@ test('일별: 마지막으로 가져온 뒤의 날은 자료 없음(점선), 팔
     assert.match(await page.locator('#profit-legend').innerText(), /자료 없음/);
   }
   await page.mouse.move(...await center(page.locator('#profit-chart svg.days rect.hit').nth(d - 1)));
-  assert.match(await page.locator('#profit-chart .tip').innerText(), /0원\s*매출\(어림\)/);
+  assert.match(await page.locator('#profit-chart .tip').innerText(), /0원\s*매출\(추정\)/);
   assert.deepEqual(errors, []);
 });

@@ -1,10 +1,10 @@
 /* 재고 계산. 화면이 브라우저에서 이 파일로 셈하고, 시험은 Node에서 같은 파일을 불러 쓴다.
 
    기록 한 줄의 src는 어디서 왔는지다.
-   - base:   시작점. 처음 가져온 재고와 그때까지 팔린 수. 재고와 소진율에는 들어가고, 판매 흐름과 주평균 판매에는 들어가지 않는다
+   - base:   기초. 처음 가져온 재고와 그때까지 팔린 수. 재고와 소진율에는 들어가고, 판매 흐름과 주평균 판매에는 들어가지 않는다
    - cafe24: 두 번 가져온 재고를 견주어 나온 판매·환불
    - book:   장부(기록.csv)에 적은 것
-   - open:   아직 까닭을 모르는 차이. 재고가 카페24와 맞도록 셈에만 넣고 목록에는 보이지 않는다
+   - open:   아직 사유를 모르는 차이. 재고가 카페24와 맞도록 셈에만 넣고 목록에는 보이지 않는다
    sign이 있으면 종류의 sign 대신 쓴다 */
 (function (root) {
   'use strict';
@@ -259,10 +259,10 @@
     return { start: fmtDate(start), days, options: opts };
   }
 
-  /* 한 상품(색상·사이즈 합계)의 하루 단위 흐름 (개요 '만든 것과 판매 추이'). 상품의 첫 기록 날부터 마지막 날까지.
-     sold: 그날 판매(판매 + 지인 판매 − 환불, 시작점은 빼고), cum: 누적 판매(시작점까지 팔린 수에서 시작),
+  /* 한 상품(색상·사이즈 합계)의 하루 단위 흐름 (개요 '입고·판매 추이'). 상품의 첫 기록 날부터 마지막 날까지.
+     sold: 그날 판매(판매 + 지인 판매 − 환불, 기초는 빼고), cum: 누적 판매(기초까지 판매된 수에서 시작),
      stock: 그날 끝의 재고, ceiling: 누적 입고(초도 + 리오더).
-     steps: 입고가 있던 날·종류마다 하나 {i, date, kind: '시작점'|'초도'|'리오더', n(리오더 순번, 날짜 순), qty}.
+     steps: 입고가 있던 날·종류마다 하나 {i, date, kind: '기초'|'초도'|'리오더', n(리오더 순번, 날짜 순), qty}.
      마지막 날의 cum·stock·ceiling은 compute의 상품 sold·left·made와 같다 */
   function itemFlow(settings, options, records, item) {
     const sign = {};
@@ -283,7 +283,7 @@
       else if (r.type === T_REFUND) soldAt[i] -= q;
       if (r.type === T_FIRST || r.type === T_REORDER) {
         inD[i] += q;
-        const kind = r.src === 'base' ? '시작점' : r.type;
+        const kind = r.src === 'base' ? '기초' : r.type;
         const sk = i + kind;
         const st = stepAt[sk] || (stepAt[sk] = { i, date: fmtDate(d), kind, n: 0, qty: 0 });
         st.qty += q;

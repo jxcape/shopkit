@@ -16,12 +16,12 @@
     jumpRatio: 2,          // 급상승 품목: 최근 7일이 그 전 주들 평균의 두 배 이상이고
     jumpMinQty: 5,         //   최근 7일에 5장 이상 팔렸고
     jumpMinDiff: 4,        //   4장 넘게 늘었을 때
-    runOutMinQty: 2,       // 리오더 전에 바닥: 최근 4주에 2장 이상 팔린 품목만(한 장 팔린 것으로 속도를 믿지 않는다)
+    runOutMinQty: 2,       // 입고 전 품절 예상: 최근 4주에 2장 이상 팔린 품목만(한 장 팔린 것으로 속도를 믿지 않는다)
     // 품목별 추이
     stepMinQty: 2,         // 한 주 사이 속도가 2장 넘게, 그리고
     stepRatio: 0.25,       //   큰 쪽의 25% 넘게 바뀌어야 바뀐 것으로 본다
     slowHalf: 0.5,         // 증가세 둔화: 이번에 는 폭이 그 전에 는 폭의 절반 이하
-    soonWeeks: 2,          // 2주 안에 리오더 고민: 버티는 기간이 리오더 기간 + 2주 안
+    soonWeeks: 2,          // 2주 내 리오더 검토: 버티는 기간이 리오더 기간 + 2주 안
     stopWeeks: 12,         // 판매 감소이고 12주 넘게 버티면 '더 만들지 않기'
     sparkWeeks: 8,         // 작은 선에 그리는 주 수
     // 수익
@@ -33,13 +33,13 @@
   };
   // 판단 한 줄. rank가 작을수록 위로
   const DECISIONS = {
-    now: { text: '지금 리오더', rank: 0 },
-    soldoutSelling: { text: '품절 · 리오더 고민', rank: 1 },
-    soon: { text: '2주 안에 리오더 고민', rank: 2 },
-    askReorder: { text: '리오더 기간을 알려 주세요', rank: 3 },
-    watch: { text: '지켜보기', rank: 4 },
+    now: { text: '리오더 필요', rank: 0 },
+    soldoutSelling: { text: '품절 · 리오더 검토', rank: 1 },
+    soon: { text: '2주 내 리오더 검토', rank: 2 },
+    askReorder: { text: '리오더 기간 미입력', rank: 3 },
+    watch: { text: '추이 관찰', rank: 4 },
     wait: { text: '–', rank: 5 },
-    stop: { text: '더 만들지 않기', rank: 6 },
+    stop: { text: '리오더 중단', rank: 6 },
     soldout: { text: '품절', rank: 7 },
   };
 
@@ -337,7 +337,7 @@
   const changeOf = (a, b) => ({ qty: b.qty ? (a.qty - b.qty) / b.qty : null, revenue: b.revenue ? (a.revenue - b.revenue) / b.revenue : null, margin: b.margin ? (a.margin - b.margin) / b.margin : null });
 
   /* 알림: [{kind, level, text, action}] 급한 순(level이 클수록 위). today: 'YYYY-MM-DD'(이 PC의 오늘).
-     action: {type:'item', item} 그 품목 줄로 / {type:'chat', text} 채팅 입력칸에 / {type:'ask', card} 까닭 고르기 / {type:'fetch'} 재고 가져오기 */
+     action: {type:'item', item} 그 품목 줄로 / {type:'chat', text} 채팅 입력칸에 / {type:'ask', card} 사유 고르기 / {type:'fetch'} 재고 가져오기 */
   function alerts(S, today, D = days(S), list = items(S, D)) {
     const c = S.computed, out = [];
     const push = (kind, level, text, action) => out.push({ kind, level, text, action });
@@ -350,19 +350,19 @@
       const safe = S.options[i].safe;
       let kind = null, note = '';
       if (o.left <= 0 && o.made > 0) { if (D.covered < RULES.minDays || recent28 > 0) kind = 'soldout'; }
-      else if (o.alert_kind === 'reorder' && recent28 >= RULES.runOutMinQty) { kind = 'runout'; note = `${fmt(o.left)}장 남음, 한 주에 ${fmt1(o.rate4)}장 팔림`; }
-      else if (safe > 0 && o.left > 0 && o.left <= safe) { kind = 'safe'; note = `${fmt(o.left)}장 남음, 안전재고 ${fmt(safe)}장`; }
+      else if (o.alert_kind === 'reorder' && recent28 >= RULES.runOutMinQty) { kind = 'runout'; note = `재고 ${fmt(o.left)}장 · 주평균 판매 ${fmt1(o.rate4)}장`; }
+      else if (safe > 0 && o.left > 0 && o.left <= safe) { kind = 'safe'; note = `재고 ${fmt(o.left)}장 · 안전재고 ${fmt(safe)}장`; }
       if (!kind) return;
       const k = o.item + '\u0001' + kind;
       if (!byItem.has(k)) byItem.set(k, { item: o.item, kind, opts: [] });
       byItem.get(k).opts.push({ name, note });
     });
     const LV = { soldout: 100, runout: 90, safe: 80 };
-    const WHAT = { soldout: '품절', runout: '리오더가 오기 전에 바닥나요', safe: '안전재고 아래예요' };
+    const WHAT = { soldout: '품절', runout: '입고 전 품절 예상', safe: '안전재고 미달' };
     for (const g of byItem.values()) {
       const one = g.opts.length === 1, o = g.opts[0];
       const who = one ? [g.item, o.name].filter(Boolean).join(' ') : g.item;
-      const text = one ? `${who} ${WHAT[g.kind]}${o.note ? ` · ${o.note}` : ''}` : `${who} ${g.opts.length}개가 ${WHAT[g.kind] === '품절' ? '품절이에요' : WHAT[g.kind]} · ${g.opts.map((x) => x.name || '기본').slice(0, 4).join(', ')}${g.opts.length > 4 ? ' …' : ''}`;
+      const text = one ? `${who} ${WHAT[g.kind]}${o.note ? ` · ${o.note}` : ''}` : `${who} ${g.opts.length}개 ${WHAT[g.kind]} · ${g.opts.map((x) => x.name || '기본').slice(0, 4).join(', ')}${g.opts.length > 4 ? ' …' : ''}`;
       push(g.kind, LV[g.kind], text, { type: 'item', item: g.item });
     }
     // 판매·수익 증감: 최근 7일과 그 전 7일
@@ -387,28 +387,31 @@
       if (qtyMoved || revMoved || marMoved) {
         const up = qtyMoved ? a.qty > b.qty : revMoved ? a.revenue > b.revenue : a.margin > b.margin;
         const part = (label, x, y, unit) => `${label} ${fmt(y)}${unit} → ${fmt(x)}${unit}${y ? ` (${pct(x, y) > 0 ? '+' : ''}${pct(x, y)}%)` : ''}`;
-        const parts = [part('팔린 수', a.qty, b.qty, '장'), revMoved || (qtyMoved && b.revenue > 0) ? part('매출', a.revenue, b.revenue, '원') : null, marMoved ? part('마진', a.margin, b.margin, '원') : null].filter(Boolean);
-        push(up ? 'up' : 'down', up ? 50 : 70, `최근 7일 판매가 그 전 7일보다 ${up ? '늘었어요' : '줄었어요'} · ${parts.join(', ')}`, { type: 'chat', text: up ? '최근 7일에 뭐가 많이 팔렸어?' : '최근 7일에 판매가 왜 줄었는지 품목별로 봐 줘' });
+        const parts = [part('판매량', a.qty, b.qty, '장'), revMoved || (qtyMoved && b.revenue > 0) ? part('매출', a.revenue, b.revenue, '원') : null, marMoved ? part('마진', a.margin, b.margin, '원') : null].filter(Boolean);
+        push(up ? 'up' : 'down', up ? 50 : 70, `최근 7일 판매 ${up ? '증가' : '감소'} (직전 7일 대비) · ${parts.join(', ')}`, { type: 'chat', text: up ? '최근 7일에 뭐가 많이 팔렸어?' : '최근 7일에 판매가 왜 줄었는지 품목별로 봐 줘' });
       }
       // 급상승 품목
       for (const x of list) {
         if (x.v.length < 2) continue;
         const before = x.v.slice(1, 3), base = sum(before) / before.length;
         if (x.v[0] >= RULES.jumpMinQty && x.v[0] >= RULES.jumpRatio * base && x.v[0] - base > RULES.jumpMinDiff) {
-          push('jump', 60, `${x.item} 판매가 갑자기 늘었어요 · 최근 7일 ${fmt(x.v[0])}장 (그 전 ${before.length === 1 ? '7일' : `${before.length}주 평균`} ${fmt(base)}장)`, { type: 'item', item: x.item });
+          push('jump', 60, `${x.item} 판매 급증 · 최근 7일 ${fmt(x.v[0])}장 (직전 ${before.length === 1 ? '7일' : `${before.length}주 평균`} ${fmt(base)}장)`, { type: 'item', item: x.item });
         }
       }
     }
     // 이력에 문제가 될 것
     const daysOld = today && S.last ? Math.round((parseDate(today) - parseDate(S.last.date)) / DAY) : 0;
-    if (!S.example && daysOld >= RULES.staleDays) push('stale', 85, `재고를 가져온 지 ${daysOld}일 됐어요 · 그 뒤의 판매는 아직 숫자에 없어요`, { type: 'fetch' });
-    for (const card of S.cards || []) push('unexplained', 45, `${card.label} ${fmt(Math.abs(card.qty))}장이 ${card.qty > 0 ? '까닭 없이 늘었어요' : '까닭 없이 줄었어요'}`, { type: 'ask', card });
+    if (!S.example && daysOld >= RULES.staleDays) push('stale', 85, `마지막 재고 가져오기 ${daysOld}일 전 · 이후 판매 미반영`, { type: 'fetch' });
+    // 직접 센 재고가 카페24와 다르거나 재고가 0보다 적은 품목(재고 탭의 '재고 불일치' 보기와 같은 품목)
+    const mismatch = (c.options || []).filter((o) => !o.gone && (o.alert_kind === 'count' || o.alert_kind === 'negative')).length;
+    if (mismatch) push('mismatch', 50, `재고 불일치 품목 ${mismatch}개`, { type: 'view', view: 'check' });
+    for (const card of S.cards || []) push('unexplained', 45, `${card.label} 재고 ${fmt(Math.abs(card.qty))}장 ${card.qty > 0 ? '증가' : '감소'} · 사유 미확인`, { type: 'ask', card });
     if (!S.example) {
       const pr = profit(S, D);
-      if (pr.noPrice) push('noprice', 32, `판매가를 모르는 상품 ${pr.noPrice}개는 매출에 넣지 못했어요`, { type: 'chat', text: '판매가를 모르는 상품 알려 줘' });
-      if (pr.noCost) push('nocost', 30, `원가를 모르는 상품 ${pr.noCost}개는 마진에 넣지 못했어요`, { type: 'chat', text: '원가를 모르는 상품 알려 줘' });
-      if (c.reorder_weeks == null && list.some((x) => x.pace > 0)) push('noreorder', 25, '리오더가 며칠 걸리는지 몰라서 바닥나는 때를 알릴 수 없어요', { type: 'chat', text: '리오더는 보통 ' });
-      if (S.unused) push('unused', 20, `재고관리를 안 쓰는 품목 ${S.unused}개는 셈에서 뺐어요${S.unusedNames && S.unusedNames.length ? ` · ${S.unusedNames.slice(0, 3).join(', ')}${S.unused > 3 ? ' …' : ''}` : ''}`, { type: 'chat', text: '재고관리를 안 쓰는 품목은 어떻게 켜?' });
+      if (pr.noPrice) push('noprice', 32, `판매가 미등록 상품 ${pr.noPrice}개 · 매출에서 제외`, { type: 'chat', text: '판매가를 모르는 상품 알려 줘' });
+      if (pr.noCost) push('nocost', 30, `원가 미등록 상품 ${pr.noCost}개 · 마진에서 제외`, { type: 'chat', text: '원가를 모르는 상품 알려 줘' });
+      if (c.reorder_weeks == null && list.some((x) => x.pace > 0)) push('noreorder', 25, '리오더 기간 미입력 · 품절 예상 계산 불가', { type: 'chat', text: '리오더는 보통 ' });
+      if (S.unused) push('unused', 20, `재고관리 미사용 품목 ${S.unused}개 · 계산에서 제외${S.unusedNames && S.unusedNames.length ? ` · ${S.unusedNames.slice(0, 3).join(', ')}${S.unused > 3 ? ' …' : ''}` : ''}`, { type: 'chat', text: '재고관리를 안 쓰는 품목은 어떻게 켜?' });
     }
     out.sort((a, b) => b.level - a.level);
     return out;
