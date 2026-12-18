@@ -40,7 +40,8 @@ export class Office {
   /* 마지막으로 쓴 쇼핑몰. 파일만 남고 연결 정보가 지워졌어도 파일에서 알아낸다 */
   lastMall() { return this.#files().mall; }
   /* 가장 최근 상품 목록 파일에 있는 상품코드들. 파일이 없으면 null */
-  knownGoods(mall) { const g = readGoodsFile(this.shop, mall); return g.size ? new Set(g.keys()) : null; }
+  // 사진 칸이 없는 옛 파일이면 빈 Set: 모든 상품을 처음 보는 것으로 보고 그날 상품 목록을 다시 읽는다(사진을 받으러)
+  knownGoods(mall) { const g = readGoodsFile(this.shop, mall); if (!g.size) return null; return [...g.values()].some((x) => x.image === null) ? new Set() : new Set(g.keys()); }
   /* 화면 자료는 받은 파일, 장부, 가게 정보가 바뀌었을 때만 다시 셈한다. 받은 파일이 천 개쯤이면 한 번 셈하는 데 0.1초가 넘는다 */
   #made = { key: null, out: null };
   #build() {

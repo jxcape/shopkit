@@ -161,7 +161,7 @@ export function build({ snapshots, book = [], counts = [], info = {}, goods = ne
     const count = isGone ? null : countBy.get(code);
     const g = goods.get(row.상품코드) ?? {};
     const o = {
-      code, item, color, size, product: row.상품코드, name, option: row.품목명, gone: isGone, price: g.price ?? null, cost: g.cost ?? null, category: g.category ?? '', image: '',
+      code, item, color, size, product: row.상품코드, name, option: row.품목명, gone: isGone, price: g.price ?? null, cost: g.cost ?? null, category: g.category ?? '', image: g.image ?? '',
       safe: isGone ? null : toInt(row.안전재고 ?? '') ?? null,
       counted: count ? count.수량 : null, counted_date: count ? count.날짜 : null,
       rate_days: !isGone && rateDays >= MIN_DAYS ? rateDays : null,

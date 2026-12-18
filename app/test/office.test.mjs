@@ -116,3 +116,13 @@ test('가져오기: 카페24 월별 매출도 바뀌었을 때만 받은파일�
   await office.fetch();
   assert.deepEqual([files(), office.state().monthly.rows[1].net], [2, 50000], '못 읽었으면 지난번 것');
 });
+
+test('처음 보는 상품을 가리는 목록: 상품 목록 파일이 없으면 null, 이미지 칸이 없는 옛 파일이면 빈 목록(그날 사진을 받으러 다시 읽게), 있으면 상품코드들', (t) => {
+  const { shop, office } = make(t);
+  assert.equal(office.knownGoods('mall'), null);
+  const file = (name, text) => fs.writeFileSync(path.join(shop, '받은파일', name), '\ufeff' + text);
+  file('2026-03-15_상품_0900.csv', '몰아이디,상품코드,상품명,판매가,공급가,분류\r\nmall,P1,코트,1000,,\r\n');
+  assert.deepEqual([...office.knownGoods('mall')], []);
+  file('2026-03-16_상품_0900.csv', '몰아이디,상품코드,상품명,판매가,공급가,분류,이미지\r\nmall,P1,코트,1000,,,\r\nmall,P2,비니,500,,,https://ecimg.cafe24img.com/pg1/mall/web/product/tiny/a.jpg\r\n');
+  assert.deepEqual([...office.knownGoods('mall')], ['P1', 'P2']);
+});

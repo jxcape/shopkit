@@ -44,7 +44,7 @@ const fixture = fs.readFileSync(new URL('./fixture/stock-page-fixture.html', imp
 // 상품 목록과 월별 매출: 진짜 화면(fixture)에 줄만 바꿔 넣는다
 const GOODS = fs.readFileSync(new URL('./fixture/goods-list-fixture.html', import.meta.url), 'utf8');
 const GOODS_ROW = /<tr class="ec-product-manage-list"[\s\S]*?<\/tr>/.exec(GOODS)[0];
-const goodsPage = (items) => GOODS.replace(/<tbody class="center" id="product-list">[\s\S]*<\/tbody>/, `<tbody class="center" id="product-list">${items.map(([code, name, price]) => GOODS_ROW.replaceAll('P000000J', code).replace('샘플상품 2', name).replace('<td class="right">10,000</td>', `<td class="right">${price}</td>`)).join('')}</tbody>`).replace(/총 <strong>\d+<\/strong>개/, `총 <strong>${items.length}</strong>개`);
+const goodsPage = (items) => GOODS.replace(/<tbody class="center" id="product-list">[\s\S]*<\/tbody>/, `<tbody class="center" id="product-list">${items.map(([code, name, price, photo]) => GOODS_ROW.replace('//img.echosting.cafe24.com/thumb/44x44.gif', photo ?? '//img.echosting.cafe24.com/thumb/44x44.gif').replaceAll('P000000J', code).replace('샘플상품 2', name).replace('<td class="right">10,000</td>', `<td class="right">${price}</td>`)).join('')}</tbody>`).replace(/총 <strong>\d+<\/strong>개/, `총 <strong>${items.length}</strong>개`);
 const MONTHLY = fs.readFileSync(new URL('./fixture/monthly-empty.html', import.meta.url), 'utf8');
 const DAILY = fs.readFileSync(new URL('./fixture/daily-empty.html', import.meta.url), 'utf8');
 const dailyPage = (rows) => DAILY.replace(/(<caption>일별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
@@ -55,7 +55,9 @@ const SALE_DAYS = { [`${PREV}-03`]: 61000, [`${PREV}-15`]: 131000 };
 const monthlyPage = (rows) => MONTHLY.replace(/(<caption>월별 매출내역<\/caption>[\s\S]*?)<tbody class="empty">[\s\S]*?<\/tbody>/, (_, a) => `${a}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`);
 // 대분류(24 Outerwear, 25 Tops, 23 미진열)마다 들어 있는 상품
 const IN_CATEGORY = { 23: ['P0000102'], 24: ['P0000101'], 25: ['P0000101', 'P0000102'], 26: [], 27: [], 28: [] };
-const ITEMS = [['P0000101', '상품101', '39,000'], ['P0000102', '상품102', '49,000']];
+// 상품101에는 사진이 있다(작은목록이미지), 상품102는 사진이 없어 카페24의 빈 그림
+const PHOTO = '//ecimg.cafe24img.com/pg1/testmall/web/product/tiny/20261218/a.jpg';
+const ITEMS = [['P0000101', '상품101', '39,000', PHOTO], ['P0000102', '상품102', '49,000']];
 const head = /<table[\s\S]*<\/thead>/.exec(fixture)[0];
 /* 재고 화면 한 쪽. 진짜처럼 'N개씩보기'(name="limit")에 지금 기억된 수가 골라져 있다 */
 const stockPage = (rows, total, size) => `<!doctype html><meta charset="utf-8"><select class="fSelect" name="limit">${[1, 2, 10, 20, 100].map((v) => `<option value="${v}"${v === size ? ' selected="selected"' : ''}>${v}개씩보기</option>`).join('')}</select>${head}<tbody id="eStockManageTable">${rows.join('')}</tbody></table><p class="total">[상품 총 1개 / 품목 총 ${total}개]</p>`;
@@ -257,7 +259,7 @@ each('재고를 다 읽은 뒤 상품 목록(판매가, 대분류마다 거른 �
   const got = await m.c.fetchStock();
   assert.equal(got.rows.length, 3);
   // 미진열은 쓰지 않고, 두 대분류에 든 상품은 먼저 나온 대분류
-  assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: null, category: 'Outerwear' }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: 'Tops' }]);
+  assert.deepEqual(got.goods, [{ code: 'P0000101', name: '상품101', price: 39000, supply: null, category: 'Outerwear', image: 'https:' + PHOTO }, { code: 'P0000102', name: '상품102', price: 49000, supply: null, category: 'Tops', image: '' }]);
   assert.equal(got.monthly.length, 12);
   assert.deepEqual(got.monthly.filter((x) => x.net).map((x) => [x.month, x.net]), [[PREV, 192000]]);
   assert.ok(got.monthly.every((x) => /^\d{4}-\d{2}$/.test(x.month)));

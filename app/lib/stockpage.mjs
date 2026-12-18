@@ -154,7 +154,23 @@ function topCategory(cell) {
   return cat === '-' ? '' : cat;
 }
 
-/* { total: 상품 총 N개(없으면 null), rows: [{code, name, price, supply, category}], categories: [{no, name}] 대분류(고르는 칸에 있으면) }.
+/* 상품명 칸의 작은 사진(작은목록이미지, 긴 쪽 100px) 주소. 사진이 없는 상품은 카페24가 빈 그림(img.echosting.cafe24.com/thumb/44x44.gif)을 둔다.
+   대시보드가 이 주소를 그대로 띄우므로 카페24 사진 서버의 상품 사진(https, *.cafe24img.com·*.cafe24.com, 경로에 /web/product/)만 받고 나머지는 ''.
+   받는 범위는 http.mjs의 img-src와 같다. 2026-12-18 시험 쇼핑몰: //ecimg.cafe24img.com/pg…/쇼핑몰아이디/web/product/tiny/20261218/….jpg */
+export function photoUrl(src) {
+  let u;
+  try { u = new URL(String(src ?? '').trim(), 'https://cafe24.invalid'); } catch { return ''; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+  if (!/(^|\.)(cafe24img|cafe24)\.com$/.test(u.hostname) || !u.pathname.includes('/web/product/')) return '';
+  u.protocol = 'https:';
+  return u.href;
+}
+const photoIn = (cells) => {
+  for (const td of new Set(cells)) for (const img of all(td, (n) => n.tagName === 'img')) { const url = photoUrl(attr(img, 'src')); if (url) return url; }
+  return '';
+};
+
+/* { total: 상품 총 N개(없으면 null), rows: [{code, name, price, supply, category, image}], categories: [{no, name}] 대분류(고르는 칸에 있으면) }.
    판매가 칸이 없으면 PageError */
 export function readGoodsPage(html) {
   const doc = parse(html);
@@ -188,7 +204,7 @@ export function readGoodsPage(html) {
         const price = won(textOf(cell('price')));
         if (!name) throw new PageError(`상품명이 빔 (${code})`);
         if (price === null) throw new PageError(`판매가가 숫자가 아님 (${code})`);
-        rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cell('category') ? topCategory(cell('category')) : '' });
+        rows.push({ code, name, price, supply: cell('supply') ? won(textOf(cell('supply'))) : null, category: cell('category') ? topCategory(cell('category')) : '', image: photoIn(row) });
       }
     }
     return { total: total === null ? null : toInt(total), rows, categories, hasSupply: at.supply !== undefined, hasCategory: at.category !== undefined, size: pageSizeOf(doc) };
@@ -214,7 +230,7 @@ export async function readAllGoods(getPage, { maxPages = 1000, onFirst = () => {
 }
 
 /* 받은 파일에 적을 칸 (shop.mjs의 GOODS_COLUMNS 순서) */
-export const toGoodsCells = (g, mall) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? ''];
+export const toGoodsCells = (g, mall) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? '', g.image ?? ''];
 
 // ── 월별 매출 화면(통계 > 매출분석 > 월별 매출, /disp/admin/shop1/report/DailyMonthly)
 // 검색 칸은 POST 폼이지만 같은 이름으로 주소에 붙여도(GET) 받는다. 주문 경로(PC쇼핑몰, 모바일, 마켓 …) 체크 칸은 쇼핑몰마다 다르므로

@@ -37,8 +37,8 @@ const STOCK_FILE = /^(\d{4}-\d{2}-\d{2})_재고(?:_(\d{4}(?:\d{2})?))?\.csv$/;
 const GOODS_FILE = /^(\d{4}-\d{2}-\d{2})_상품(?:_(\d{4}(?:\d{2})?))?\.csv$/;
 const MONTHLY_FILE = /^(\d{4}-\d{2}-\d{2})_월매출(?:_(\d{4}(?:\d{2})?))?\.csv$/;
 const DAILY_FILE = /^(\d{4}-\d{2}-\d{2})_일매출(?:_(\d{4}(?:\d{2})?))?\.csv$/;
-/* 카페24 상품 목록에서 읽은 판매가·공급가·분류를 둘 때의 칸 */
-export const GOODS_COLUMNS = ['몰아이디', '상품코드', '상품명', '판매가', '공급가', '분류'];
+/* 카페24 상품 목록에서 읽은 판매가·공급가·분류·사진 주소를 둘 때의 칸. 이미지 칸은 0.3.18에 더했다(그 전 파일에는 없다) */
+export const GOODS_COLUMNS = ['몰아이디', '상품코드', '상품명', '판매가', '공급가', '분류', '이미지'];
 /* 카페24 월별 매출 화면의 달마다 숫자를 둘 때의 칸 */
 export const MONTHLY_COLUMNS = ['몰아이디', '월', '주문수', '품목수', '상품구매금액', '배송비', '할인', '쿠폰', '결제합계', '환불합계', '순매출'];
 /* 카페24 일별 매출 화면의 날마다 숫자. 읽은 달의 날은 매출이 없어도 0으로 한 줄씩 있다. 줄이 없는 날은 읽지 않은 날이다 */
@@ -137,7 +137,8 @@ export const readMonthlyFile = (shop, mall) => readSalesFile(shop, mall, MONTHLY
 /* 그 쇼핑몰의 가장 최근 일별 매출: { date: 읽은 날, rows: [{day, orders, …, net}] }. 없으면 null */
 export const readDailyFile = (shop, mall) => readSalesFile(shop, mall, DAILY_FILE, DAILY_COLUMNS, '날짜', 'day', /^\d{4}-\d{2}-\d{2}$/);
 
-/* 그 쇼핑몰의 가장 최근 상품 목록: Map(상품코드 → {name, price, supply, category}). 없으면 빈 Map */
+/* 그 쇼핑몰의 가장 최근 상품 목록: Map(상품코드 → {name, price, supply, category, image}). 없으면 빈 Map.
+   image는 사진 주소(없으면 ''), 이미지 칸이 없는 파일이면 null(사진을 아직 읽지 않음) */
 export function readGoodsFile(shop, mall) {
   const dir = inShop(shop, '받은파일');
   const names = listNames(dir).filter((n) => GOODS_FILE.test(n.normalize('NFC'))).sort((a, b) => (a.normalize('NFC') < b.normalize('NFC') ? 1 : -1));
@@ -145,12 +146,12 @@ export function readGoodsFile(shop, mall) {
     let lines;
     try { lines = parseCsv(fs.readFileSync(path.join(dir, n), 'utf8').replace(/^\ufeff/, '')).filter(({ cells }) => cells.some((c) => c.trim())); } catch { continue; }
     const head = (lines[0]?.cells ?? []).map((c) => clean(c));
-    if (!GOODS_COLUMNS.every((c) => head.includes(c))) continue;
+    if (!GOODS_COLUMNS.every((c) => c === '이미지' || head.includes(c))) continue;
     const at = (cells, c) => clean(cells[head.indexOf(c)] ?? '');
     const rows = lines.slice(1).filter(({ cells }) => at(cells, '몰아이디') === mall);
     if (!rows.length) continue; // 다른 쇼핑몰의 것
     const num = (t) => (/^\d+$/.test(t) ? Number(t) : null);
-    return new Map(rows.map(({ cells }) => [at(cells, '상품코드'), { name: at(cells, '상품명'), price: num(at(cells, '판매가')), supply: num(at(cells, '공급가')), category: at(cells, '분류') }]));
+    return new Map(rows.map(({ cells }) => [at(cells, '상품코드'), { name: at(cells, '상품명'), price: num(at(cells, '판매가')), supply: num(at(cells, '공급가')), category: at(cells, '분류'), image: head.includes('이미지') ? at(cells, '이미지') : null }]));
   }
   return new Map();
 }

@@ -10,7 +10,7 @@ import { addGoods, readGoodsBook } from '../lib/book.mjs';
 import { build } from '../lib/dashboard.mjs';
 import { planGoods, readGoods } from '../lib/goods.mjs';
 import { ensureShop, readGoodsFile, readMonthlyFile, readSnapshots, sameAsLast, saveGoods, saveMonthly, saveStock } from '../lib/shop.mjs';
-import { monthlyDefaults, PageError, readAllGoods, readGoodsPage, readMonthlyPage, toGoodsCells, toMonthlyCells } from '../lib/stockpage.mjs';
+import { monthlyDefaults, PageError, photoUrl, readAllGoods, readGoodsPage, readMonthlyPage, toGoodsCells, toMonthlyCells } from '../lib/stockpage.mjs';
 import { COLUMNS } from '../lib/stockfile.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shopkit-goods-'));
@@ -29,12 +29,38 @@ test('상품 목록 화면(진짜): 상품코드, 상품명, 판매가와 대분
   const r = readGoodsPage(REAL);
   assert.equal(r.total, 2);
   assert.deepEqual(r.rows, [
-    { code: 'P000000J', name: '샘플상품 2', price: 10000, supply: null, category: '' },
-    { code: 'P000000I', name: '샘플상품 1', price: 5000, supply: null, category: '' },
+    { code: 'P000000J', name: '샘플상품 2', price: 10000, supply: null, category: '', image: '' },
+    { code: 'P000000I', name: '샘플상품 1', price: 5000, supply: null, category: '', image: '' },
   ]);
   assert.deepEqual(r.categories.map((c) => [c.no, c.name]), [['23', '미진열'], ['24', 'Outerwear'], ['25', 'Tops'], ['26', 'Dresses'], ['27', 'Bottoms'], ['28', 'Accessories']]);
   assert.deepEqual([r.hasSupply, r.hasCategory], [false, false]);
-  assert.deepEqual(toGoodsCells(r.rows[1], 'm'), ['m', 'P000000I', '샘플상품 1', 5000, '', '']);
+  assert.deepEqual(toGoodsCells(r.rows[1], 'm'), ['m', 'P000000I', '샘플상품 1', 5000, '', '', '']);
+});
+
+// 2026-12-18 시험 쇼핑몰에 사진을 넣은 뒤의 진짜 줄: 상품명 칸의 <span class="frame"> 안에 작은목록이미지
+const PHOTO = '//ecimg.cafe24img.com/pg0000000000000000/testmall/web/product/tiny/20261218/7cb989aedb9eeb096f047bb932c32ba8.jpg';
+test('상품 목록 화면: 상품명 칸의 사진 주소를 읽고, 사진이 없는 상품(카페24의 빈 그림)은 빈 칸', () => {
+  const r = readGoodsPage(REAL.replace('//img.echosting.cafe24.com/thumb/44x44.gif', PHOTO));
+  assert.deepEqual(r.rows.map((x) => [x.code, x.image]), [['P000000J', 'https:' + PHOTO], ['P000000I', '']]);
+  assert.equal(toGoodsCells(r.rows[0], 'm')[6], 'https:' + PHOTO);
+});
+
+test('사진 주소: 카페24 사진 서버의 상품 사진만 https로 받는다', () => {
+  assert.equal(photoUrl(PHOTO), 'https:' + PHOTO);
+  assert.equal(photoUrl('http://testmall.cafe24.com/web/product/tiny/a.jpg'), 'https://testmall.cafe24.com/web/product/tiny/a.jpg');
+  for (const bad of ['//img.echosting.cafe24.com/thumb/44x44.gif', '/web/product/tiny/a.jpg', 'https://evil.example/web/product/a.jpg', 'https://cafe24img.com.evil.example/web/product/a.jpg',
+    'javascript:alert(1)', 'data:image/png;base64,AAAA', '', null]) assert.equal(photoUrl(bad), '', String(bad));
+});
+
+test('받은파일의 상품 목록: 사진 주소를 두고 읽는다. 이미지 칸이 없는 옛 파일은 image가 null이고 판매가·분류는 그대로 읽는다', () => {
+  const shop = newShop();
+  saveGoods(shop, [['m', 'P1', '코트', 1000, '', 'Outer', 'https:' + PHOTO], ['m', 'P2', '비니', 500, '', '', '']], new Date(2026, 11, 18, 9));
+  assert.deepEqual([...readGoodsFile(shop, 'm')].map(([c, g]) => [c, g.price, g.image]), [['P1', 1000, 'https:' + PHOTO], ['P2', 500, '']]);
+  assert.equal(readGoods(shop, 'm').get('P1').image, 'https:' + PHOTO);
+  const old = newShop();
+  fs.writeFileSync(path.join(old, '받은파일', '2026-12-17_상품_0900.csv'), '\ufeff몰아이디,상품코드,상품명,판매가,공급가,분류\r\nm,P1,코트,1000,,Outer\r\n');
+  assert.deepEqual([...readGoodsFile(old, 'm')].map(([c, g]) => [c, g.price, g.category, g.image]), [['P1', 1000, 'Outer', null]]);
+  assert.equal(readGoods(old, 'm').get('P1').image, '');
 });
 
 test('상품 목록 화면: 주인이 [설정]에서 공급가와 상품분류를 켜 두었으면 같이 읽는다. 분류는 첫째 것의 대분류', () => {

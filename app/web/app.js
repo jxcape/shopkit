@@ -288,7 +288,7 @@ function diffText(o) {
 function thumb(o, cls) {
   const box = el('span', { class: 'thumb' + (cls ? ' ' + cls : '') });
   if (o && o.image) {
-    const im = el('img', { src: o.image, alt: '', loading: 'lazy' });
+    const im = el('img', { src: o.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
     im.addEventListener('error', () => { im.remove(); box.classList.add('missing'); });
     box.append(im);
   } else box.classList.add('missing');
@@ -298,7 +298,7 @@ function setThumb(box, o) {
   box.replaceChildren();
   box.classList.toggle('missing', !(o && o.image));
   if (o && o.image) {
-    const im = el('img', { src: o.image, alt: '', loading: 'lazy' });
+    const im = el('img', { src: o.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
     im.addEventListener('error', () => { im.remove(); box.classList.add('missing'); });
     box.append(im);
   }

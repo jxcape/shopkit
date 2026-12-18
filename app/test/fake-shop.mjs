@@ -29,5 +29,5 @@ export function writeStock(shop, { goods, weeks, today = iso(Date.now()), mall =
 
 /* 카페24 상품 목록에서 읽은 것처럼 받은파일에 둔다 */
 export function writeGoods(shop, goods, { today = iso(Date.now()), mall = 'testmall' } = {}) {
-  write(path.join(shop, '받은파일', `${today}_상품.csv`), [GOODS_COLUMNS, ...goods.map((g) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? ''])]);
+  write(path.join(shop, '받은파일', `${today}_상품.csv`), [GOODS_COLUMNS, ...goods.map((g) => [mall, g.code, g.name, g.price ?? '', g.supply ?? '', g.category ?? '', g.image ?? ''])]);
 }

@@ -8,15 +8,16 @@ import { clean } from './stockfile.mjs';
 
 const won = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
 
-/* Map(상품코드 → {price, cost, category, from: {price, cost, category}}). from은 'cafe24' 또는 'owner' */
+/* Map(상품코드 → {price, cost, category, image, from: {price, cost, category}}). from은 'cafe24' 또는 'owner'. image는 카페24 사진 주소(없으면 '') */
 export function readGoods(shop, mall) {
   const out = new Map();
-  const at = (code) => out.get(code) ?? out.set(code, { price: null, cost: null, category: '', from: {} }).get(code);
+  const at = (code) => out.get(code) ?? out.set(code, { price: null, cost: null, category: '', image: '', from: {} }).get(code);
   for (const [code, g] of readGoodsFile(shop, mall)) {
     const x = at(code);
     if (g.price > 0) { x.price = g.price; x.from.price = 'cafe24'; }
     if (g.supply > 0 && g.price > 0 && g.supply < g.price) { x.cost = g.supply; x.from.cost = 'cafe24'; }
     if (g.category) { x.category = g.category; x.from.category = 'cafe24'; }
+    if (g.image) x.image = g.image;
   }
   for (const r of readGoodsBook(shop, mall).rows) {
     const x = at(r.상품코드);

@@ -23,6 +23,7 @@ Claude 앱 안의 브라우저로 이 화면을 읽는다. 색상·사이즈 한
 - 주소: `https://(몰아이디).cafe24.com/disp/admin/shop1/product/productmanage`. 검색 칸은 GET 폼이고, `limit`(10·20·30·50·100개씩)과 `page`를 주소로 받는다. 재고 화면처럼 첫 쪽은 아무것도 붙이지 않고, 둘째 쪽부터 그 화면의 'N개씩보기' 수를 그대로 붙인다.
 - 기본 칸: No, 상품구분, 상품코드, 상품명, 판매가, 할인가, 모바일 할인가, 바로구매 URL. 머리 칸마다 `column-name`(`product_code`, `product_name`, `product_price` …)이 있어 그것으로 찾는다. 판매가 칸은 `10,000`처럼 숫자만 있다.
 - 상품 수: 표 위 `<p class="total">총 2개</p>`. 읽은 수가 이것과 맞아야 한다.
+- 사진: 상품명 칸의 `<span class="frame">` 안에 작은목록이미지(긴 쪽 100px)가 있다. 2026-12-18 시험 쇼핑몰에서 대표이미지를 넣은 뒤의 주소는 `//ecimg.cafe24img.com/pg…/(몰아이디)/web/product/tiny/20261218/….jpg`이고, 로그인 없이 열린다. 사진이 없는 상품은 `//img.echosting.cafe24.com/thumb/44x44.gif`(빈 그림)다. `*.cafe24img.com`·`*.cafe24.com`의 `/web/product/` 주소만 받아 `https`로 받은파일의 `이미지` 칸에 두고, 대시보드는 그 주소를 그대로 띄운다(`img-src`가 이 둘만 허용). 재고 화면에도 같은 사진이 있지만 상품 목록에서만 읽는다. 이미지 칸이 없는 옛 상품 목록 파일이면 그날 상품 목록을 다시 읽는다.
 - **공급가와 상품분류는 기본 칸에 없다.** 화면 오른쪽 위 [설정](목록표시)에서 `공급가`(product_buy)와 `상품분류`(category)를 켤 수 있지만 [적용]을 눌러야 해서 켜 보지 않았다. 주인이 켜 두면 같은 화면에서 같이 읽는다(칸 이름으로 찾는다. 켠 모양은 진짜로 보지 못했다).
 - **분류는 대분류마다 거른 목록으로 읽는다.** 검색 칸의 첫 분류 고르기(`categorys[]`)에 `(대분류) Outerwear`처럼 대분류와 번호가 있다. 대분류마다 `productmanage?category=번호&sub_cate=T`(하위분류 포함검색)를 열어 그 안의 상품을 모은다. 시험 쇼핑몰은 대분류 여섯(미진열, Outerwear, Tops, Dresses, Bottoms, Accessories)이고, Outerwear로 거르면 두 상품이 다 나왔다. 화면을 대분류 수만큼 더 연다.
   - 한 상품이 대분류 여럿에 들어 있으면(시험 쇼핑몰의 샘플 상품은 Outerwear, Tops, Bottoms에 다 들어 있다) 고르는 칸에 먼저 나온 대분류를 쓴다.

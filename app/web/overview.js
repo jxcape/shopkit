@@ -355,7 +355,7 @@ const Overview = (() => {
     const open = openItem === x.item;
     const row = el('div', { class: 'trow' + (open ? ' open' : ''), role: 'button', tabindex: 0, 'aria-expanded': open ? 'true' : 'false', 'data-item': x.item,
       onclick: () => toggleItem(x.item), onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleItem(x.item); } } },
-    el('div', { class: 't-name' }, el('b', null, x.item), x.label ? el('span', { class: 'tbadge ' + x.badge }, x.label) : null),
+    el('div', { class: 't-name' }, thumb(S.options.find((o) => o.item === x.item && o.image), 'sm'), el('b', null, x.item), x.label ? el('span', { class: 'tbadge ' + x.badge }, x.label) : null),
     el('div', { class: 't-graph' }, sparkSvg(x.spark, x.badge)),
     el('div', { class: 't-speed' }, speed),
     el('div', { class: 't-left' }, left),
