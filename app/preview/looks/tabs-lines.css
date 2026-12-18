@@ -7,7 +7,7 @@
 #view-stock th { font-weight: 500; border-bottom-color: var(--line-2); }
 #view-stock td.sticky, #view-stock th.sticky { box-shadow: 1px 0 0 var(--line); }
 #view-stock tbody tr:last-child td { border-bottom: 1px solid var(--grid); }
-/* 재고 상태: 색 점이 붙은 알약. '아직 모름'은 딱지 없이 옅은 글자 */
+/* 재고 상태: 색 점이 붙은 알약. '판단 보류'는 딱지 없이 옅은 글자 */
 .pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 7px; border: 0; border-radius: 999px; font-weight: 500; }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
 .pill.soldout { background: #7a1f1f; color: #fff; }

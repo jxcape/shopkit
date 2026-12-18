@@ -275,7 +275,7 @@ test('알림: 급한 줄을 누르면 그 품목 줄을 열어 큰 그래프를 
   const quiet = await open(t, { fill: (shop) => writeStock(shop, { goods: goodsList(2), weeks: 0 }) });
   assert.equal(await quiet.page.locator('#alerts').innerText(), '지금 급한 것은 없어요');
   assert.match(await quiet.page.locator('#profit-head').innerText(), /그 사이 팔린 것이 쌓여요/);
-  assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), ['자료 쌓는 중', '자료 쌓는 중']);
+  assert.deepEqual(await quiet.page.locator('#trend-list .tbadge').allInnerTexts(), ['자료 부족', '자료 부족']);
   assert.deepEqual(quiet.errors, []);
 });
 

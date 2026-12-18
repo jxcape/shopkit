@@ -15,7 +15,7 @@ const STATUS = {
   ok: { label: '적정', hint: '' },
   stale: { label: '판매 부진', hint: '최근 4주에 안 팔렸거나, 다 팔리는 데 12주가 넘게 걸림' },
   gone: { label: '지금은 없음', hint: '' },
-  unknown: { label: '아직 모름', hint: '판매가 한 주쯤 쌓이고 리오더 기간을 알려 주면 나와요' },
+  unknown: { label: '판단 보류', hint: '판매 자료가 1주 미만이거나 리오더 기간이 없음' },
 };
 
 /* 흐름 후보(<html data-flow>, 미리 보기에서만): 1 그래프 아래 설명과 해 볼 것, 2 대화 칸이 먼저 꺼내는 말 */
@@ -514,11 +514,11 @@ function renderOverview() {
   const num = (n, unit) => el('span', null, fmtInt(n), el('small', null, unit));
   const period = S.prev ? `${DATE_KO(S.prev.date)} ~ ${DATE_KO(S.last.date)}` : '';
   $('#tiles').replaceChildren(
-    tile('지난번 뒤로 팔린 수', S.lastSold == null ? '–' : num(S.lastSold, '장'), S.lastSold == null ? '다른 날 또 가져오면 나와요' : period, 'grouped'),
+    tile('판매량', S.lastSold == null ? '–' : num(S.lastSold, '장'), S.lastSold == null ? '다른 날 또 가져오면 나와요' : period, 'grouped'),
     tile('남은 재고', num(sm.left, '장'), [`품목 ${fmtInt(liveOptions().length)}개`, S.unused ? `재고관리 안 쓰는 ${fmtInt(S.unused)}개 빼고` : '', S.unread ? `읽지 못한 ${fmtInt(S.unread)}개 빼고` : ''].filter(Boolean).join(' · '), 'all'),
     tile('소진율', fmtPct(sm.sold_ratio), `만든 ${fmtInt(sm.made)}장 중 ${fmtInt(sm.sold)}장 판매`, 'grouped'),
     c.reorder_weeks == null ? tile('리오더 볼 품목', '–', '채팅에 리오더가 며칠 걸리는지 적어 주세요', 'reorder')
-      : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `센 수와 다른 품목 ${sm.check_alerts}개 더 있음` : '', 'reorder', sm.reorder_alerts ? 'alert' : ''),
+      : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `불일치 품목 ${sm.check_alerts}개` : '', 'reorder', sm.reorder_alerts ? 'alert' : ''),
   );
 
   $('#start-line').hidden = S.example || !!S.prev;
@@ -820,7 +820,7 @@ function gotoStockView(viewId) {
 const VIEWS = [
   { id: 'all', label: '전체', preset: () => ({ mode: 'auto', sort: { key: 'option', dir: 'asc' }, cols: SIMPLE_COLS.slice(), group: false, kinds: null }) },
   { id: 'reorder', label: '리오더 볼 품목', preset: () => ({ mode: 'auto', sort: { key: 'weeks_left', dir: 'asc' }, cols: ['option', 'left', 'status', 'rate4', 'weeks_left', 'alert'], group: false, kinds: ['reorder'] }) },
-  { id: 'check', label: '센 수와 다름', preset: () => ({ mode: 'auto', sort: { key: 'diff', dir: 'asc' }, cols: ['option', 'left', 'counted', 'diff', 'alert'], group: false, kinds: ['negative', 'count'] }) },
+  { id: 'check', label: '재고 불일치', preset: () => ({ mode: 'auto', sort: { key: 'diff', dir: 'asc' }, cols: ['option', 'left', 'counted', 'diff', 'alert'], group: false, kinds: ['negative', 'count'] }) },
   { id: 'grouped', label: '상품별', preset: () => ({ mode: 'auto', sort: { key: 'option', dir: 'asc' }, cols: SIMPLE_COLS.slice(), group: true, kinds: null }) },
 ];
 // 컬러×사이즈는 보기(윗줄)가 아니라 모양(아랫줄)이다. 예전에 저장된 'matrix' 보기는 '전체'로 돌린다
@@ -841,8 +841,8 @@ function columns() {
     { key: 'rate4', label: '주평균 판매', val: (o) => (o.known ? o.rate4 : null), render: (o) => rateText(o) },
     { key: 'weeks_left', label: '소진 예상', val: (o) => o.weeks_left, render: (o) => weeksText(o.weeks_left) },
     { key: 'sold_ratio', label: '소진율', val: (o) => o.sold_ratio, render: (o) => soldText(o) },
-    { key: 'counted', label: '직접 센 수', val: (o) => o.counted, render: (o) => countInput(o) },
-    { key: 'diff', label: '센 수와 차이', val: (o) => o.diff, render: (o) => diffText(o), cls: (o) => (o.diff ? 'neg' : 'dim') },
+    { key: 'counted', label: '실재고', val: (o) => o.counted, render: (o) => countInput(o) },
+    { key: 'diff', label: '차이', val: (o) => o.diff, render: (o) => diffText(o), cls: (o) => (o.diff ? 'neg' : 'dim') },
     { key: 'reorders', label: '리오더 횟수', val: (o) => o.reorders, render: (o) => reorderText(o.reorders) },
     ...types.filter((t) => t !== '빠짐').map((t) => ({ key: 't:' + t, label: t, val: (o) => o.totals[t] || 0, render: (o) => fmtInt(o.totals[t] || 0), cls: (o) => (o.totals[t] ? '' : 'dim') })),
     ...(hasPrice() ? [
@@ -861,7 +861,7 @@ function optionCell(o) {
 function countInput(o, dateInput) {
   return el('input', {
     type: 'number', min: 0, step: 1, inputmode: 'numeric', class: 'small', value: o.counted == null ? '' : o.counted,
-    placeholder: '수량', disabled: S.example, 'aria-label': `${optLabel(o)} 직접 센 수`,
+    placeholder: '수량', disabled: S.example, 'aria-label': `${optLabel(o)} 실재고`,
     onclick: (ev) => ev.stopPropagation(), onchange: (ev) => saveCounted(o.idx, ev.target.value, dateInput ? dateInput.value : todayStr()),
   });
 }
@@ -1049,14 +1049,14 @@ function renderMatrix(rows) {
           const o = find(c, s);
           if (!o) return el('td', null, el('span', { class: 'mcell empty' }, '·'));
           const st = STATUS[o.status] || STATUS.ok;
-          const desc = `${optLabel(o)} · 재고 ${o.left}장 · 소진 예상 ${weeksText(o.weeks_left)} · ${st.label}${o.diff ? ' · 센 수와 차이 ' + diffText(o) : ''}${o.alert ? ' · ' + o.alert : ''}`;
+          const desc = `${optLabel(o)} · 재고 ${o.left}장 · 소진 예상 ${weeksText(o.weeks_left)} · ${st.label}${o.diff ? ' · 차이 ' + diffText(o) : ''}${o.alert ? ' · ' + o.alert : ''}`;
           return el('td', null, el('button', { type: 'button', class: 'mcell ' + o.status + (o.diff ? ' dot' : ''), title: desc, 'aria-label': desc, onclick: () => openDetail(o.idx) },
-            el('b', null, fmtInt(o.left)), el('small', null, o.status === 'soldout' ? '품절' : !o.known ? '아직 모름' : o.weeks_left == null ? '최근 판매 없음' : fmt1(o.weeks_left) + '주')));
+            el('b', null, fmtInt(o.left)), el('small', null, o.status === 'soldout' ? '품절' : !o.known ? '판단 보류' : o.weeks_left == null ? '최근 판매 없음' : fmt1(o.weeks_left) + '주')));
         }))))));
   });
-  const sw = (k) => el('span', null, el('i', { class: 'sw ' + k }), STATUS[k].label, STATUS[k].hint ? el('small', { class: 'dim' }, ` ${STATUS[k].hint}`) : null);
+  const sw = (k) => el('span', null, el('i', { class: 'sw ' + k }), STATUS[k].label);
   const legend = el('div', { class: 'mlegend' }, ...['soldout', 'urgent', 'thin', 'ok', 'stale', 'unknown'].filter((k) => rows.some((o) => o.status === k)).map(sw),
-    el('span', null, el('i', { class: 'dot' }), ' 센 수와 다름'), el('span', { class: 'dim' }, '칸마다 남은 수와, 다 팔릴 때까지 걸릴 주 수예요'));
+    el('span', null, el('i', { class: 'dot' }), ' 재고 불일치'));
   return el('div', null, el('div', { class: 'matrix-grid' }, ...cards), legend);
 }
 
@@ -1079,10 +1079,9 @@ function openDetail(idx) {
     el('h4', null, '주별 판매 (장)'), spark,
     el('p', { class: 'plain', style: 'margin-top:10px;font-size:13px' }, ...c.types.filter((t) => o.totals[t]).flatMap((t, i) => [i ? ' · ' : '', `${t === '초도' && hist.some((r) => r.src === 'base') ? '시작점까지 만든 것' : t} `, el('b', null, fmtInt(o.totals[t]))])),
     S.example ? '' : el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn primary', onclick: () => openRecordForm(idx) }, '이 품목에 있었던 일 적기')),
-    el('h4', null, '직접 센 수'),
-    (() => { const d = countDateInput({ ...o, idx }); return el('div', { class: 'count-line' }, '센 수 ', countInput({ ...o, idx }, d), '센 날 ', d); })(),
-    el('p', { class: 'plain', style: 'font-size:12.5px;margin-top:6px' },
-      o.counted == null ? '창고에서 직접 센 수를 적으면 여기 재고와 견줘 드려요.' : `${DATE_KO(o.counted_date)}에 ${fmtInt(o.counted)}장. 그날 여기 재고는 ${fmtInt(o.left_at_count)}장이었어요.`),
+    el('h4', null, '실재고'),
+    (() => { const d = countDateInput({ ...o, idx }); return el('div', { class: 'count-line' }, '실재고 ', countInput({ ...o, idx }, d), '확인일 ', d); })(),
+    o.counted == null ? null : el('p', { class: 'plain', style: 'font-size:12.5px;margin-top:6px' }, `${DATE_KO(o.counted_date)}에 ${fmtInt(o.counted)}장. 그날 여기 재고는 ${fmtInt(o.left_at_count)}장이었어요.`),
     el('h4', null, `있었던 일 ${hist.length}건`),
     el('ul', { class: 'hist' }, ...hist.map((r) => el('li', null, el('span', { class: 'd' }, r.date),
       el('span', { class: 'num' + (signOf(r) > 0 ? ' plus' : '') }, `${r.src === 'base' ? (r.type === '초도' ? '시작점까지 만든 것' : '시작점까지 판매') : r.type} ${signText(signOf(r))}${fmtInt(r.qty)}`), el('span', { class: 'm' }, memoText(r))))),
@@ -1105,7 +1104,7 @@ async function saveCounted(idx, raw, dateRaw) {
     await api('POST', '/api/count', { code: o.code, qty: Number(raw), date: dateRaw });
     closeDetail();
     await reload();
-    toast(`${label(o)} 센 수 ${fmtInt(Number(raw))}장을 적었어요`);
+    toast(`${label(o)} 실재고 ${fmtInt(Number(raw))}장을 적었어요`);
   } catch (e) { toast(e.message, true); }
 }
 const label = (o) => [o.item, o.color === '기본' ? '' : o.color, o.size === 'FREE' ? '' : o.size].filter(Boolean).join(' ');

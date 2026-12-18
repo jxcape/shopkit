@@ -20,16 +20,16 @@
     // 품목별 추이
     stepMinQty: 2,         // 한 주 사이 속도가 2장 넘게, 그리고
     stepRatio: 0.25,       //   큰 쪽의 25% 넘게 바뀌어야 바뀐 것으로 본다
-    slowHalf: 0.5,         // 오르지만 둔해짐: 이번에 는 폭이 그 전에 는 폭의 절반 이하
+    slowHalf: 0.5,         // 증가세 둔화: 이번에 는 폭이 그 전에 는 폭의 절반 이하
     soonWeeks: 2,          // 2주 안에 리오더 고민: 버티는 기간이 리오더 기간 + 2주 안
-    stopWeeks: 12,         // 느려지는 중이고 12주 넘게 버티면 '더 만들지 않기'
+    stopWeeks: 12,         // 판매 감소이고 12주 넘게 버티면 '더 만들지 않기'
     sparkWeeks: 8,         // 작은 선에 그리는 주 수
     // 수익
     monthlyFrom: 28,       // 판매가 모인 날이 이만큼 되면 달마다, 모자라면 주마다
     minDays: 7,            // 이보다 짧으면 '쌓이는 중'
   };
   const BADGES = {
-    rising: '빨라지는 중', slowing: '오르지만 둔해짐', steady: '꾸준함', falling: '느려지는 중', stopped: '멈춤', gathering: '자료 쌓는 중',
+    rising: '판매 증가', slowing: '증가세 둔화', steady: '판매 유지', falling: '판매 감소', stopped: '판매 없음', gathering: '자료 부족',
   };
   // 판단 한 줄. rank가 작을수록 위로
   const DECISIONS = {
@@ -38,7 +38,7 @@
     soon: { text: '2주 안에 리오더 고민', rank: 2 },
     askReorder: { text: '리오더 기간을 알려 주세요', rank: 3 },
     watch: { text: '지켜보기', rank: 4 },
-    wait: { text: '자료 쌓는 중', rank: 5 },
+    wait: { text: '자료 부족', rank: 5 },
     stop: { text: '더 만들지 않기', rank: 6 },
     soldout: { text: '품절', rank: 7 },
   };

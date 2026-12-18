@@ -156,7 +156,7 @@ const Overview = (() => {
     running: () => '진행 중인 달이라 카페24 집계로는 견주지 않았어요',
     noBase: () => '견줄 앞 달의 카페24 숫자가 없어요',
     short: (l) => (l.have ? `견줄 기간의 자료가 ${l.need}일 가운데 ${l.have}일뿐이라 견주지 않았어요` : '견줄 기간의 자료가 없어 견주지 않았어요'),
-    partNow: (l) => `이 기간은 ${l.need}일 가운데 ${l.have}일만 셌어요`,
+    partNow: (l) => `${l.need}일 중 ${l.have}일 자료로 계산`,
     noPrice: (l) => `판매가를 모르는 ${names(l.items)}는 매출에서 빠졌어요`,
     noCost: (l) => `원가를 모르는 ${names(l.items)}는 마진에서 빠졌어요`,
     few: (l) => `두 기간에 팔린 수가 ${fmtInt(Math.round(l.qty))}장뿐이라 차이를 믿기 어려워요`,
@@ -347,7 +347,7 @@ const Overview = (() => {
     const made = Math.max(1, x.made);
     const burn = el('div', { class: 'bar2 mini', title: `만든 ${fmtInt(x.made)}장 중 판매 ${fmtInt(x.sold)}장${x.out_other ? ` · 씨딩·불량 등 ${fmtInt(x.out_other)}장` : ''} · 재고 ${fmtInt(x.left)}장` },
       el('i', { class: 'c-sold', style: `width:${(Math.max(0, x.sold) / made) * 100}%` }), x.out_other ? el('i', { class: 'c-other', style: `width:${(x.out_other / made) * 100}%` }) : null);
-    const speed = x.v.length ? [el('b', null, `주 ${r0(x.v[0])}장`), x.v.length > 1 ? el('small', null, ` (그 전 주 ${r0(x.v[1])}장)`) : null] : el('span', { class: 'dim' }, '아직 모름');
+    const speed = x.v.length ? [el('b', null, `주 ${r0(x.v[0])}장`), x.v.length > 1 ? el('small', null, ` (그 전 주 ${r0(x.v[1])}장)`) : null] : el('span', { class: 'dim' }, '–');
     const left = x.left <= 0 ? el('b', { class: 'neg' }, '품절') : [el('b', null, `${fmtInt(x.left)}장`), el('small', null, x.cover != null ? ` · ${coverText(x.cover)}` : x.pace === 0 ? ' · 최근 판매 없음' : '')];
     const decision = x.decision === 'askReorder' && !S.example
       ? el('button', { type: 'button', class: 'linkish', onclick: (ev) => { ev.stopPropagation(); Chat.prefill('리오더는 보통 '); } }, x.decisionText)

@@ -95,7 +95,7 @@
       let alert, alertKind;
       if (o.gone) { alert = ''; alertKind = ''; } // 카페24에서 없어진 품목
       else if (left < 0) { alert = '재고가 0보다 적어요'; alertKind = 'negative'; }
-      else if (counted != null && counted !== leftAtCount) { alert = '센 수와 ' + Math.abs(counted - leftAtCount) + '장 달라요'; alertKind = 'count'; }
+      else if (counted != null && counted !== leftAtCount) { alert = '실재고와 ' + Math.abs(counted - leftAtCount) + '장 차이'; alertKind = 'count'; }
       else if (reorderWeeks != null && rate4 > 0 && left <= rate4 * reorderWeeks) { alert = '리오더 검토'; alertKind = 'reorder'; }
       else { alert = ''; alertKind = ''; }
       // 상태: 소진 예상 기준

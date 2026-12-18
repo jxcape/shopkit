@@ -1,4 +1,4 @@
-// 장부: 재고가 바뀐 까닭을 적은 기록.csv와 직접 센 수를 적은 실재고.csv. 적기 전에 지금 판을 지난판에 복사한다.
+// 장부: 재고가 바뀐 까닭을 적은 기록.csv와 직접 센 실재고를 적은 실재고.csv. 적기 전에 지금 판을 지난판에 복사한다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { clean, toInt } from './stockfile.mjs';
@@ -133,7 +133,7 @@ export function addRecord(shop, { date, mall, item, code, name, option, kind, qt
 
 export function addCount(shop, { date, mall, item, code, name, option, qty }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new Say('날짜를 다시 골라 주세요.');
-  if (!Number.isInteger(qty) || qty < 0 || qty > 1e6) throw new Say('센 수는 0 이상의 숫자로 적어 주세요.');
+  if (!Number.isInteger(qty) || qty < 0 || qty > 1e6) throw new Say('실재고는 0 이상의 숫자로 적어 주세요.');
   append(shop, COUNT, { 날짜: date, 상품코드: code, 상품명: name, 품목명: option, 수량: String(qty), 품목코드: item, 몰아이디: mall });
 }
 

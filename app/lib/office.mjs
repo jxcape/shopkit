@@ -27,7 +27,7 @@ export class Office {
 
   /* 지금 보는 쇼핑몰의 재고 파일들. 카페24에 연결한 적이 없으면 가장 최근 파일의 쇼핑몰.
      가장 최근 파일과 같은 숫자를 그 뒤에 또 확인했으면, 그때 같은 파일을 하나 더 받은 것처럼 끝에 하나 더 둔다.
-     예전처럼 같은 파일을 저장했을 때와 셈(기준 날짜, 주평균 판매, 지난번 뒤로 팔린 수)이 같다 */
+     예전처럼 같은 파일을 저장했을 때와 셈(기준 날짜, 주평균 판매, 판매량)이 같다 */
   #files() {
     const f = readSnapshots(this.shop, this.cafe24?.mall ?? null);
     const last = f.snapshots.at(-1), c = this.checked;

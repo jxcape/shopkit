@@ -157,7 +157,7 @@ test('수익: 이번 달은 진행 중이고 지난달 같은 날짜까지와 �
   assert.deepEqual([first.mode, first.covered, first.bars], ['wait', 0, []]);
 });
 
-test('딱지: 다섯 가지와 자료 모자람. 한두 장의 흔들림은 꾸준함', () => {
+test('딱지: 다섯 가지와 자료 부족. 한두 장의 흔들림은 판매 유지', () => {
   const b = (...v) => Insight.badgeOf(v); // 새것부터
   assert.equal(b(12, 6, 3), 'rising', '느는 폭이 커진다');
   assert.equal(b(10, 4, 4), 'rising', '막 늘기 시작했다');
@@ -180,7 +180,7 @@ test('품목별 추이: 판단은 리오더 기간과 남은 재고 ÷ 속도로
     P3: { name: '셔츠', first: 40, sold: [7, 7, 7, 7] },      // 12장 → 1.7주
     P4: { name: '양말', first: 30, sold: [5, 5, 0, 0] },      // 멈춤
     P5: { name: '조끼', first: 20, sold: [5, 5, 5, 5] },      // 품절
-    P6: { name: '니트', first: 400, sold: [9, 9, 9, 3] },     // 느려지는 중, 오래 버팀
+    P6: { name: '니트', first: 400, sold: [9, 9, 9, 3] },     // 판매 감소, 오래 버팀
   });
   const items = Insight.items(S);
   assert.deepEqual(Object.fromEntries(items.map((x) => [x.item, x.decisionText])), {
@@ -188,12 +188,12 @@ test('품목별 추이: 판단은 리오더 기간과 남은 재고 ÷ 속도로
   });
   assert.deepEqual(items.slice(0, 4).map((x) => x.item), ['셔츠', '조끼', '비니', '코트']);
   const shirt = items.find((x) => x.item === '셔츠');
-  assert.deepEqual([shirt.v.slice(0, 4), shirt.left, Math.round(shirt.cover * 10) / 10, shirt.label], [[7, 7, 7, 7], 12, 1.7, '꾸준함']);
-  assert.equal(items.find((x) => x.item === '니트').label, '느려지는 중');
+  assert.deepEqual([shirt.v.slice(0, 4), shirt.left, Math.round(shirt.cover * 10) / 10, shirt.label], [[7, 7, 7, 7], 12, 1.7, '판매 유지']);
+  assert.equal(items.find((x) => x.item === '니트').label, '판매 감소');
   const unknown = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [7, 7, 7, 7] } }, { reorderDays: null }));
   assert.equal(unknown[0].decisionText, '리오더 기간을 알려 주세요');
   const day1 = Insight.items(shop({ P1: { name: '코트', first: 70, sold: [] } }));
-  assert.deepEqual([day1[0].label, day1[0].decisionText, day1[0].v], ['자료 쌓는 중', '자료 쌓는 중', []]);
+  assert.deepEqual([day1[0].label, day1[0].decisionText, day1[0].v], ['자료 부족', '자료 부족', []]);
 });
 
 test('둥근 선: 점을 모두 지나고, 두 점 사이를 넘치지 않으며, 0 아래로 내려가지 않는다', () => {
