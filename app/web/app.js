@@ -521,12 +521,8 @@ function renderOverview() {
       : tile('리오더 볼 품목', num(sm.reorder_alerts, '개'), sm.check_alerts ? `센 수와 다른 품목 ${sm.check_alerts}개 더 있음` : '', 'reorder', sm.reorder_alerts ? 'alert' : ''),
   );
 
-  $('#start-line').hidden = S.example;
-  if (!S.example) {
-    $('#start-line').textContent = S.prev
-      ? `${DATE_KO(S.start)}부터 셌어요.`
-      : '다른 날 또 가져오면 그 사이 팔린 수가 나와요.';
-  }
+  $('#start-line').hidden = S.example || !!S.prev;
+  $('#start-line').textContent = '다른 날 또 가져오면 그 사이 팔린 수가 나와요.';
 
   // 판매 흐름 손잡이 셋: 지표 / 모양 / 묶음
   const ov = UI.overview;
@@ -568,7 +564,7 @@ function renderBurn() {
   const more = (label, list) => el('details', { class: 'subrows' }, el('summary', null, label), el('div', { class: 'rows' }, ...rows(list, 'item')));
   const sorted = bySold(c.items);
   $('#burn').replaceChildren(...(!sorted.length ? [el('p', { class: 'empty' }, '품목이 없어요.')]
-    : hasCats ? [...rows(bySold(c.categories), 'category'), more(`상품별로 보기 (${sorted.length}개)`, sorted)]
+    : hasCats ? rows(bySold(c.categories), 'category')
       : sorted.length > 12 ? [...rows(sorted.slice(0, 10), 'item'), more(`나머지 ${sorted.length - 10}개 보기`, sorted.slice(10))]
         : rows(sorted, 'item')));
 }
@@ -632,10 +628,18 @@ function toggleLine(key, name, on) {
   drawOverviewChart();
 }
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+/* 판매 흐름의 보기(그래프/표). 저장하지 않는다: 새로 열면 그래프, 다시 그려도 고른 것을 지킨다 */
+let flowView = 'chart';
 function drawOverviewChart() {
   if (!S) return;
   const ov = UI.overview, fd = flowData();
-  if (!S.example && !S.prev) {
+  const noData = !S.example && !S.prev;
+  const view = noData ? 'chart' : flowView;
+  $('#flow-view').hidden = noData;
+  for (const b of $('#flow-view').children) b.setAttribute('aria-pressed', b.dataset.view === view ? 'true' : 'false');
+  $('#big-chart').hidden = $('#big-legend').hidden = view !== 'chart';
+  $('#big-table').hidden = view !== 'table';
+  if (noData) {
     drawLineChart($('#big-chart'), { labels: [], series: [], empty: '다른 날 재고를 또 가져오면 그 사이 팔린 수가 여기에 그려져요.' });
     $('#big-legend').replaceChildren(); $('#big-table').replaceChildren();
     return;
@@ -647,7 +651,7 @@ function drawOverviewChart() {
   const unit = ov.metric === 'sales' ? '장' : '원';
   const metricLabel = { sales: '판매 수량', revenue: '매출', margin: '마진' }[ov.metric];
   const when = (i) => (fd.daily ? `${fd.dates[i]} (${DOW[fd.dows[i]]})` : `${fd.dates[i]} 주`);
-  drawLineChart($('#big-chart'), {
+  if (view === 'chart') drawLineChart($('#big-chart'), {
     labels: fd.labels, series, fmt: ov.metric === 'sales' ? fmtInt : fmtMan, smooth: true,
     empty: '범례에서 볼 선을 켜 주세요.',
     // 일별·누적: 점 사이 10px 아래로는 줄이지 않고 가로로 민다. 날짜 글자는 월요일에만
@@ -661,7 +665,7 @@ function drawOverviewChart() {
   const head = lines.length > MANY_LINES ? lines.slice(0, DEFAULT_LINES) : lines, tail = lines.length > MANY_LINES ? lines.slice(DEFAULT_LINES) : [];
   const legend = $('#big-legend');
   const wasOpen = legend.querySelector('details')?.open;
-  legend.replaceChildren(...[...head.map(chip), restLine ? chip(restLine) : null,
+  if (view === 'chart') legend.replaceChildren(...[...head.map(chip), restLine ? chip(restLine) : null,
     tail.length ? el('details', { class: 'more-lines', open: wasOpen ? true : null }, el('summary', null, `다른 것 ${tail.length}개 켜고 끄기`), el('div', { class: 'more-chips' }, ...tail.map(chip))) : null].filter(Boolean));
   $('#big-table').replaceChildren(series.length ? table(
     [[fd.daily ? '날짜' : '주 시작(월)', 'l'], ...series.map((x) => x.name)],
@@ -968,7 +972,7 @@ function renderStockToolbar() {
     btn.replaceChildren('필터', filterCount() ? el('span', { class: 'count' }, filterCount()) : null);
   };
   const viewSeg = seg(VIEWS.map((v) => [v.id, v.label]), st.view, (id) => { applyView(id); renderStock(); }, 'views scroll');
-  const modeSeg = seg([['table', '표'], ['cards', '카드'], ['matrix', '색상×사이즈']], mode, (m) => { st.mode = m; rerender(); });
+  const modeSeg = seg([['table', '표'], ['cards', '카드'], ['matrix', '색상·사이즈']], mode, (m) => { st.mode = m; rerender(); });
   // '열 선택'은 표 모양에서만 뜻이 있다
   const left = el('div', { class: 'row' }, modeSeg, filterAnchor, mode === 'table' ? popButton('열 선택', null, colsPop) : null);
   const total = allRows().length;
@@ -1157,7 +1161,7 @@ function applyPendingForm() {
   if (!p) return;
   const o = S.options[p.idx];
   if (o) setFormSku(form, o);
-  if (p.type && [...form.elements.type.options].some((op) => op.value === p.type)) { form.elements.type.value = p.type; typeHelp(); }
+  if (p.type && [...form.elements.type.options].some((op) => op.value === p.type)) { form.elements.type.value = p.type; }
   if (p.qty) form.elements.qty.value = p.qty;
   form.scrollIntoView({ block: 'start' });
   form.elements.qty.focus();
@@ -1179,7 +1183,6 @@ function renderRecords() {
   typeSel.replaceChildren(...S.settings.types.filter((t) => !t.source).map((t) => el('option', { value: t.name }, t.name)));
   if (keepType && [...typeSel.options].some((op) => op.value === keepType)) typeSel.value = keepType;
   if (!form.elements.date.value) form.elements.date.value = todayStr();
-  typeHelp();
 
   $('#add-card').hidden = S.example;
   const list = $('#rec-list');
@@ -1196,11 +1199,6 @@ function renderRecords() {
   if (all.length > shown.length) list.append(el('li', { class: 'rec rec-empty' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { recLimit += 200; renderRecords(); } }, '더 보기')));
 }
 let recLimit = 100;
-function typeHelp() {
-  const name = $('#add-form').elements.type.value;
-  const t = S.settings.types.find((x) => x.name === name);
-  $('#type-help').replaceChildren(...(t ? [el('b', null, t.sign > 0 ? '재고가 늘어요. ' : '재고가 줄어요. '), t.desc || ''] : []));
-}
 async function addRecord(ev) {
   ev.preventDefault();
   const form = ev.target, f = form.elements, o = S.options[formOptionIndex(form)];
@@ -1229,10 +1227,13 @@ async function deleteRecord(r) {
 async function start() {
   const form = $('#add-form');
   form.addEventListener('submit', addRecord);
-  form.elements.type.addEventListener('change', typeHelp);
   form.elements.product.addEventListener('change', () => { form.elements.color.value = ''; fillColors(form); });
   form.elements.color.addEventListener('change', () => { form.elements.size.value = ''; fillSizes(form); });
   $('#sheet-backdrop').addEventListener('click', closeDetail);
+  $('#flow-view').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-view]');
+    if (b) { flowView = b.dataset.view; drawOverviewChart(); }
+  });
   // 저장된 보기 이름이 없어졌으면 기본으로
   if (!VIEWS.some((v) => v.id === UI.stock.view)) applyView('all');
   showTab();

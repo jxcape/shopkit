@@ -6,7 +6,7 @@
    - ④ 구글(골라서)은 재고까지 끝낸 그 자리에서만 묻는다. [나중에 하기]로 넘기면 다시 묻지 않는다.
      단추를 누르면 같은 팝업에 켜는 법(google.js의 안내)이 펼쳐지고, 둘 다 켜지거나 [나중에 하기]를 누를 때까지 남는다.
      위쪽의 구글 단추도 같은 안내를 이 팝업에 연다(단계 줄 없이, [닫기]로 닫는다).
-   곁길(평소 크롬 탭으로 읽기)은 처음 준비에 넣지 않고, 다 끝난 뒤 본문 맨 아래 줄에서 고른다(status.js) */
+   크롬 확장 길은 처음 준비에 넣지 않는다. 이미 고른 PC에서만 확장 단계가 나오고, 화면에서 새로 고를 수는 없다(status.js) */
 'use strict';
 const Steps = (() => {
   const NAMES = ['Claude 연결', '카페24 로그인', '재고'];
@@ -18,7 +18,6 @@ const Steps = (() => {
   let step = 0;
   const stop = () => { clearInterval(poll); poll = null; };
   const small = (text, fn) => el('button', { type: 'button', class: 'steps-skip', onclick: fn }, text);
-  const note = (text) => el('p', { class: 'first-use-note' }, text);
 
   /* 지금 할 단계(1~3), 다 했으면 0 */
   function stepOf(st) {
@@ -39,7 +38,7 @@ const Steps = (() => {
   }
   const ACTION = { 1: () => act('/api/claude/login'), 2: () => act('/api/cafe24/connect'), 3: () => act('/api/stock/fetch') };
 
-  /* 지금 단계의 한 문장, 큰 단추 하나, 작은 글 한 줄 */
+  /* 지금 단계의 한 문장, 큰 단추 하나 */
   function now(n, st) {
     const c = st.chrome ?? {};
     if (n === 4) {
@@ -49,20 +48,19 @@ const Steps = (() => {
     }
     if (n === 1) {
       if (st.claude === 'checking' || st.claude === 'unknown') return { text: 'Claude 연결을 확인하는 중이에요.' };
-      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.', note: '끝나면 자동으로 넘어가요.' };
-      if (st.claude === 'missing') return { text: 'Claude 프로그램을 찾지 못했어요.', main: stBtn('다시 찾기', () => act('/api/claude/check'), 'on'), note: '안 되면 설치를 다시 해 주세요.' };
-      return { text: 'Claude에 연결해 주세요.', main: stBtn('Claude 연결', ACTION[1], 'on'), note: 'Claude 앱과 따로 한 번 이어요. 브라우저에서 [승인]만 누르면 돼요.' };
+      if (st.claude === 'signing') return { text: '열린 브라우저에서 Claude에 로그인해 주세요.' };
+      if (st.claude === 'missing') return { text: 'Claude 프로그램을 찾지 못했어요.', main: stBtn('다시 찾기', () => act('/api/claude/check'), 'on') };
+      return { text: 'Claude에 연결해 주세요.', main: stBtn('Claude 연결', ACTION[1], 'on') };
     }
     if (n === 2 && c.use && c.state !== 'ready') {
       if (c.state === 'unknown') return { text: '평소 크롬의 Claude 확장을 확인하는 중이에요.' };
-      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on'), note: '로그인하면 자동으로 넘어가요.' };
-      return { text: '평소 크롬에 Claude 확장을 추가해 주세요.', main: stBtn('크롬 확장 열기', store, 'on'), note: '[Chrome에 추가]를 누르면 로그인 화면이 이어서 떠요.' };
+      if (c.state === 'installed') return { text: '크롬 확장에서 Claude로 로그인해 주세요.', main: stBtn('로그인 화면 열기', () => act('/api/chrome/signin'), 'on') };
+      return { text: '평소 크롬에 Claude 확장을 추가해 주세요.', main: stBtn('크롬 확장 열기', store, 'on') };
     }
     if (n === 2) {
       return {
         text: st.cafe24 === 'out' ? '카페24 로그인이 풀렸어요. 다시 로그인해 주세요.' : '카페24에 로그인해 주세요.',
         main: stBtn('카페24 로그인', ACTION[2], 'on'),
-        note: c.had ? '이제 가져올 때 창이 안 떠요. 이번 한 번만 로그인해요.' : '창이 하나 열려요. 로그인하고 [로그인 다 했어요]를 누르면 돼요.',
       };
     }
     return { text: '카페24에서 재고를 가져와요.', main: stBtn('재고 가져오기', ACTION[3], 'on') };
@@ -125,7 +123,7 @@ const Steps = (() => {
       const failNow = fail?.step === n && !job;
       const body = job ? [el('div', { class: 'first-use-job' }, job)]
         : failNow ? [el('p', { class: 'first-use-text bad' }, fail.text), el('div', { class: 'first-use-btns' }, ACTION[n] ? stBtn('다시 하기', () => { ACTION[n](); }, 'on') : what.main ?? null)]
-          : [el('p', { class: 'first-use-text' }, what.text), what.guide ?? el('div', { class: 'first-use-btns' }, what.main ?? null), what.note ? note(what.note) : null];
+          : [el('p', { class: 'first-use-text' }, what.text), what.guide ?? el('div', { class: 'first-use-btns' }, what.main ?? null)];
       const foot = n === 4 ? what.more
         : failNow && must && fail.count > 2 ? small('예시 숫자로 먼저 둘러보기', () => { browse = true; setStatus(STATUS_NOW); })
           : !must ? small('나중에 하기', () => { closed = true; guiding = false; setStatus(STATUS_NOW); }) : null;

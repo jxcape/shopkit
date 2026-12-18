@@ -60,8 +60,8 @@ function setStatus(st) {
   const guided = Steps.stepOf(st) !== 0;
   const cafe = f === 'in' ? dotPill('카페24 연결됨', true) : stBtn(f === 'out' ? '카페24 다시 연결' : '카페24 연결', () => act('/api/cafe24/connect'), guided ? '' : 'on');
   if (cafe.tagName === 'BUTTON') cafe.disabled = busy;
-  // 읽는 길을 바꾸는 자리: 기본은 안 보이는 창, 고르면 평소 크롬 탭
-  const how = f === 'in' && !guided ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: st.chrome?.use ? '따로 창을 띄우지 않고 안 보이게 읽어요' : '평소 크롬의 새 탭에서 읽어요. 크롬 확장이 필요해요', onclick: () => Steps.choose(!st.chrome?.use) }, st.chrome?.use ? '기본 창으로 읽기' : '평소 크롬 탭으로 읽기') : null;
+  // 읽는 길을 되돌리는 자리: 이미 크롬 길을 고른 PC에만 보인다(크롬 길은 화면에서 새로 고를 수 없다)
+  const how = f === 'in' && !guided && st.chrome?.use ? el('button', { type: 'button', class: 'steps-skip how', disabled: busy, title: '따로 창을 띄우지 않고 안 보이게 읽어요', onclick: () => Steps.choose(false) }, '기본 창으로 읽기') : null;
   const google = Google.pill(st); // 구글 연결 상태(골라서). google.js
   // 아래 자리들은 그릴 것이 지금 것과 같으면 그대로 둔다(putSame). 단추의 할 일은 보이는 글과 속성이 같으면 같다
   // 맨 위 줄: 연결 상태만. 모두 이어져 있으면 '연결됨' 하나로 줄이고(올리면 하나씩 보인다), 하나라도 할 일이 있으면 줄이지 않는다
@@ -86,7 +86,7 @@ function setStatus(st) {
     text = st.job.via === 'chrome' ? (p === 'tab' ? '열린 탭에서 카페24에 로그인해 주세요. 로그인하면 알아서 이어져요.'
         : p === 'check' ? '크롬의 새 탭에서 카페24에 로그인돼 있는지 보는 중이에요.'
         : p === 'read' ? `크롬의 새 탭에서 카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}. 그 탭은 그대로 두세요.` : '크롬에 새 탭을 여는 중이에요.')
-      : p === 'plain' ? `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : ''}열린 ${win}에서 카페24에 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.`
+      : p === 'plain' ? `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : ''}열린 ${win}에서 카페24에 로그인한 뒤 [로그인 완료]를 눌러 주세요.`
       : p === 'closed' ? '로그인하지 않고 창을 닫았어요. 다시 열어서 로그인해 주세요.'
       : p === 'check' ? '로그인을 확인하는 중이에요.'
       : p === 'read' ? `카페24 재고를 읽는 중이에요${st.job.page > 1 ? ` (${st.job.page}쪽)` : ''}.`
@@ -95,11 +95,13 @@ function setStatus(st) {
       : p === 'daily' ? '카페24 일별 매출을 읽는 중이에요.'
       : !st.job.browser ? '카페24를 여는 중이에요.'
       : f === 'in' ? '카페24 재고를 가져오는 중이에요.'
-      : `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 [로그인 다 했어요]를 눌러 주세요.`;
+      : `${st.job.notYet ? '아직 로그인이 안 됐어요. ' : f === 'out' ? '카페24 로그인이 풀렸어요. ' : ''}${win}이 따로 하나 열려요. 카페24에 로그인한 뒤 [로그인 완료]를 눌러 주세요.`;
     big = st.job.via !== 'chrome' && (p === 'plain' || p === 'closed') || st.job.via === 'chrome' && p === 'tab';
-    stop = () => act('/api/cafe24/cancel');
+    // 로그인은 연결이라 그만둘 수 없다. 읽는 일(재고·상품·매출)과 크롬 탭 밖의 일만 그만둘 수 있다
+    const reading = p === 'read' || p === 'goods' || p === 'monthly' || p === 'daily' || (st.job.via === 'chrome' ? p !== 'tab' : f === 'in' && !['plain', 'closed', 'check'].includes(p));
+    if (reading) stop = () => act('/api/cafe24/cancel');
     // 그 단계에서 할 일 하나만 크게(go). 창을 그냥 닫아도 저절로 넘어간다
-    if (p === 'plain') more = [stBtn('로그인 다 했어요', () => act('/api/cafe24/done'), 'go'), stBtn('창 앞으로', () => act('/api/cafe24/front'))];
+    if (p === 'plain') more = stBtn('로그인 완료', () => act('/api/cafe24/done'), 'go');
     if (p === 'closed') more = stBtn('다시 열기', () => act('/api/cafe24/reopen'), 'go');
   } else if (c === 'signing') {
     text = '열린 브라우저에서 Claude에 로그인해 주세요. 끝나면 이 화면이 알아서 바뀌어요.';
@@ -107,7 +109,7 @@ function setStatus(st) {
   }
   if (before && before.claude === 'signing' && c === 'out' && !Steps.failed('Claude 로그인이 끝나지 않았어요.', false)) toast('로그인이 끝나지 않았어요. 다시 눌러 주세요', true);
   // 처음 준비 팝업이 떠 있으면 이 안내도 팝업 안에 보인다. 같은 안내가 두 군데 겹치지 않게 위쪽 줄은 숨긴다
-  const body = text ? [el('span', null, text), el('span', { class: 'btns' }, more, stBtn('그만두기', stop))] : null;
+  const body = text ? [el('span', null, text), el('span', { class: 'btns' }, more, stop ? stBtn('그만두기', stop) : null)] : null;
   const inPopup = Steps.show(st, body);
   job.hidden = !text || inPopup;
   job.classList.toggle('big', big);

@@ -367,7 +367,7 @@ each('로그인하지 않고 닫은 뒤 그만두면 아무것도 남기지 않�
   assert.ok(!m.saved().mall);
 });
 
-// 이 시험과 아래 '로그인하지 않고 [로그인 다 했어요]를 누르면…'은 바쁜 윈도우 Actions의 엣지에서 드물게(로그인 창 약 700번에 1번) 떨어진다.
+// 이 시험과 아래 '로그인하지 않고 [로그인 완료]를 누르면…'은 바쁜 윈도우 Actions의 엣지에서 드물게(로그인 창 약 700번에 1번) 떨어진다.
 // 사람 흉내 창이 로그인하고 닫혔는데 다시 붙은 창에 로그인이 없었다. 사람 흉내가 엣지를 닫는 방식(CDP Browser.close) 때문으로 보지만 확인하지 못했다
 // (앱이 쓰는 방식, 곧 창에 닫아 달라고 한 뒤 나가기를 기다리면 크롬·엣지 113번 모두 남았다)
 each('창을 닫아도 브라우저가 뒤에서 계속 돌면 끝내고 이어 간다', async (t, b) => {
@@ -376,7 +376,7 @@ each('창을 닫아도 브라우저가 뒤에서 계속 돌면 끝내고 이어 
   assert.deepEqual([m.c.state, m.plain[0].ended], ['in', true]);
 });
 
-each('[로그인 다 했어요]를 누르면 앱이 창을 닫고 재고까지 간다', async (t, b) => {
+each('[로그인 완료]를 누르면 앱이 창을 닫고 재고까지 간다', async (t, b) => {
   const m = await mall(t, b, { person: { after: 'open' } });
   const p = m.c.fetchStock();
   await until(() => m.c.job?.phase === 'plain' && m.asked.includes('/testmall/admin/main'));
@@ -388,7 +388,7 @@ each('[로그인 다 했어요]를 누르면 앱이 창을 닫고 재고까지 �
 });
 
 // 위 '창을 닫아도 브라우저가 뒤에서 계속 돌면…'과 같은 까닭으로 바쁜 윈도우 Actions의 엣지에서 드물게 떨어진다(확인하지 못했다)
-each('로그인하지 않고 [로그인 다 했어요]를 누르면 알리고 창을 바로 다시 연다', async (t, b) => {
+each('로그인하지 않고 [로그인 완료]를 누르면 알리고 창을 바로 다시 연다', async (t, b) => {
   const m = await mall(t, b, { person: { logins: [false, true], after: 'open' } });
   const p = m.c.connect();
   await until(() => m.c.job?.phase === 'plain' && m.logins === 1);
@@ -490,7 +490,7 @@ async function windowsOf(b, profile) {
 /* 사람 눈에 보이는 창: "pid 제목\tclass=… rect=… cloaked=…" */
 const visibleWindows = async (b, profile) => (await windowsOf(b, profile)).filter((w) => w.kind === 'shown').map((w) => w.line);
 
-each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 다 했어요]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
+each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인 완료]를 누르면 읽기로 넘어가고, 로그인이 남는다', async (t, b) => {
   const opened = [];
   let m = null;
   // 이번에 띄운 창이 받은 요청만 보려고 띄울 때 지운다(창이 보인 뒤에 지우면, 그사이 저절로 된 로그인을 놓친다)
@@ -501,7 +501,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
   let last = null;
   const watching = setInterval(() => { const now = m.c.job?.phase ?? null; if (now !== last) { last = now; log(`phase ${now}`); } }, 100);
   t.after(async () => { clearInterval(watching); m.c.cancel(); for (const w of opened) await w.end(); });
-  // 1, 3번째: 사람이 창을 닫는다. 2번째: 사람이 [로그인 다 했어요]를 누르고 앱이 창을 닫는다
+  // 1, 3번째: 사람이 창을 닫는다. 2번째: 사람이 [로그인 완료]를 누르고 앱이 창을 닫는다
   const signIn = async (round) => {
     await until(() => m.c.job?.phase === 'plain' && opened.length === round, 600);
     await until(() => m.asked.includes('/testmall/admin/main'), 600);
@@ -516,7 +516,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     assert.ok(shown.length); // 사람이 쓰는 보통 창은 보이는 창으로 잡힌다
     if (round === 1) {
       log(`탭: ${(await tabs(ids)).join(' | ')}`);
-      // 다른 창 뒤에 숨거나 내려가 있으면 [창 앞으로]
+      // 다른 창 뒤에 숨거나 내려가 있으면 창을 앞으로 부른다
       await windows(ids, 'minimize');
       assert.match(await windows(ids, 'iconic'), /True/);
       const other = m.c.job.other;
@@ -526,7 +526,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
     if (round === 2) {
       const pressed = Date.now();
       m.c.loginDone();
-      log('[로그인 다 했어요]를 누름');
+      log('[로그인 완료]를 누름');
       await until(async () => !(await visibleWindows(b, m.profile)).length, 60);
       log(`창이 사라짐(${Date.now() - pressed}ms). '로그인을 확인하는 중'까지 ${after(m, pressed, 'check')}ms`);
       return pressed;
@@ -564,7 +564,7 @@ each('진짜 보통 창: 아무것도 붙지 않고, 창을 닫거나 [로그인
   assert.ok(!m.phases.includes('login') && !m.phases.includes('closed'));
 }, { skip: process.platform !== 'win32' && '윈도우에서만', timeout: 300000 });
 
-each('진짜 보통 창: 로그인하지 않고 [로그인 다 했어요]를 누르면 창을 닫고 알린 뒤 다시 연다', async (t, b) => {
+each('진짜 보통 창: 로그인하지 않고 [로그인 완료]를 누르면 창을 닫고 알린 뒤 다시 연다', async (t, b) => {
   const opened = [];
   const m = await mall(t, b, { loginMs: 600000, onlyPlain: true, loginTimeout: 120000, plain: (o) => { const w = openPlain(o); opened.push(w); return w; } });
   const t0 = Date.now(), log = (s) => t.diagnostic(`${((Date.now() - t0) / 1000).toFixed(1)}초 ${s}`);

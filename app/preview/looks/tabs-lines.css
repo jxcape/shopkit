@@ -17,7 +17,7 @@
 .pill.stale { background: #e3e2e0; color: #32302c; }
 .pill.unknown { padding: 0; background: transparent; color: var(--muted); }
 .pill.unknown::before { display: none; }
-/* 카드로 볼 때와 색상×사이즈로 볼 때의 상자는 옅은 선 하나 */
+/* 카드로 볼 때와 색상·사이즈로 볼 때의 상자는 옅은 선 하나 */
 .ocard, .mcard { border-color: var(--line); }
 #view-stock details.hint { margin-top: 18px; }
 

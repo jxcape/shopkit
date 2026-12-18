@@ -120,9 +120,9 @@ export class Cafe24 {
   #win = null; // 지금 붙어 있는 창
 
   /* job: null 또는 { phase, page, from, to, browser }. browser는 창을 띄운 브라우저의 이름('크롬'). phase는
-       open 여는 중, plain 보통 창에서 로그인하고 [로그인 다 했어요]나 창 닫기를 기다림, closed 로그인하지 않고 창을 닫음(다시 열기를 기다림),
+       open 여는 중, plain 보통 창에서 로그인하고 [로그인 완료]나 창 닫기를 기다림, closed 로그인하지 않고 창을 닫음(다시 열기를 기다림),
        check 로그인이 됐는지 보는 중, read 재고를 읽는 중, mall 다른 쇼핑몰이라 물어봄.
-       notYet: [로그인 다 했어요]를 눌렀는데 로그인이 안 돼 있어서 창을 다시 열었다
+       notYet: [로그인 완료]를 눌렀는데 로그인이 안 돼 있어서 창을 다시 열었다
        quiet: 저절로 가져오는 중이다. 창을 띄우지 않고, 화면에도 안내를 띄우지 않는다
      dir: 브라우저들의 전용 자리를 두는 곳
      browsers: 쓸 브라우저들을 쓸 순서대로 알려 주는 것
@@ -151,7 +151,7 @@ export class Cafe24 {
     if (this.job?.phase !== 'mall') throw new Say('이미 지나간 물음이에요.', 409);
     this.job.answer = yes === true;
   }
-  /* [로그인 다 했어요]: 우리가 보통 창을 닫고 로그인됐는지 본다. 창이 막 닫혀 이미 보는 중이면 그대로 둔다 */
+  /* [로그인 완료]: 우리가 보통 창을 닫고 로그인됐는지 본다. 창이 막 닫혀 이미 보는 중이면 그대로 둔다 */
   loginDone() {
     if (this.job?.phase === 'check' && this.job.other) { this.job.done = true; return; }
     if (this.job?.phase !== 'plain') throw new Say('이미 지나간 물음이에요.', 409);
@@ -394,7 +394,7 @@ export class Cafe24 {
   #adminMall() { return this.#win.urls().map((u) => this.site.mallOf(u)).find(Boolean) ?? null; }
 
   /* 로그인이 필요하다. 붙어 있던 창을 닫고, 같은 자리로 아무것도 붙이지 않은 보통 창을 띄워 사람이 로그인하게 한다.
-     사람이 [로그인 다 했어요]를 누르면 우리가 그 창을 닫고, 사람이 창을 닫으면 그대로, 다시 붙어서 로그인이 됐는지 본다.
+     사람이 [로그인 완료]를 누르면 우리가 그 창을 닫고, 사람이 창을 닫으면 그대로, 다시 붙어서 로그인이 됐는지 본다.
      구글은 프로그램이 붙은 창의 로그인을 막기 때문이다 */
   async #plainLogin() {
     if (this.job.tried) throw new Say(NOT_YET, 409); // 한 번 로그인했는데 또 묻지 않는다
@@ -414,7 +414,7 @@ export class Cafe24 {
       const mall = await this.#signedIn();
       if (mall) return this.#useMall(mall);
       await this.#close();
-      // [로그인 다 했어요]를 눌렀는데 로그인이 안 돼 있다. 알리고 창을 바로 다시 연다
+      // [로그인 완료]를 눌렀는데 로그인이 안 돼 있다. 알리고 창을 바로 다시 연다
       if (this.job.done) { this.job.notYet = true; continue; }
       // 로그인하지 않고 창을 닫았다. 다시 열지 묻는다
       this.job.notYet = false;

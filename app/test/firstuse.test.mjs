@@ -88,7 +88,7 @@ test('처음 준비: 닫을 수 없는 팝업이 뒤를 막고, 단계를 따라
   assert.match(await page.locator('#first-use [aria-current="step"]').innerText(), /카페24 로그인/);
   await set({ claude: 'in', job: { phase: 'plain', browser: '크롬', via: null } }); // 보통 창 안내는 팝업 안에서만
   assert.match(await text('#first-use'), /열린 크롬 창에서 카페24에 로그인한 뒤/);
-  assert.ok(await page.locator('#first-use').getByRole('button', { name: '로그인 다 했어요' }).isVisible());
+  assert.ok(await page.locator('#first-use').getByRole('button', { name: '로그인 완료' }).isVisible());
   assert.ok(!(await shown('#job')));
   await set({ claude: 'in', cafe24: 'in', job: { phase: 'read', page: 1, via: null } });
   assert.match(await text('#first-use'), /재고를 읽는 중이에요/);
@@ -133,7 +133,9 @@ test('끝낸 뒤 연결이 풀리면 닫을 수 있는 팝업. 닫으면 띠로 
   await set({ onboarded: true, claude: 'checking', cafe24: 'in', last: LAST }); // 끝낸 PC는 켤 때 확인하는 동안 아무것도 띄우지 않는다
   assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
   await set({ onboarded: true, claude: 'in', cafe24: 'in', last: LAST });
-  assert.match(await text('#page-foot'), /평소 크롬 탭으로 읽기/); // 곁길은 다 끝난 뒤 맨 아래 한 줄에
+  assert.doesNotMatch(await text('#page-foot'), /크롬 탭으로 읽기/); // 크롬 길은 화면에서 새로 고르지 않는다
+  await set({ onboarded: true, claude: 'in', cafe24: 'in', last: LAST, chrome: { state: 'ready', use: true, had: true, browser: 'chrome' } });
+  assert.match(await text('#page-foot'), /기본 창으로 읽기/); // 이미 고른 PC만 돌아올 길이 있다
   assert.deepEqual(errors, []);
 });
 
@@ -222,7 +224,7 @@ test('켜 둔 동안 자동으로 가져오다 로그인이 풀린 것을 알면
   assert.ok(!(await shown('#first-use')));
   // 사람이 다시 연결하면 그 안내는 보인다
   await set({ ...READY, cafe24: 'out', job: { phase: 'plain', browser: '크롬', via: null }, auto: { ...AUTO, why: 'out', lost: 'every' } });
-  assert.match(await text('#first-use'), /로그인 다 했어요/);
+  assert.match(await text('#first-use'), /로그인 완료/);
   await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
   assert.ok(!(await shown('#first-use')));
   // 다시 연 것과 같다(처음 받는 상태가 이미 풀림)

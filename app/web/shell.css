@@ -100,7 +100,6 @@ textarea { font: inherit; }
 .first-use-box .steps-row { font-size: 14px; gap: 6px 20px; }
 .first-use-text { margin: 22px 0 18px; font-size: 18px; font-weight: 700; line-height: 1.55; }
 .first-use-text.bad { color: var(--alert); }
-.first-use-note { margin-top: 10px; font-size: 13px; color: var(--muted); text-align: center; line-height: 1.5; }
 /* 처음 준비를 끝내기 전에는 뒤의 대시보드가 비치지 않는다 */
 .first-use-block .first-use { background: var(--bg); }
 .first-use-block .first-use-box { box-shadow: 0 2px 16px rgba(20, 20, 19, .08); border: 1px solid var(--line); }
@@ -220,10 +219,11 @@ details.hint p { margin-top: 6px; max-width: 70ch; }
 .chat-form textarea { flex: 1; min-width: 0; max-height: 140px; padding: 4px 0; border: 0; background: transparent; color: var(--ink); line-height: 1.45; resize: none; }
 .chat-form textarea:focus { outline: none; }
 /* 보내기: 글자 대신 둥근 단추(읽어 주는 이름은 그대로 '보내기', '멈춤') */
-#chat-send { flex: none; width: 28px; min-height: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 0; }
-#chat-send::after { content: "↑"; font-size: 15px; font-weight: 700; line-height: 1; }
+#chat-send { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0; width: 28px; min-height: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 0; }
+/* 위쪽 화살표(Lucide arrow-up)를 마스크로 그려 글꼴과 상관없이 가운데에 둔다 */
+#chat-send::after { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat; }
 #chat-send:not(.primary) { background: var(--ink); border-color: var(--ink); color: #fff; }
-#chat-send:not(.primary)::after { content: "■"; font-size: 9px; }
+#chat-send:not(.primary)::after { width: 8px; height: 8px; border-radius: 2px; background: currentColor; -webkit-mask: none; mask: none; }
 
 /* 접었을 때: 오른쪽 아래 구석의 둥근 단추 하나. 접힌 동안 온 새 답은 귀에 수로 붙는다 */
 .chat-open { position: fixed; right: 24px; bottom: 24px; z-index: 47; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--ink); box-shadow: 0 2px 4px rgba(15, 15, 15, .06), 0 6px 20px rgba(15, 15, 15, .12); cursor: pointer; }

@@ -112,7 +112,14 @@ td .opt-wrap { display: inline-flex; align-items: center; gap: 0; }
 .chip:hover { background: var(--surface-2); }
 .chip[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-select.sel { font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; min-height: 28px; }
+select.sel { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2); background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2373726c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 6px center / 14px; border: 0; border-radius: 6px; padding: 0 24px 0 10px; min-height: 28px; height: 28px; cursor: pointer; }
+select.sel:hover { background-color: var(--surface-2); }
+/* 보기 고르기: 아이콘과 글자, 고른 것은 진한 글자와 아래 2px 줄 */
+.vtabs { display: flex; gap: 2px; margin: -4px 0 14px; border-bottom: 1px solid var(--line); }
+.vtabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; padding: 0 10px; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.vtabs button:hover { background: var(--surface-2); }
+.vtabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.vtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input, select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 9px; min-height: 38px; }
 input:focus, select:focus, .btn:focus-visible, .chip:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input.small { min-height: 30px; padding: 3px 7px; width: 68px; font-size: 13px; border-radius: 6px; }
@@ -163,9 +170,6 @@ td .opt-name small { color: var(--muted); font-weight: 500; margin-left: 4px; }
 td.left-col { font-weight: 700; font-size: 14px; }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; color: var(--alert); background: #fff; border: 1px solid #efc9c4; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
 .badge.reorder { color: var(--accent-ink); border-color: #bcd4f3; }
-.twin { margin-top: 8px; }
-.twin summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.twin .table-wrap { margin-top: 8px; }
 
 /* 재고 카드 (휴대폰) */
 .cards { display: grid; gap: 10px; }
@@ -443,9 +447,7 @@ td .pill { vertical-align: middle; }
 .add-form { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
 .add-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); font-weight: 600; }
 .add-form input, .add-form select { width: 100%; }
-.f-item, .f-btn, .f-help { grid-column: 1 / -1; }
-.type-help { font-size: 13px; color: var(--ink-2); margin-top: -4px; }
-.type-help b { color: var(--ink); }
+.f-item, .f-btn { grid-column: 1 / -1; }
 .rec-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
 .rec { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "date opt del" "type memo del"; gap: 2px 8px; align-items: baseline; padding: 10px 12px; border-bottom: 1px solid var(--grid); }
 .rec:last-child { border-bottom: 0; }
@@ -485,7 +487,6 @@ td .pill { vertical-align: middle; }
   .sheet { left: 50%; right: auto; bottom: auto; top: 8vh; transform: translateX(-50%); width: 560px; max-height: 84vh; border-radius: 16px; padding: 20px 22px 24px; }
   .add-form { grid-template-columns: 2fr 1fr 0.8fr 1.1fr 80px 150px 1.4fr auto; align-items: end; }
   .f-item, .f-btn { grid-column: auto; }
-  .f-help { grid-column: 1 / -1; }
   .rec { grid-template-columns: 110px 1.2fr 120px 2fr 44px; grid-template-areas: "date opt type memo del"; align-items: center; }
   .cards { grid-template-columns: repeat(2, 1fr); }
   .cards .ghead { grid-column: 1 / -1; }

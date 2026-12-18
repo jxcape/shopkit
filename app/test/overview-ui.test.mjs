@@ -113,6 +113,31 @@ test('판매 흐름: 점은 평소에 숨기고, 올린 날짜에서만 모든 �
   assert.deepEqual(errors, []);
 });
 
+test('판매 흐름: 기본은 그래프이고, 머리에서 표를 고르면 표가 나온다. 오른쪽 고르기가 표에도 먹고, 다시 그려도 표 그대로이며, 접는 \'표로 보기\'는 없다', { skip, timeout: 90000 }, async (t) => {
+  const { page, errors } = await open(t);
+  const tab = (name) => page.locator('#flow-view button', { hasText: name });
+  assert.equal(await page.locator('#flow-card details.twin, #flow-card summary').count(), 0);
+  assert.equal(await tab('그래프').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#big-chart').isVisible(), true);
+  assert.equal(await page.locator('#big-table').isVisible(), false);
+  await tab('표').click();
+  assert.equal(await tab('표').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#big-table table').isVisible(), true);
+  assert.equal(await page.locator('#big-chart').isVisible(), false);
+  assert.equal(await page.locator('#big-legend').isVisible(), false);
+  const sales = await page.locator('#big-table').innerText();
+  await page.locator('#chart-controls .seg button', { hasText: '매출' }).click();
+  const revenue = await page.locator('#big-table').innerText();
+  assert.notEqual(revenue, sales, '매출로 바꾸면 표도 바뀐다');
+  await page.evaluate(() => reload());
+  assert.equal(await page.locator('#big-table table').isVisible(), true, '다시 그려도 표 그대로');
+  assert.equal(await page.locator('#big-chart').isVisible(), false);
+  await tab('그래프').click();
+  assert.equal(await page.locator('#big-chart svg.chart').isVisible(), true);
+  assert.equal(await page.locator('#big-table').isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
 test('판매 흐름(좁은 창, 터치): 누른 날짜에서 점과 값이 보이고 다른 곳을 누르면 닫힌다', { skip, timeout: 90000 }, async (t) => {
   const { page, errors } = await open(t, { viewport: NARROW, touch: true });
   await page.locator('#big-chart').scrollIntoViewIfNeeded();

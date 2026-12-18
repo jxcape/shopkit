@@ -85,7 +85,7 @@ test('틀: 맨 위 줄에는 이름과 연결 상태만 있고, 탭과 자주 �
   assert.ok(m.tabs.y >= m.head.y + m.head.h - 1 && Math.abs(m.acts.y + m.acts.h / 2 - (m.tabs.y + m.tabs.h / 2)) <= 2 && m.acts.x > m.tabs.x + m.tabs.w, `탭은 본문 머리 아래, 자주 누르는 것은 그 줄의 오른쪽: ${JSON.stringify([m.head, m.tabs, m.acts])}`);
   assert.deepEqual(m.acts2, ['자동', '재고 가져오기']);
   assert.match(m.ver, /^매장 대시보드 \d+\.\d+\.\d+$/, '판 번호');
-  assert.deepEqual(m.footActs, ['평소 크롬 탭으로 읽기', '끄기']);
+  assert.deepEqual(m.footActs, ['끄기']);
   // 본문의 좌우 여백: 넓은 창 96px. 본문이 880px보다 좁아지면 줄인다(이 창에서는 대화 칸 옆 본문 칸이 966px이라 43px)
   assert.equal(m.title.x - m.main.x, 43 + 2, `좌우 여백 ${m.title.x - m.main.x}px`);
   assert.deepEqual(m.icons, { name: 1, tabs: 3, blocks: 4 }, '아이콘: 가게 이름, 탭 셋, 개요의 덩어리 제목 넷');

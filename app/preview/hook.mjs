@@ -34,7 +34,7 @@ class FakeCafe24 {
     this.onChange();
     try { return await fn(); } finally { this.job = null; this.onChange(); }
   }
-  /* 로그인 창: [로그인 다 했어요]를 누르거나 8초가 지나면 로그인한 것으로 친다 */
+  /* 로그인 창: [로그인 완료]를 누르거나 8초가 지나면 로그인한 것으로 친다 */
   async #login() {
     await this.#step('open', 700, { browser: '크롬' });
     this.#phase('plain');
