@@ -83,7 +83,8 @@ test('미리 보기: 임시 폴더에서만 돌고, 열쇠 없이 열리며, 자
     await gone;
     fs.rmSync(box, { recursive: true, force: true, maxRetries: 5 });
   });
-  for (let i = 0; i < 150 && !log.includes(`미리 보기: http://127.0.0.1:${port}/`); i++) await sleep(100);
+  // 바쁜 윈도우 시험 PC에서는 15초 안에 한 줄도 나오지 않은 적이 있다. 켜지면 바로 넘어간다
+  for (let i = 0; i < 600 && !log.includes(`미리 보기: http://127.0.0.1:${port}/`); i++) await sleep(100);
   assert.match(log, new RegExp(`미리 보기: http://127.0.0.1:${port}/`), log);
   const [root] = roots();
   assert.ok(root && fs.existsSync(path.join(root, '.shopkit-preview')), '임시 폴더에 미리 보기 표시');

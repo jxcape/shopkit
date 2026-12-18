@@ -31,7 +31,8 @@ async function start(t, extra, files = {}) {
   const p = run(dir, extra);
   const file = path.join(dir, 'home/data/server.json');
   t.after(async () => { p.kill('SIGKILL'); await p.done; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
-  const info = await until(() => { try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); return s.pid === p.pid && s; } catch { return null; } });
+  // 켜지기까지 기다리는 한도. 바쁜 윈도우 시험 PC에서는 10초를 넘긴 적이 있다(켜지면 바로 넘어간다)
+  const info = await until(() => { try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); return s.pid === p.pid && s; } catch { return null; } }, 60000);
   const origin = `http://127.0.0.1:${info.port}`, cookie = `shopkit_${info.port}=${info.token}`;
   /* 머리글을 마음대로 넣어 부른다 */
   const raw = (method, url, headers = {}, body = null) => new Promise((ok, fail) => {
