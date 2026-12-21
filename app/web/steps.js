@@ -60,6 +60,7 @@ const Steps = (() => {
     if (n === 2) {
       return {
         text: st.cafe24 === 'out' ? '카페24 로그인이 풀렸어요. 다시 로그인해 주세요.' : '카페24에 로그인해 주세요.',
+        help: st.cafe24 === 'out' ? CAFE24_LOGIN_HELP : null,
         main: stBtn('카페24 로그인', ACTION[2], 'on'),
       };
     }
@@ -71,7 +72,7 @@ const Steps = (() => {
   /* 팝업이 막는 동안 뒤의 것은 눌리지도 읽히지도 않게 한다 */
   function block(on) {
     document.body.classList.toggle('first-use-block', on);
-    for (const n of document.body.children) if (!['first-use', 'toast', 'off'].includes(n.id) && n.tagName !== 'SCRIPT') n.inert = on;
+    for (const n of document.body.children) if (!['first-use', 'toast', 'off', 'help-tip'].includes(n.id) && n.tagName !== 'SCRIPT') n.inert = on;
   }
 
   /* 단계가 실패했다(서버의 알림이나 로그인이 끝나지 않음). 팝업이 떠 있으면 팝업 안에 보이고 true. redraw가 거짓이면 그리는 것은 부른 쪽이 한다 */
@@ -123,7 +124,7 @@ const Steps = (() => {
       const failNow = fail?.step === n && !job;
       const body = job ? [el('div', { class: 'first-use-job' }, job)]
         : failNow ? [el('p', { class: 'first-use-text bad' }, fail.text), el('div', { class: 'first-use-btns' }, ACTION[n] ? stBtn('다시 하기', () => { ACTION[n](); }, 'on') : what.main ?? null)]
-          : [el('p', { class: 'first-use-text' }, what.text), what.guide ?? el('div', { class: 'first-use-btns' }, what.main ?? null)];
+          : [el('p', { class: 'first-use-text' }, what.text, what.help ? helpIcon(what.help) : null), what.guide ?? el('div', { class: 'first-use-btns' }, what.main ?? null)];
       const foot = n === 4 ? what.more
         : failNow && must && fail.count > 2 ? small('예시 숫자로 먼저 둘러보기', () => { browse = true; setStatus(STATUS_NOW); })
           : !must ? small('나중에 하기', () => { closed = true; guiding = false; setStatus(STATUS_NOW); }) : null;

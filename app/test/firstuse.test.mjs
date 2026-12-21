@@ -127,6 +127,11 @@ test('끝낸 뒤 연결이 풀리면 닫을 수 있는 팝업. 닫으면 띠로 
   assert.ok(await shown('#first-use'));
   assert.match(await text('#first-use'), /카페24 로그인이 풀렸어요/);
   assert.equal((await blocked()).inert, false); // 막지는 않는다
+  // 팝업 안의 ⓘ 말풍선은 팝업 위에 뜬다
+  await page.locator('#first-use .help').hover();
+  assert.match(await page.locator('#help-tip').innerText(), /세션 만료 시간 120분/);
+  // 말풍선은 눌리지 않는 그림이라(pointer-events: none) 겹침 순서와 inert로 본다
+  assert.deepEqual(await page.evaluate(() => { const z = (s) => Number(getComputedStyle(document.querySelector(s)).zIndex); return [z('#help-tip') > z('#first-use'), document.querySelector('#help-tip').inert]; }), [true, false]);
   await page.getByRole('button', { name: '나중에 하기' }).click();
   assert.ok(!(await shown('#first-use')));
   assert.match(await text('#steps'), /카페24 로그인이 풀렸어요/);
@@ -206,6 +211,9 @@ test('켜 둔 동안 자동으로 가져오다 로그인이 풀린 것을 알면
   await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } });
   assert.ok(!(await shown('#first-use')) && !(await shown('#steps')));
   assert.match(await text('#page-when'), /로그인 만료 · 자동 가져오기 중지/);
+  // 자주 풀릴 때 고칠 카페24 설정은 그 옆 ⓘ에(설명 줄을 두지 않는다)
+  await page.locator('#page-when .help').hover();
+  assert.match(await page.locator('#help-tip').innerText(), /세션 만료 시간 120분[\s\S]*중복 로그인 제한/);
   assert.ok(await page.getByRole('button', { name: '카페24 다시 연결' }).isVisible());
   await set({ ...READY, cafe24: 'out', auto: { ...AUTO, why: 'out', lost: 'every' } }); // 다음 상태가 와도 그대로
   assert.ok(!(await shown('#first-use')));

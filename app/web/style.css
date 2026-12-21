@@ -76,7 +76,7 @@ td .opt-wrap { display: inline-flex; align-items: center; gap: 0; }
 .help:hover, .help:focus-visible { color: var(--ink); }
 .help:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .help .ic { width: 14px; height: 14px; stroke-width: 2; }
-.help-tip { position: fixed; z-index: 70; width: max-content; max-width: 220px; padding: 6px 9px; border-radius: 6px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), 0 2px 8px rgba(15, 15, 15, 0.1); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; pointer-events: none; }
+.help-tip { position: fixed; z-index: 90; /* 처음 준비 팝업(80) 안의 ⓘ도 그 위에 */ width: max-content; max-width: 220px; padding: 6px 9px; border-radius: 6px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), 0 2px 8px rgba(15, 15, 15, 0.1); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; pointer-events: none; }
 .help-tip div + div { margin-top: 4px; }
 .help-tip b { font-weight: 600; }
 

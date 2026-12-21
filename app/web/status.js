@@ -17,6 +17,9 @@ function lastText(last) {
   const d = new Date(last.at), day = dayOf(d);
   return `${day === todayStr() ? '오늘' : DATE_KO(day)} ${hm(d)} 확인`;
 }
+/* 카페24 로그인이 풀렸을 때 ⓘ에 올리는 설명(steps.js의 다시 로그인 팝업도 쓴다). 카페24는 관리자 화면에서 아무 작업이 없으면
+   세션 만료 시간(30~120분) 뒤 로그아웃시키고, 중복 로그인 제한을 쓰면 같은 아이디로 다른 곳에서 로그인할 때 먼저 것이 끊긴다 */
+const CAFE24_LOGIN_HELP = '**자주 풀릴 때** 카페24 관리자의 쇼핑몰 설정 > 운영자 설정 > 운영 보안 관리 > 로그인 보안 설정\n세션 만료 시간 120분\n중복 로그인 제한 사용안함, 또는 대시보드 전용 부운영자 계정으로 로그인\nPC를 끄거나 2시간 넘게 재우면 다시 로그인';
 // 예약 작업이 있는 PC: 대시보드를 닫아 두어도 1시간마다
 const CLOSED_TEXT = 'PC가 켜져 있으면 대시보드를 닫아 두어도 가져와요.';
 async function turnAuto(on) {
@@ -32,7 +35,7 @@ function autoPart(st) {
   if (!a || a.why === 'first') return { when: [when], sw: null };
   let note = null;
   if (a.running) when.replaceChildren(el('i', { class: 'spin' }), '카페24 확인 중');
-  else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인 만료 · 자동 가져오기 중지');
+  else if (a.on && a.lost) note = el('span', { class: 'st auto-note warn' }, '로그인 만료 · 자동 가져오기 중지', helpIcon(CAFE24_LOGIN_HELP));
   else if (a.on && a.why === 'chrome') note = el('span', { class: 'st auto-note' }, '크롬 탭으로 읽는 동안 자동 가져오기 중지');
   else if (a.on && a.fails && a.next) note = el('span', { class: 'st auto-note warn', title: '가져오기 실패 · 연속 실패 시 재시도 간격 증가' }, `가져오기 실패 · ${hm(new Date(a.next))} 재시도`);
   // 예약 작업을 이 PC에 등록하지 못했거나 누가 지웠다(윈도우에서만 안다)
